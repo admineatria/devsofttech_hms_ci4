@@ -301,7 +301,7 @@ class PharmacyMergeDuplicateInvoices extends BaseCommand
                         }
                     } else {
                         // If no matching item found in GRN invoice, move item to GRN invoice so stock is not lost
-                        CLI::write("     [ITEM TRANSFER] Reassigning un-matched item '{$dItemName}' (Batch: {$dBatchNo}) from Dup Invoice #{$dupId} -> GRN Invoice #{$keeperId}", 'magenta');
+                        CLI::write("     [ITEM TRANSFER] Reassigning un-matched item '{$dItemName}' (Batch: {$dBatchNo}) from Dup Invoice #{$dupId} -> GRN Invoice #{$keeperId}", 'purple');
                         if (! $dryRun) {
                             $db->table('purchase_invoice_item')
                                 ->where('id', $dItemId)
