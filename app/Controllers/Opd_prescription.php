@@ -15538,8 +15538,12 @@ OPD SNAPSHOT JSON: " . $payload;
      */
     public function finalizeOpdPrescriptionOnPrint(int $opdId, int $opdSessionId): void
     {
-        $this->db = $this->db ?? \Config\Database::connect();
-        $this->markOpdVisitedOnConsultCompletion((int) $opdId);
+        try {
+            $this->db = $this->db ?? \Config\Database::connect();
+            $this->markOpdVisitedOnConsultCompletion((int) $opdId);
+        } catch (\Throwable $e) {
+            log_message('warning', '[finalizeOpdPrescriptionOnPrint] markOpdVisitedOnConsultCompletion error: ' . $e->getMessage());
+        }
 
         try {
             $this->storePrescriptionFhirBundle($opdId, $opdSessionId);
@@ -15560,7 +15564,11 @@ OPD SNAPSHOT JSON: " . $payload;
     private function markOpdVisitedOnConsultCompletion(int $opdId): void
     {
         $this->db = $this->db ?? \Config\Database::connect();
-        if ($opdId <= 0 || ! $this->db->tableExists('opd_master')) {
+        if (
+            $opdId <= 0
+            || ! $this->db->tableExists('opd_master')
+            || ! $this->db->fieldExists('opd_status', 'opd_master')
+        ) {
             return;
         }
 
@@ -15594,15 +15602,32 @@ OPD SNAPSHOT JSON: " . $payload;
             return ['layout' => $fallback, 'template' => ''];
         }
 
-        $query = $this->db->query(
-            'SELECT d.' . $fieldName . ' AS layout_field
-             FROM opd_master o
-             LEFT JOIN doctor_master d ON d.id = o.doc_id
-             WHERE o.opd_id = ?
-             LIMIT 1',
-            [(int) $opdId]
-        );
-        $row = $query->getRowArray();
+        try {
+            $this->db = $this->db ?? \Config\Database::connect();
+            if (
+                ! $this->db->tableExists('opd_master')
+                || ! $this->db->tableExists('doctor_master')
+                || ! $this->db->fieldExists($fieldName, 'doctor_master')
+            ) {
+                return ['layout' => $fallback, 'template' => ''];
+            }
+
+            $query = $this->db->query(
+                'SELECT d.' . $fieldName . ' AS layout_field
+                 FROM opd_master o
+                 LEFT JOIN doctor_master d ON d.id = o.doc_id
+                 WHERE o.opd_id = ?
+                 LIMIT 1',
+                [(int) $opdId]
+            );
+            if (! is_object($query)) {
+                return ['layout' => $fallback, 'template' => ''];
+            }
+            $row = $query->getRowArray();
+        } catch (\Throwable $e) {
+            log_message('warning', '[resolvePrescriptionLayoutByDoctorField] query failed: ' . $e->getMessage());
+            return ['layout' => $fallback, 'template' => ''];
+        }
         $raw = strtolower(trim((string) ($row['layout_field'] ?? '')));
 
         if ($raw === '') {

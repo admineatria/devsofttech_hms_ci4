@@ -2419,15 +2419,22 @@ class Opd extends BaseController
             return ['layout' => $fallbackLayout, 'template' => ''];
         }
 
-        $query = $this->db->query(
-            'SELECT d.' . $fieldName . ' AS layout_field
-             FROM opd_master o
-             LEFT JOIN doctor_master d ON d.id = o.doc_id
-             WHERE o.opd_id = ?
-             LIMIT 1',
-            [(int) $opdId]
-        );
-        $row = $query->getRowArray();
+        try {
+            $query = $this->db->query(
+                'SELECT d.' . $fieldName . ' AS layout_field
+                 FROM opd_master o
+                 LEFT JOIN doctor_master d ON d.id = o.doc_id
+                 WHERE o.opd_id = ?
+                 LIMIT 1',
+                [(int) $opdId]
+            );
+            if (! is_object($query)) {
+                return ['layout' => $fallbackLayout, 'template' => ''];
+            }
+            $row = $query->getRowArray();
+        } catch (\Throwable $e) {
+            return ['layout' => $fallbackLayout, 'template' => ''];
+        }
         $raw = strtolower(trim((string) ($row['layout_field'] ?? '')));
 
         if ($raw === '') {
@@ -2534,13 +2541,18 @@ class Opd extends BaseController
         $doseWhenHindiMap = [];
 
         if ($this->db->tableExists('opd_dose_frequency')) {
-            $rows = $this->db->table('opd_dose_frequency')
-                ->select('dose_sign, dose_sign_hindi')->get()->getResultArray();
-            foreach ($rows as $r) {
-                $k = strtolower(trim((string) ($r['dose_sign'] ?? '')));
-                $v = trim((string) ($r['dose_sign_hindi'] ?? ''));
-                if ($k !== '' && $v !== '') {
-                    $doseFreqHindiMap[$k] = $v;
+            $f = $this->db->getFieldNames('opd_dose_frequency');
+            $signF = $this->resolveFirstField($f, ['dose_sign', 'dose_sign_desc', 'name']);
+            $hindiF = $this->resolveFirstField($f, ['dose_sign_hindi', 'dose_sign_desc']);
+            if ($signF !== null && $hindiF !== null) {
+                $q = $this->db->table('opd_dose_frequency')->select($signF . ' as dose_sign, ' . $hindiF . ' as dose_sign_hindi')->get();
+                $rows = is_object($q) ? $q->getResultArray() : [];
+                foreach ($rows as $r) {
+                    $k = strtolower(trim((string) ($r['dose_sign'] ?? '')));
+                    $v = trim((string) ($r['dose_sign_hindi'] ?? ''));
+                    if ($k !== '' && $v !== '') {
+                        $doseFreqHindiMap[$k] = $v;
+                    }
                 }
             }
         }
@@ -2555,13 +2567,18 @@ class Opd extends BaseController
         }
 
         if ($this->db->tableExists('opd_dose_shed')) {
-            $rows = $this->db->table('opd_dose_shed')
-                ->select('dose_show_sign, dose_show_desc')->get()->getResultArray();
-            foreach ($rows as $r) {
-                $k = strtolower(trim((string) ($r['dose_show_sign'] ?? '')));
-                $v = trim((string) ($r['dose_show_desc'] ?? ''));
-                if ($k !== '' && $v !== '' && $v !== '-') {
-                    $doseShedHindiMap[$k] = $v;
+            $f = $this->db->getFieldNames('opd_dose_shed');
+            $signF = $this->resolveFirstField($f, ['dose_show_sign', 'dose_sign']);
+            $descF = $this->resolveFirstField($f, ['dose_show_desc', 'dose_sign_hindi', 'dose_sign_desc']);
+            if ($signF !== null && $descF !== null) {
+                $q = $this->db->table('opd_dose_shed')->select($signF . ' as dose_show_sign, ' . $descF . ' as dose_show_desc')->get();
+                $rows = is_object($q) ? $q->getResultArray() : [];
+                foreach ($rows as $r) {
+                    $k = strtolower(trim((string) ($r['dose_show_sign'] ?? '')));
+                    $v = trim((string) ($r['dose_show_desc'] ?? ''));
+                    if ($k !== '' && $v !== '' && $v !== '-') {
+                        $doseShedHindiMap[$k] = $v;
+                    }
                 }
             }
         }
@@ -2593,13 +2610,18 @@ class Opd extends BaseController
         }
 
         if ($this->db->tableExists('opd_dose_when')) {
-            $rows = $this->db->table('opd_dose_when')
-                ->select('dose_sign, dose_sign_hindi')->get()->getResultArray();
-            foreach ($rows as $r) {
-                $k = strtolower(trim((string) ($r['dose_sign'] ?? '')));
-                $v = trim((string) ($r['dose_sign_hindi'] ?? ''));
-                if ($k !== '' && $v !== '') {
-                    $doseWhenHindiMap[$k] = $v;
+            $f = $this->db->getFieldNames('opd_dose_when');
+            $signF = $this->resolveFirstField($f, ['dose_sign', 'dose_sign_desc', 'name']);
+            $hindiF = $this->resolveFirstField($f, ['dose_sign_hindi', 'dose_sign_desc']);
+            if ($signF !== null && $hindiF !== null) {
+                $q = $this->db->table('opd_dose_when')->select($signF . ' as dose_sign, ' . $hindiF . ' as dose_sign_hindi')->get();
+                $rows = is_object($q) ? $q->getResultArray() : [];
+                foreach ($rows as $r) {
+                    $k = strtolower(trim((string) ($r['dose_sign'] ?? '')));
+                    $v = trim((string) ($r['dose_sign_hindi'] ?? ''));
+                    if ($k !== '' && $v !== '') {
+                        $doseWhenHindiMap[$k] = $v;
+                    }
                 }
             }
         }
@@ -4643,7 +4665,7 @@ class Opd extends BaseController
     {
         $sql = "Select * from opd_master where opd_id=" . (int) $opdId;
         $query = $this->db->query($sql);
-        $opdMaster = $query->getResult();
+        $opdMaster = is_object($query) ? $query->getResult() : [];
 
         if (empty($opdMaster)) {
             return null;
@@ -4654,30 +4676,42 @@ class Opd extends BaseController
         $noOpdDays = $this->resolveOpdValiditySpanDays(null);
 
         $data['doctor_master'] = [];
-        if ($docId > 0) {
-            $sql = "select d.*, group_concat(DISTINCT m.SpecName) as SpecName
-                from doctor_master d
-                left join doc_spec s on d.id=s.doc_id
-                left join med_spec m on m.id=s.med_spec_id
-                where d.id=" . $docId . "
-                group by d.id";
+        if ($docId > 0 && $this->db->tableExists('doctor_master')) {
+            if ($this->db->tableExists('doc_spec') && $this->db->tableExists('med_spec')) {
+                $sql = "select d.*, group_concat(DISTINCT m.SpecName) as SpecName
+                    from doctor_master d
+                    left join doc_spec s on d.id=s.doc_id
+                    left join med_spec m on m.id=s.med_spec_id
+                    where d.id=" . $docId . "
+                    group by d.id";
+            } else {
+                $sql = "select d.*, '' as SpecName from doctor_master d where d.id=" . $docId;
+            }
             $query = $this->db->query($sql);
-            $data['doctor_master'] = $query->getResult();
+            $data['doctor_master'] = is_object($query) ? $query->getResult() : [];
             $noOpdDays = $this->resolveOpdValiditySpanDays($data['doctor_master'][0] ?? null);
         }
 
-        $sql = "select o.*,date_format(o.apointment_date,'%d-%m-%Y') as str_apointment_date,
-            date_format(date_add(
-                case
+        $opdFields = $this->db->getFieldNames('opd_master') ?? [];
+        $hasRunningOpdCols = in_array('running_opd', $opdFields, true) && in_array('running_opd_id', $opdFields, true);
+        $expBaseExpr = $hasRunningOpdCols
+            ? "case
                     when (coalesce(o.running_opd,0)=1 or coalesce(o.opd_fee_amount,0)<=0) and coalesce(o.running_opd_id,0)>0
                         then coalesce((select apointment_date from opd_master where opd_id=o.running_opd_id), o.apointment_date)
                     else o.apointment_date
-                end,
+                end"
+            : "o.apointment_date";
+
+        $sql = "select o.*,date_format(o.apointment_date,'%d-%m-%Y') as str_apointment_date,
+            date_format(date_add(" . $expBaseExpr . ",
             interval " . $noOpdDays . " day),'%d-%m-%Y') as opd_Exp_Date,
             (case payment_status when 1 then 'Cash' when 2 then 'Bank Card' when 3 then 'Org. Credit' else 'Pending' end) as Payment_type_str
             from opd_master o where o.opd_id=" . (int) $opdId;
         $query = $this->db->query($sql);
-        $data['opd_master'] = $query->getResult();
+        $data['opd_master'] = is_object($query) ? $query->getResult() : $opdMaster;
+        if (empty($data['opd_master'])) {
+            $data['opd_master'] = $opdMaster;
+        }
 
         $opdRow = $data['opd_master'][0];
 
@@ -4688,7 +4722,7 @@ class Opd extends BaseController
         $sql = "select *,if(gender=1,'M','F') as xgender
             from patient_master where id='" . (int) $opdRow->p_id . "'";
         $query = $this->db->query($sql);
-        $data['patient_master'] = $query->getResult();
+        $data['patient_master'] = is_object($query) ? $query->getResult() : [];
 
         if (!empty($data['patient_master'])) {
             $pRow = $data['patient_master'][0];
@@ -4704,7 +4738,7 @@ class Opd extends BaseController
                 . " and apointment_date=" . $this->db->escape((string) $opdRow->last_opdvisit_date)
                 . " order by opd_id desc limit 1";
             $query = $this->db->query($sql);
-            $data['old_opd'] = $query->getResult();
+            $data['old_opd'] = is_object($query) ? $query->getResult() : [];
         }
 
         if (empty($data['old_opd'])) {
@@ -4712,17 +4746,20 @@ class Opd extends BaseController
                 date_format(date_add(apointment_date,interval " . $noOpdDays . " day),'%d-%m-%Y') as opd_Exp_Date
                 from opd_master where p_id=" . (int) $opdRow->p_id . " and opd_id < " . (int) $opdId . " order by opd_id desc limit 1";
             $query = $this->db->query($sql);
-            $data['old_opd'] = $query->getResult();
+            $data['old_opd'] = is_object($query) ? $query->getResult() : [];
         }
 
-        $sql = "select * from hc_insurance where id=" . (int) ($opdRow->insurance_id ?? 0);
-        $query = $this->db->query($sql);
-        $data['insurance'] = $query->getResult();
+        $data['insurance'] = [];
+        if ($this->db->tableExists('hc_insurance')) {
+            $sql = "select * from hc_insurance where id=" . (int) ($opdRow->insurance_id ?? 0);
+            $query = $this->db->query($sql);
+            $data['insurance'] = is_object($query) ? $query->getResult() : [];
+        }
 
-        if ((int) ($opdRow->insurance_case_id ?? 0) > 0) {
+        if ((int) ($opdRow->insurance_case_id ?? 0) > 0 && $this->db->tableExists('organization_case_master')) {
             $sql = "select * from organization_case_master where id=" . (int) $opdRow->insurance_case_id;
             $query = $this->db->query($sql);
-            $data['case_master'] = $query->getResult();
+            $data['case_master'] = is_object($query) ? $query->getResult() : [];
         } else {
             $data['case_master'] = [];
         }
