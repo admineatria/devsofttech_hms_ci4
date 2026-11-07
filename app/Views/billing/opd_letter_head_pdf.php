@@ -10,31 +10,61 @@ $hospitalAddress2 = defined('H_address_2') ? (string) constant('H_address_2') : 
 $hospitalPhone = defined('H_phone_No') ? (string) constant('H_phone_No') : '';
 $hospitalEmail = defined('H_Email') ? (string) constant('H_Email') : '';
 
-$doctorName = trim((string) ($doctor->p_fname ?? ''));
+$doctorName = trim((string) ($doctor->p_fname ?? ($opd->doc_name ?? '')));
 $doctorDegree = trim((string) ($doctor->qualification ?? ($doctor->degree ?? '')));
-$doctorSpec = trim((string) ($doctor->SpecName ?? ''));
+$doctorSpec = trim((string) ($doctor->SpecName ?? ($opd->doc_spec ?? '')));
+$shortDescription = trim((string) ($doctor->doc_sign ?? ($opd->doc_sign ?? '')));
+
+$isBlankRegValue = static function (string $val): bool {
+    $v = trim($val);
+    if ($v === '' || preg_match('/^[\s_\-\.\/]+$/', $v) === 1) {
+        return true;
+    }
+    return in_array(strtoupper($v), ['0', 'NA', 'N/A', 'NONE', 'NULL', 'ADD_DOCTOR_REG_NO'], true);
+};
+
+// Strip any blank "Reg. No.: _" or "Reg. No.:" lines from shortDescription
+if ($shortDescription !== '') {
+    $lines = preg_split('/\r\n|\r|\n/', $shortDescription) ?: [];
+    $cleanLines = [];
+    foreach ($lines as $line) {
+        if (preg_match('/^\s*(?:(?:nmc|mci)\s*)?reg(?:istration|\.?)\s*(?:no\.?|number)?\s*[:\-]?\s*(.*?)\s*$/i', $line, $m) === 1) {
+            if ($isBlankRegValue((string) ($m[1] ?? ''))) {
+                continue;
+            }
+        }
+        $cleanLines[] = $line;
+    }
+    $shortDescription = trim(implode("\n", $cleanLines));
+}
 
 $doctorRegNo = '';
 if ($doctor !== null) {
     foreach (['nmc_reg_no', 'mci_reg_no', 'registration_no', 'reg_no', 'doctor_reg_no', 'doc_reg_no', 'council_reg_no'] as $field) {
-        if (isset($doctor->{$field}) && trim((string) $doctor->{$field}) !== '') {
-            $doctorRegNo = trim((string) $doctor->{$field});
-            break;
+        if (isset($doctor->{$field})) {
+            $candidate = trim((string) $doctor->{$field});
+            if (! $isBlankRegValue($candidate)) {
+                $doctorRegNo = $candidate;
+                break;
+            }
         }
     }
 
-    if ($doctorRegNo === '') {
-        $shortDescription = trim((string) ($doctor->doc_sign ?? ''));
-        if ($shortDescription !== '') {
-            $normalizedShortDescription = preg_replace('/\s+/', ' ', $shortDescription);
-            if ($normalizedShortDescription !== null) {
-                if (preg_match('/(?:reg(?:istration)?\s*(?:no|number)?\s*[:\-]?\s*)([A-Z0-9\/-]{4,})/i', $normalizedShortDescription, $matches) === 1 && ! empty($matches[1])) {
-                    $doctorRegNo = trim((string) $matches[1]);
+    if ($doctorRegNo === '' && $shortDescription !== '') {
+        $normalizedShortDescription = preg_replace('/\s+/', ' ', $shortDescription);
+        if ($normalizedShortDescription !== null) {
+            if (preg_match('/(?:reg(?:istration)?\s*(?:no|number)?\s*[:\-]?\s*)([A-Z0-9\/-]{4,})/i', $normalizedShortDescription, $matches) === 1 && ! empty($matches[1])) {
+                $candidate = trim((string) $matches[1]);
+                if (! $isBlankRegValue($candidate)) {
+                    $doctorRegNo = $candidate;
                 }
             }
         }
     }
 }
+
+$shortDescHasRegNo = $shortDescription !== '' && preg_match('/\breg(?:istration|\.?)\s*(?:no\.?|number)?\b/i', $shortDescription) === 1;
+$shortDescHasSpec = $shortDescription !== '' && $doctorSpec !== '' && stripos($shortDescription, $doctorSpec) !== false;
 
 $vitals = [];
 if (trim((string) ($rx['bp'] ?? '')) !== '') {
@@ -233,20 +263,19 @@ $toLocalText = static function (string $input): string {
                 <?php if ($doctorName !== '') : ?>
                     <div class="doctor-name">Dr. <?= esc($doctorName) ?></div>
                 <?php endif; ?>
-                <?php if ($doctorDegree !== '') : ?>
+                <?php if ($shortDescription !== '') : ?>
+                    <div class="doctor-sub"><?= nl2br(esc($shortDescription)) ?></div>
+                <?php elseif ($doctorDegree !== '') : ?>
                     <div class="doctor-sub"><?= esc($doctorDegree) ?></div>
                 <?php endif; ?>
-                <?php if ($doctorSpec !== '') : ?>
+                <?php if ($doctorSpec !== '' && ! $shortDescHasSpec) : ?>
                     <div class="doctor-sub"><?= esc($doctorSpec) ?></div>
                 <?php endif; ?>
-                <div class="doctor-sub">
-                    <span class="label">Reg. No.:</span>
-                    <?php if ($doctorRegNo !== '') : ?>
-                        <?= esc($doctorRegNo) ?>
-                    <?php else : ?>
-                        <span class="warn">ADD_DOCTOR_REG_NO</span>
-                    <?php endif; ?>
-                </div>
+                <?php if ($doctorRegNo !== '' && ! $shortDescHasRegNo) : ?>
+                    <div class="doctor-sub">
+                        <span class="label">Reg. No.:</span> <?= esc($doctorRegNo) ?>
+                    </div>
+                <?php endif; ?>
             </td>
         </tr>
     </table>
@@ -592,20 +621,19 @@ $toLocalText = static function (string $input): string {
             <?php if ($doctorName !== '') : ?>
                 <div class="name">Dr. <?= esc($doctorName) ?></div>
             <?php endif; ?>
-            <?php if ($doctorDegree !== '') : ?>
+            <?php if ($shortDescription !== '') : ?>
+                <div><?= nl2br(esc($shortDescription)) ?></div>
+            <?php elseif ($doctorDegree !== '') : ?>
                 <div><?= esc($doctorDegree) ?></div>
             <?php endif; ?>
-            <?php if ($doctorSpec !== '') : ?>
+            <?php if ($doctorSpec !== '' && ! $shortDescHasSpec) : ?>
                 <div><?= esc($doctorSpec) ?></div>
             <?php endif; ?>
-            <div>
-                <span class="label">Reg. No.:</span>
-                <?php if ($doctorRegNo !== '') : ?>
-                    <?= esc($doctorRegNo) ?>
-                <?php else : ?>
-                    <span class="warn">ADD_DOCTOR_REG_NO</span>
-                <?php endif; ?>
-            </div>
+            <?php if ($doctorRegNo !== '' && ! $shortDescHasRegNo) : ?>
+                <div>
+                    <span class="label">Reg. No.:</span> <?= esc($doctorRegNo) ?>
+                </div>
+            <?php endif; ?>
         </div>
 
         <div class="footer-note">

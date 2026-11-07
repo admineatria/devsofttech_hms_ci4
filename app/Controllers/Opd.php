@@ -2502,7 +2502,12 @@ class Opd extends BaseController
         }
 
         $specName = trim((string) ($doctor->SpecName ?? $opd->doc_spec ?? ''));
-        $doctorShortDescription = trim((string) ($doctor->doc_sign ?? $opd->doc_sign ?? ''));
+        $docRegClean = $this->resolveCleanDoctorRegNo($doctor);
+        $doctorShortDescription = $this->sanitizeDoctorShortDescription(
+            trim((string) ($doctor->doc_sign ?? $opd->doc_sign ?? '')),
+            $docRegClean,
+            true
+        );
         $opdFeeAmount = trim((string) ($opd->opd_fee_amount ?? ''));
         $opdFeeDescription = trim((string) ($opd->opd_fee_desc ?? ''));
         $opdFeeDisplay = trim($opdFeeAmount . ' ' . $opdFeeDescription);
@@ -4407,24 +4412,6 @@ class Opd extends BaseController
         $tokens['current_date'] = date('d-m-Y');
         $tokens['doctor_name'] = trim((string) ($tokens['doctor_name'] ?? (($data['opd_master'][0]->doc_name ?? '') ?? '')));
 
-        $shortDescriptionRaw = trim((string) ($tokens['short_description'] ?? ''));
-        $shortDescriptionHtml = $shortDescriptionRaw !== ''
-            ? nl2br(htmlspecialchars($shortDescriptionRaw, ENT_QUOTES, 'UTF-8'))
-            : '';
-        $tokens['short_description_raw'] = $shortDescriptionRaw;
-        $tokens['doctor_short_description_raw'] = $shortDescriptionRaw;
-        $tokens['short_description'] = $shortDescriptionHtml;
-        $tokens['doctor_short_description'] = $shortDescriptionHtml;
-
-        $tokens['doctor_sign_html'] = nl2br((string) ($data['opd_master'][0]->doc_sign ?? ''));
-        $tokens['content'] = (string) ($tokens['content'] ?? '');
-
-        $adviceLocal = trim((string) ($tokens['advice_local'] ?? ''));
-        $adviceMain = trim((string) ($tokens['advice'] ?? ''));
-        $tokens['advice_local_line'] = ($adviceMain === '' && $adviceLocal !== '')
-            ? ('<br><strong>सलाह:</strong> ' . $adviceLocal)
-            : '';
-
         // ── Doctor master tokens ──────────────────────────────────────────────
         $docRow = $data['doctor_master'][0] ?? null;
         $docTitle      = trim((string) ($docRow->p_title ?? 'Dr.'));
@@ -4432,7 +4419,7 @@ class Opd extends BaseController
         $docMname      = trim((string) ($docRow->p_mname ?? ''));
         $docLname      = trim((string) ($docRow->p_lname ?? ''));
         $docFullName   = trim(trim($docTitle . ' ' . $docFname . ' ' . $docMname) . ' ' . $docLname);
-        $docRegNo      = trim((string) ($docRow->doctor_reg_no ?? ''));
+        $docRegNo      = $this->resolveCleanDoctorRegNo($docRow);
         $docPhone      = trim((string) ($docRow->mphone1 ?? ''));
         $docEmail      = trim((string) ($docRow->email1 ?? ''));
         $docSpec       = trim((string) ($docRow->SpecName ?? $tokens['SpecName'] ?? ''));
@@ -4440,6 +4427,31 @@ class Opd extends BaseController
         $docAdd2       = trim((string) ($docRow->add2 ?? ''));
         $docCity       = trim((string) ($docRow->city ?? ''));
         $docAddress    = trim(trim($docAdd1 . ', ' . $docAdd2, ', ') . (($docCity !== '') ? ', ' . $docCity : ''), ', ');
+
+        $rawDocSign = trim((string) ($docRow->doc_sign ?? ($data['opd_master'][0]->doc_sign ?? ($tokens['short_description'] ?? ''))));
+        $shortDescriptionRawWithReg = $this->sanitizeDoctorShortDescription($rawDocSign, $docRegNo, true);
+        $shortDescriptionRawNoReg   = $this->sanitizeDoctorShortDescription($rawDocSign, $docRegNo, false);
+
+        $shortDescriptionHtml = $shortDescriptionRawWithReg !== ''
+            ? nl2br(htmlspecialchars($shortDescriptionRawWithReg, ENT_QUOTES, 'UTF-8'))
+            : '';
+        $shortDescriptionNoRegHtml = $shortDescriptionRawNoReg !== ''
+            ? nl2br(htmlspecialchars($shortDescriptionRawNoReg, ENT_QUOTES, 'UTF-8'))
+            : '';
+
+        $tokens['short_description_raw'] = $shortDescriptionRawWithReg;
+        $tokens['doctor_short_description_raw'] = $shortDescriptionRawWithReg;
+        $tokens['short_description'] = $shortDescriptionHtml;
+        $tokens['doctor_short_description'] = $shortDescriptionHtml;
+        $tokens['short_description_no_reg'] = $shortDescriptionNoRegHtml;
+        $tokens['doctor_sign_html'] = $shortDescriptionHtml;
+        $tokens['content'] = (string) ($tokens['content'] ?? '');
+
+        $adviceLocal = trim((string) ($tokens['advice_local'] ?? ''));
+        $adviceMain = trim((string) ($tokens['advice'] ?? ''));
+        $tokens['advice_local_line'] = ($adviceMain === '' && $adviceLocal !== '')
+            ? ('<br><strong>सलाह:</strong> ' . $adviceLocal)
+            : '';
 
         $tokens['doctor_title']          = esc($docTitle);
         $tokens['doctor_full_name']      = esc($docFullName);
@@ -4493,6 +4505,92 @@ class Opd extends BaseController
         return $tokens;
     }
 
+    private function isBlankDoctorRegValue(string $value): bool
+    {
+        $v = trim($value);
+        if ($v === '' || preg_match('/^[\s_\-\.\/]+$/', $v) === 1) {
+            return true;
+        }
+
+        return in_array(strtoupper($v), ['0', 'NA', 'N/A', 'NONE', 'NULL', 'ADD_DOCTOR_REG_NO'], true);
+    }
+
+    private function resolveCleanDoctorRegNo(?object $doctorRow): string
+    {
+        if ($doctorRow === null) {
+            return '';
+        }
+
+        foreach (['nmc_reg_no', 'mci_reg_no', 'registration_no', 'reg_no', 'doctor_reg_no', 'doc_reg_no', 'council_reg_no'] as $field) {
+            if (isset($doctorRow->{$field})) {
+                $candidate = trim((string) $doctorRow->{$field});
+                if (! $this->isBlankDoctorRegValue($candidate)) {
+                    return $candidate;
+                }
+            }
+        }
+
+        $shortDesc = trim((string) ($doctorRow->doc_sign ?? ''));
+        if ($shortDesc !== '') {
+            $normalized = preg_replace('/\s+/', ' ', $shortDesc);
+            if ($normalized !== null && preg_match('/(?:reg(?:istration)?\s*(?:no\.?|number)?\s*[:\-]?\s*)([A-Z0-9\/-]{4,})/i', $normalized, $m) === 1) {
+                $candidate = trim((string) ($m[1] ?? ''));
+                if (! $this->isBlankDoctorRegValue($candidate)) {
+                    return $candidate;
+                }
+            }
+        }
+
+        return '';
+    }
+
+    private function sanitizeDoctorShortDescription(string $rawShortDesc, string $cleanRegNo = '', bool $appendRegIfMissing = false): string
+    {
+        $lines = preg_split('/\r\n|\r|\n/', trim($rawShortDesc)) ?: [];
+        $cleanLines = [];
+        $hasValidRegLine = false;
+
+        foreach ($lines as $line) {
+            $trimmedLine = trim($line);
+            if ($trimmedLine === '') {
+                continue;
+            }
+
+            if (preg_match('/^\s*(?:(?:nmc|mci)\s*)?reg(?:istration|\.?)\s*(?:no\.?|number)?\s*[:\-]?\s*(.*?)\s*$/i', $trimmedLine, $m) === 1) {
+                $regPart = trim((string) ($m[1] ?? ''));
+                if ($this->isBlankDoctorRegValue($regPart)) {
+                    if ($appendRegIfMissing && $cleanRegNo !== '' && ! $hasValidRegLine) {
+                        $cleanLines[] = 'Reg. No.: ' . $cleanRegNo;
+                        $hasValidRegLine = true;
+                    }
+                    continue;
+                }
+                $hasValidRegLine = true;
+            } elseif (preg_match('/\breg(?:istration|\.?)\s*(?:no\.?|number)?\s*[:\-]?\s*([_\-\s]*)$/i', $trimmedLine) === 1) {
+                // Strip trailing "Reg. No.: _" attached to end of a line
+                $stripped = trim((string) preg_replace('/[,;|]?\s*\breg(?:istration|\.?)\s*(?:no\.?|number)?\s*[:\-]?\s*[_\-\s]*$/i', '', $trimmedLine));
+                if ($stripped !== '') {
+                    $cleanLines[] = $stripped;
+                }
+                if ($appendRegIfMissing && $cleanRegNo !== '' && ! $hasValidRegLine) {
+                    $cleanLines[] = 'Reg. No.: ' . $cleanRegNo;
+                    $hasValidRegLine = true;
+                }
+                continue;
+            } elseif (preg_match('/\breg(?:istration|\.?)\s*(?:no\.?|number)?\b/i', $trimmedLine) === 1) {
+                $hasValidRegLine = true;
+            }
+
+            $cleanLines[] = $trimmedLine;
+        }
+
+        if ($appendRegIfMissing && $cleanRegNo !== '' && ! $hasValidRegLine) {
+            $cleanLines[] = 'Reg. No.: ' . $cleanRegNo;
+        }
+
+        return implode("\n", $cleanLines);
+    }
+
     /**
      * @param array<string, string> $vars
      */
@@ -4504,13 +4602,40 @@ class Opd extends BaseController
 
         $templateHtml = $this->normalizeLegacyOpdPaperTemplate($templateHtml);
 
+        // If the template explicitly uses {{doctor_reg_no}} or {{doctor_registration}},
+        // avoid duplicating Reg. No. inside {{short_description}}.
+        if (
+            isset($vars['short_description_no_reg'])
+            && preg_match('/\{\{?\s*doctor_reg(?:_no|istration)\s*\}?\}/i', $templateHtml) === 1
+        ) {
+            $vars['short_description'] = $vars['short_description_no_reg'];
+            $vars['doctor_short_description'] = $vars['short_description_no_reg'];
+            $vars['doctor_sign_html'] = $vars['short_description_no_reg'];
+            $vars['SHORT_DESCRIPTION'] = $vars['short_description_no_reg'];
+            $vars['Short_description'] = $vars['short_description_no_reg'];
+        }
+
         $replace = [];
         foreach ($vars as $key => $value) {
             $replace['{{' . $key . '}}'] = $value;
             $replace['{' . $key . '}'] = $value;
         }
 
-        return strtr($templateHtml, $replace);
+        $rendered = strtr($templateHtml, $replace);
+
+        // Remove any leftover blank "Reg. No.: _" or "Reg. No.:" when registration number is blank
+        $rendered = (string) preg_replace(
+            '/<(?:div|p|span)\b[^>]*>\s*(?:<(?:strong|b|span)\b[^>]*>\s*)?(?:(?:NMC|MCI)\s*)?Reg(?:istration|\.?)\s*(?:No\.?|Number)?\s*[:\-]?\s*(?:<\/(?:strong|b|span)>\s*)?(?:<span\b[^>]*>\s*ADD_DOCTOR_REG_NO\s*<\/span>|[_\-\s])*<\/(?:div|p|span)>/i',
+            '',
+            $rendered
+        );
+        $rendered = (string) preg_replace(
+            '/(?:<br\s*\/?>|\r?\n)?\s*(?:<(?:strong|b|span)\b[^>]*>\s*)?(?:(?:NMC|MCI)\s*)?Reg(?:istration|\.?)\s*(?:No\.?|Number)?\s*[:\-]\s*(?:<\/(?:strong|b|span)>\s*)?[_\-\s]*(?=<br\s*\/?>|<\/td>|<\/div>|<\/p>|\r?\n|$)/i',
+            '',
+            $rendered
+        );
+
+        return $rendered;
     }
 
     private function normalizeLegacyOpdPaperTemplate(string $html): string
