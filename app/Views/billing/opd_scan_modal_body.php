@@ -423,16 +423,37 @@
         });
     }
 
+    function formatCameraError(err) {
+        if (!window.isSecureContext) {
+            return 'Camera requires HTTPS or localhost connection.';
+        }
+        var name = (err && err.name) ? err.name : '';
+        if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+            return 'Camera permission blocked. Click the lock/tune icon in the browser address bar, set Camera to Allow, and reload the page (or click Refresh).';
+        }
+        if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+            return 'No webcam found. Please connect a camera and click Refresh.';
+        }
+        if (name === 'NotReadableError' || name === 'TrackStartError') {
+            return 'Webcam is currently in use by another application or tab. Close other apps using the camera and click Refresh.';
+        }
+        return 'Unable to access webcam. Please allow camera permission and click Refresh.';
+    }
+
     function startCamera(deviceId) {
         // Start webcam stream for quick bedside capture.
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-            $results.html('<div class="text-danger">Camera not supported in this browser.</div>');
+            var unsupportedMsg = !window.isSecureContext
+                ? 'Camera requires a secure (HTTPS) connection.'
+                : 'Camera not supported in this browser.';
+            $results.html('<div class="text-danger">' + unsupportedMsg + '</div>');
             $resolution.text('Camera: not supported in this browser');
             return;
         }
 
         cameraCleanupRequested = false;
         stopCamera();
+        $resolution.text('Camera: starting...');
 
         function attachStream(stream) {
             if (cameraCleanupRequested) {
@@ -446,6 +467,10 @@
                 video.play().catch(function() {});
                 updateResolutionLabel();
             };
+            // Clear any previous permission error banner once camera connects
+            if ($results.find('.webcam-error-msg').length) {
+                $results.html('Captured image will appear here.');
+            }
             setTimeout(updateResolutionLabel, 300);
             setTimeout(updateResolutionLabel, 1000);
         }
@@ -454,20 +479,25 @@
 
         navigator.mediaDevices.getUserMedia({ video: getPreferredConstraints(preferredDeviceId), audio: false })
             .then(function(stream) {
-                saveSelectedDevice(preferredDeviceId);
+                var activeTrack = stream.getVideoTracks ? stream.getVideoTracks()[0] : null;
+                var actualDeviceId = (activeTrack && activeTrack.getSettings) ? (activeTrack.getSettings().deviceId || preferredDeviceId) : preferredDeviceId;
+                saveSelectedDevice(actualDeviceId);
                 attachStream(stream);
-                refreshCameraList(preferredDeviceId);
+                refreshCameraList(actualDeviceId);
             })
             .catch(function() {
-                // Fallback to default camera settings if HD constraints fail.
+                // Fallback to default camera settings if HD constraints or stale deviceId fail.
                 navigator.mediaDevices.getUserMedia({ video: true, audio: false })
                     .then(function(stream) {
-                        saveSelectedDevice('');
+                        var activeTrack = stream.getVideoTracks ? stream.getVideoTracks()[0] : null;
+                        var actualDeviceId = (activeTrack && activeTrack.getSettings) ? (activeTrack.getSettings().deviceId || '') : '';
+                        saveSelectedDevice(actualDeviceId);
                         attachStream(stream);
-                        refreshCameraList('');
+                        refreshCameraList(actualDeviceId);
                     })
-                    .catch(function() {
-                        $results.html('<div class="text-danger">Unable to access webcam. Please allow camera permission.</div>');
+                    .catch(function(err) {
+                        var errText = formatCameraError(err);
+                        $results.html('<div class="text-danger webcam-error-msg">' + $('<div>').text(errText).html() + '</div>');
                         $resolution.text('Camera: permission denied or unavailable');
                     });
             });
@@ -810,6 +840,17 @@
     refreshCameraList(selectedDeviceId);
     startCamera(selectedDeviceId);
     loadLastList();
+
+    // Auto-start camera when user resets/allows permission in browser address bar
+    if (navigator.permissions && navigator.permissions.query) {
+        navigator.permissions.query({ name: 'camera' }).then(function(permissionStatus) {
+            permissionStatus.onchange = function() {
+                if (permissionStatus.state === 'granted' && !streamRef && !cameraCleanupRequested) {
+                    startCamera($cameraSelect.val() || selectedDeviceId || '');
+                }
+            };
+        }).catch(function() {});
+    }
 
     var previousPageCleanup = window.pageCleanup;
     window.pageCleanup = function() {

@@ -565,6 +565,17 @@ $(function() {
     refreshCameraList(selectedDeviceId);
     startCamera(selectedDeviceId);
 
+    // Auto-start camera when user resets/allows permission in browser address bar
+    if (navigator.permissions && navigator.permissions.query) {
+        navigator.permissions.query({ name: 'camera' }).then(function(permissionStatus) {
+            permissionStatus.onchange = function() {
+                if (permissionStatus.state === 'granted' && !stream && !cameraCleanupRequested) {
+                    startCamera($cameraSelect.val() || selectedDeviceId || '');
+                }
+            };
+        }).catch(function() {});
+    }
+
     $('#capture_btn').on('click', function() {
         if (!stream || !video || !canvas) {
             if (typeof notify === 'function') {

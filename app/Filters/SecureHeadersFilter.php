@@ -38,8 +38,8 @@ class SecureHeadersFilter implements FilterInterface
         // Enforce HTTPS
         'Strict-Transport-Security'         => 'max-age=31536000; includeSubDomains; preload',
 
-        // Restrict unnecessary browser device capabilities
-        'Permissions-Policy'                => 'camera=(), microphone=(), geolocation=(), payment=()',
+        // Restrict unnecessary browser device capabilities (allow same-origin camera & microphone for HMS scan/speech)
+        'Permissions-Policy'                => 'camera=(self), microphone=(self), geolocation=(), payment=()',
 
         // Cross-Origin isolation protections
         'Cross-Origin-Opener-Policy'        => 'same-origin-allow-popups',
