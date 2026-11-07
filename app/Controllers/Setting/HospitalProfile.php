@@ -18,6 +18,17 @@ class HospitalProfile extends BaseController
         $wallpaper = $this->readSettingValue('H_login_wallpaper');
         helper('common');
 
+        $currentLocalLang = strtolower(trim($this->readSettingValue('HMS_LOCAL_LANGUAGE')));
+        if ($currentLocalLang === '') {
+            $currentLocalLang = 'hi';
+            $this->upsertSettingValue('HMS_LOCAL_LANGUAGE', 'hi');
+        }
+        $currentPrintLocal = trim($this->readSettingValue('HMS_PRINT_LOCAL_LANGUAGE'));
+        if ($currentPrintLocal === '') {
+            $currentPrintLocal = '1';
+            $this->upsertSettingValue('HMS_PRINT_LOCAL_LANGUAGE', '1');
+        }
+
         return view('Setting/Admin/hospital_profile', [
             'hospital_name' => $this->readSettingValue('H_Name'),
             'hospital_name_hindi' => $this->readSettingValue('H_Name_Hindi'),
@@ -26,10 +37,8 @@ class HospitalProfile extends BaseController
             'hospital_phone' => $this->readSettingValue('H_phone_No'),
             'hospital_email' => $this->readSettingValue('H_Email'),
             'hospital_hfr_id' => $this->readSettingValue('H_HFR_ID'),
-            'hms_local_language' => $this->readSettingValue('HMS_LOCAL_LANGUAGE') !== ''
-                ? strtolower(trim($this->readSettingValue('HMS_LOCAL_LANGUAGE')))
-                : 'hi',
-            'hms_print_local_language' => $this->readSettingValue('HMS_PRINT_LOCAL_LANGUAGE') === '0' ? '0' : '1',
+            'hms_local_language' => $currentLocalLang,
+            'hms_print_local_language' => $currentPrintLocal === '0' ? '0' : '1',
             'supported_local_languages' => function_exists('hms_supported_local_languages')
                 ? hms_supported_local_languages()
                 : ['hi' => 'Hindi (हिन्दी)', 'en' => 'English Only'],

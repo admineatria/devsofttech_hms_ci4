@@ -209,6 +209,39 @@ if (! function_exists('hospital_setting_value')) {
 
                             $settings[$key] = trim((string) ($row[$valCol] ?? ''));
                         }
+
+                        // Auto-seed default HMS_LOCAL_LANGUAGE = 'hi' (Hindi) and HMS_PRINT_LOCAL_LANGUAGE = '1'
+                        // into hospital_setting if missing on this HMS database.
+                        if (! array_key_exists('HMS_LOCAL_LANGUAGE', $settings) || trim((string) $settings['HMS_LOCAL_LANGUAGE']) === '') {
+                            $settings['HMS_LOCAL_LANGUAGE'] = 'hi';
+                            try {
+                                $existing = $db->table('hospital_setting')->where($nameCol, 'HMS_LOCAL_LANGUAGE')->countAllResults();
+                                if ((int) $existing === 0) {
+                                    $db->table('hospital_setting')->insert([
+                                        $nameCol => 'HMS_LOCAL_LANGUAGE',
+                                        $valCol  => 'hi',
+                                    ]);
+                                } else {
+                                    $db->table('hospital_setting')->where($nameCol, 'HMS_LOCAL_LANGUAGE')->update([
+                                        $valCol => 'hi',
+                                    ]);
+                                }
+                            } catch (\Throwable $ignore) {
+                            }
+                        }
+                        if (! array_key_exists('HMS_PRINT_LOCAL_LANGUAGE', $settings) || trim((string) $settings['HMS_PRINT_LOCAL_LANGUAGE']) === '') {
+                            $settings['HMS_PRINT_LOCAL_LANGUAGE'] = '1';
+                            try {
+                                $existing = $db->table('hospital_setting')->where($nameCol, 'HMS_PRINT_LOCAL_LANGUAGE')->countAllResults();
+                                if ((int) $existing === 0) {
+                                    $db->table('hospital_setting')->insert([
+                                        $nameCol => 'HMS_PRINT_LOCAL_LANGUAGE',
+                                        $valCol  => '1',
+                                    ]);
+                                }
+                            } catch (\Throwable $ignore) {
+                            }
+                        }
                     }
                 }
             } catch (\Throwable $e) {
@@ -217,6 +250,13 @@ if (! function_exists('hospital_setting_value')) {
         }
 
         return array_key_exists($name, $settings) ? (string) $settings[$name] : $default;
+    }
+}
+
+if (! function_exists('hms_setting_value')) {
+    function hms_setting_value(string $name, string $default = ''): string
+    {
+        return hospital_setting_value($name, $default);
     }
 }
 
