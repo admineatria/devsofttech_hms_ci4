@@ -4705,12 +4705,13 @@ class AbdmGateway extends BaseController
             $whenText = trim($whenVal);
         }
         if ($whenText !== '') {
-            $upperWhen = strtoupper($whenText);
-            if (isset($whenCodeDescMap[$upperWhen])) {
-                $whenText = $whenCodeDescMap[$upperWhen];
+            if (function_exists('hms_normalize_when_label')) {
+                $whenText = hms_normalize_when_label($whenText);
+            } elseif (isset($whenCodeDescMap[strtoupper($whenText)])) {
+                $whenText = $whenCodeDescMap[strtoupper($whenText)];
             }
-            if ($whenHindi === '' && isset($whenHindiMap[$upperWhen])) {
-                $whenHindi = $whenHindiMap[$upperWhen];
+            if ($whenHindi === '' && function_exists('hms_to_local_when')) {
+                $whenHindi = hms_to_local_when($whenText);
             }
         }
 
@@ -4723,9 +4724,8 @@ class AbdmGateway extends BaseController
             $freqText = trim($freqVal);
         }
         if ($freqText !== '') {
-            $upperFreq = strtoupper($freqText);
-            if ($freqHindi === '' && isset($freqHindiMap[$upperFreq])) {
-                $freqHindi = $freqHindiMap[$upperFreq];
+            if ($freqHindi === '' && function_exists('hms_to_local_freq')) {
+                $freqHindi = hms_to_local_freq($freqText);
             }
         }
 
@@ -4733,9 +4733,8 @@ class AbdmGateway extends BaseController
         $cleanRemark = trim($cleanRemark);
         $remarkHindi = '';
         if ($cleanRemark !== '') {
-            $upperRemark = strtoupper($cleanRemark);
-            if (isset($remarkHindiMap[$upperRemark])) {
-                $remarkHindi = $remarkHindiMap[$upperRemark];
+            if (function_exists('hms_to_local_remark')) {
+                $remarkHindi = hms_to_local_remark($cleanRemark);
             }
         }
 
@@ -4751,6 +4750,10 @@ class AbdmGateway extends BaseController
 
         if ($doseText !== '') {
             $dirParts[] = $doseText;
+            $doseHindi = function_exists('hms_to_local_dose') ? hms_to_local_dose($doseText) : '';
+            if ($doseHindi !== '') {
+                $dirLocalParts[] = $doseHindi;
+            }
         }
 
         if ($freqText !== '') {

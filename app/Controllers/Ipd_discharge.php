@@ -2399,7 +2399,10 @@ class Ipd_discharge extends BaseController
             if ($freqText !== '') {
                 $upperFreq = strtoupper($freqText);
                 $dirParts[] = $freqText;
-                if (isset($freqHindiMap[$upperFreq])) {
+                $freqLocal = function_exists('hms_to_local_freq') ? hms_to_local_freq($freqText) : '';
+                if ($freqLocal !== '') {
+                    $dirLocalParts[] = $freqLocal;
+                } elseif (isset($freqHindiMap[$upperFreq])) {
                     $dirLocalParts[] = $freqHindiMap[$upperFreq];
                 } elseif (isset($doseFreqHindiMap[strtolower($freqText)])) {
                     $dirLocalParts[] = $doseFreqHindiMap[strtolower($freqText)];
@@ -2409,37 +2412,40 @@ class Ipd_discharge extends BaseController
             // 2. RELATION TO FOOD / TIMING (When)
             if ($whenText !== '') {
                 // Expand short codes to descriptive form
-                if (isset($whenCodeDescMap[$upperWhen])) {
+                if (function_exists('hms_normalize_when_label')) {
+                    $dirParts[] = hms_normalize_when_label($whenText);
+                } elseif (isset($whenCodeDescMap[$upperWhen])) {
                     $dirParts[] = $whenCodeDescMap[$upperWhen];
                 } else {
                     $dirParts[] = $whenText;
                 }
                 // Hindi translation
-                if (isset($whenHindiMap[$upperWhen])) {
+                $whenLocal = function_exists('hms_to_local_when') ? hms_to_local_when($whenText) : '';
+                if ($whenLocal !== '') {
+                    $dirLocalParts[] = $whenLocal;
+                } elseif (isset($whenHindiMap[$upperWhen])) {
                     $dirLocalParts[] = $whenHindiMap[$upperWhen];
                 } elseif (isset($doseWhenHindiMap[strtolower($whenText)])) {
                     $dirLocalParts[] = $doseWhenHindiMap[strtolower($whenText)];
                 }
             }
 
-            // 3. DOSE / STRENGTH (e.g. "1 Tab", "500mg")
+            // 3. DOSE / STRENGTH (e.g. "1 Tab", "Apply Thinly", "500mg")
             if ($doseText !== '') {
                 $dirParts[] = $doseText;
+                $doseLocal = function_exists('hms_to_local_dose') ? hms_to_local_dose($doseText) : '';
+                if ($doseLocal !== '') {
+                    $dirLocalParts[] = $doseLocal;
+                }
             }
 
             // 4. DURATION (e.g. 5 Days, 7 Days)
             if ($days !== '') {
                 $daysText = is_numeric($days) ? $days . ' Days' : $days;
                 $dirParts[] = $daysText;
-                $daysNum = is_numeric($days) ? (int) $days : 0;
-                if ($daysNum > 0) {
-                    $dirLocalParts[] = $daysNum . ' दिन';
-                } elseif (preg_match('/^(\d+)\s*day/i', $days, $dm)) {
-                    $dirLocalParts[] = $dm[1] . ' दिन';
-                } elseif (stripos($days, 'week') !== false) {
-                    $dirLocalParts[] = (preg_match('/^(\d+)/', $days, $wm) ? $wm[1] . ' हफ़्ता' : '1 हफ़्ता');
-                } elseif (stripos($days, 'month') !== false) {
-                    $dirLocalParts[] = (preg_match('/^(\d+)/', $days, $mm) ? $mm[1] . ' महीना' : '1 महीना');
+                $daysLocal = function_exists('hms_to_local_days') ? hms_to_local_days($days) : '';
+                if ($daysLocal !== '') {
+                    $dirLocalParts[] = $daysLocal;
                 }
             }
 
@@ -2447,7 +2453,10 @@ class Ipd_discharge extends BaseController
             if ($cleanRemark !== '') {
                 $upperRemark = strtoupper($cleanRemark);
                 $dirParts[]  = $cleanRemark;
-                if (isset($remarkHindiMap[$upperRemark])) {
+                $remarkLocal = function_exists('hms_to_local_remark') ? hms_to_local_remark($cleanRemark) : '';
+                if ($remarkLocal !== '') {
+                    $dirLocalParts[] = $remarkLocal;
+                } elseif (isset($remarkHindiMap[$upperRemark])) {
                     $dirLocalParts[] = $remarkHindiMap[$upperRemark];
                 }
             }

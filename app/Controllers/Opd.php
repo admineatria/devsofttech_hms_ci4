@@ -2852,7 +2852,12 @@ class Opd extends BaseController
                     $upperFreq = strtoupper($freq);
                     $dirParts[] = $freq;
 
-                    if (isset($freqHindiMap[$upperFreq])) {
+                    $freqLocal = function_exists('hms_to_local_freq')
+                        ? hms_to_local_freq($freq, (string) ($med['dosage_freq_local_label'] ?? ''))
+                        : '';
+                    if ($freqLocal !== '') {
+                        $dirLocalParts[] = $freqLocal;
+                    } elseif (isset($freqHindiMap[$upperFreq])) {
                         $dirLocalParts[] = $freqHindiMap[$upperFreq];
                     } elseif (isset($doseFreqHindiMap[strtolower($freq)])) {
                         $dirLocalParts[] = $doseFreqHindiMap[strtolower($freq)];
@@ -2863,31 +2868,50 @@ class Opd extends BaseController
 
                 // 2. RELATION TO FOOD / TIMING (When) (e.g. AF (AFTER FOOD), BF (BEFORE FOOD), ES (EMPTY STOMACH))
                 if ($when !== '') {
-                    if (isset($whenCodeDescMap[$upperWhen])) {
+                    if (function_exists('hms_normalize_when_label')) {
+                        $dirParts[] = hms_normalize_when_label($when);
+                    } elseif (isset($whenCodeDescMap[$upperWhen])) {
                         $dirParts[] = $whenCodeDescMap[$upperWhen];
                     } else {
                         $dirParts[] = $when;
                     }
 
-                    if (isset($whenHindiMap[$upperWhen])) {
+                    $whenLocal = function_exists('hms_to_local_when')
+                        ? hms_to_local_when($when, (string) ($med['dosage_when_local_label'] ?? ''))
+                        : '';
+                    if ($whenLocal !== '') {
+                        $dirLocalParts[] = $whenLocal;
+                    } elseif (isset($whenHindiMap[$upperWhen])) {
                         $dirLocalParts[] = $whenHindiMap[$upperWhen];
                     } elseif (isset($doseWhenHindiMap[strtolower($when)])) {
                         $dirLocalParts[] = $doseWhenHindiMap[strtolower($when)];
                     }
                 }
 
-                // 3. DOSE / STRENGTH (e.g. 1 Tab, 500mg, 5ml)
+                // 3. DOSE / STRENGTH (e.g. 1 Tab, Apply Thinly, 5 ml (1 tsp))
                 if ($dose !== '') {
                     $dirParts[] = $dose;
 
-                    if (isset($doseShedHindiMap[strtolower($dose)])) {
+                    $doseLocal = function_exists('hms_to_local_dose')
+                        ? hms_to_local_dose($dose, (string) ($med['dosage_local_label'] ?? ''))
+                        : '';
+                    if ($doseLocal !== '') {
+                        $dirLocalParts[] = $doseLocal;
+                    } elseif (isset($doseShedHindiMap[strtolower($dose)])) {
                         $dirLocalParts[] = $doseShedHindiMap[strtolower($dose)];
                     }
                 }
 
                 // 4. ROUTE OF ADMINISTRATION (printed only if not default Oral)
-                if ($where !== '' && strcasecmp($where, 'Oral') !== 0 && strcasecmp($where, 'Oral (PO)') !== 0) {
+                if ($where !== '' && strcasecmp($where, 'Oral') !== 0 && strcasecmp($where, 'Oral (PO)') !== 0 && stripos($where, 'Oral (PO)') !== 0) {
                     $dirParts[] = $where;
+
+                    $whereLocal = function_exists('hms_to_local_where')
+                        ? hms_to_local_where($where, (string) ($med['dosage_where_local_label'] ?? ''))
+                        : '';
+                    if ($whereLocal !== '') {
+                        $dirLocalParts[] = $whereLocal;
+                    }
                 }
 
                 // 5. DURATION (e.g. 5 Days, 7 Days, 1 Month)
@@ -2895,15 +2919,9 @@ class Opd extends BaseController
                     $daysText = (is_numeric($days) ? $days . ' Days' : $days);
                     $dirParts[] = $daysText;
 
-                    $daysNum = is_numeric($days) ? (int)$days : 0;
-                    if ($daysNum > 0) {
-                        $dirLocalParts[] = $daysNum . ' दिन';
-                    } elseif (preg_match('/^(\d+)\s*day/i', $days, $dm)) {
-                        $dirLocalParts[] = $dm[1] . ' दिन';
-                    } elseif (stripos($days, 'week') !== false) {
-                        $dirLocalParts[] = (preg_match('/^(\d+)/', $days, $wm) ? $wm[1] . ' हफ़्ता' : '1 हफ़्ता');
-                    } elseif (stripos($days, 'month') !== false) {
-                        $dirLocalParts[] = (preg_match('/^(\d+)/', $days, $mm) ? $mm[1] . ' महीना' : '1 महीना');
+                    $daysLocal = function_exists('hms_to_local_days') ? hms_to_local_days($days) : '';
+                    if ($daysLocal !== '') {
+                        $dirLocalParts[] = $daysLocal;
                     }
                 }
 
@@ -2913,7 +2931,10 @@ class Opd extends BaseController
                     $upperRemark = strtoupper($cleanRemark);
                     $dirParts[] = $upperRemark;
 
-                    if (isset($remarkHindiMap[$upperRemark])) {
+                    $remarkLocal = function_exists('hms_to_local_remark') ? hms_to_local_remark($cleanRemark) : '';
+                    if ($remarkLocal !== '') {
+                        $dirLocalParts[] = $remarkLocal;
+                    } elseif (isset($remarkHindiMap[$upperRemark])) {
                         $dirLocalParts[] = $remarkHindiMap[$upperRemark];
                     }
                 }

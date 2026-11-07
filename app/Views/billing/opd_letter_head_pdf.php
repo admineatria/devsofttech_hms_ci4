@@ -118,99 +118,10 @@ $painValue = trim((string) ($rx['pain_value'] ?? ''));
 $painLabel = $painScaleMap[$painValue] ?? '';
 
 $toLocalText = static function (string $input): string {
-    $text = trim($input);
-    if ($text === '') {
-        return '';
+    if (function_exists('hms_to_local_text')) {
+        return hms_to_local_text($input);
     }
-
-    $map = [
-        // Dose schedule phrases
-        'one time a day' => 'दिन में एक बार',
-        'two times a day' => 'दिन में दो बार',
-        'three times a day' => 'दिन में तीन बार',
-        'four times a day' => 'दिन में चार बार',
-        'twice a day' => 'दिन में दो बार',
-        'thrice a day' => 'दिन में तीन बार',
-        'twice daily' => 'दिन में दो बार',
-        'thrice daily' => 'दिन में तीन बार',
-        'once daily' => 'दिन में एक बार',
-        'alternate day' => 'एक दिन छोड़कर',
-        'every 4 hours' => 'हर 4 घंटे',
-        'every 6 hours' => 'हर 6 घंटे',
-        'every 8 hours' => 'हर 8 घंटे',
-        'every 12 hours' => 'हर 12 घंटे',
-        'at bed time' => 'सोते समय',
-        'at bedtime' => 'सोते समय',
-        'at sleep' => 'सोते समय',
-        'empty stomach' => 'खाली पेट',
-        'with food' => 'भोजन के साथ',
-        'with water' => 'पानी के साथ',
-        'with milk' => 'दूध के साथ',
-        'before meal' => 'भोजन से पहले',
-        'after meal' => 'भोजन के बाद',
-        'before food' => 'भोजन से पहले',
-        'after food' => 'भोजन के बाद',
-        'after breakfast' => 'नाश्ते के बाद',
-        'before breakfast' => 'नाश्ते से पहले',
-        'after lunch' => 'दोपहर के भोजन के बाद',
-        'before lunch' => 'दोपहर के भोजन से पहले',
-        'after dinner' => 'रात के भोजन के बाद',
-        'before dinner' => 'रात के भोजन से पहले',
-        'as required' => 'जरूरत पड़ने पर',
-        'as needed' => 'जरूरत पड़ने पर',
-        'when required' => 'जरूरत पड़ने पर',
-        'morning' => 'सुबह',
-        'afternoon' => 'दोपहर',
-        'evening' => 'शाम',
-        'night' => 'रात',
-        'daily' => 'रोज',
-        'weekly' => 'साप्ताहिक',
-        'monthly' => 'मासिक',
-        'for' => 'के लिए',
-        'days' => 'दिन',
-        'day' => 'दिन',
-        'tab' => 'टैब',
-        'cap' => 'कैप',
-        'syp' => 'सिरप',
-        'inj' => 'इंजेक्शन',
-        'apply' => 'लगाएं',
-        'continue' => 'जारी रखें',
-        'rest' => 'आराम करें',
-        'hydrate' => 'पर्याप्त पानी लें',
-        'avoid oily food' => 'तैलीय भोजन से बचें',
-        'follow up' => 'फॉलो-अप करें',
-        'review warning signs' => 'चेतावनी के संकेतों पर ध्यान दें',
-        'warning signs' => 'चेतावनी के संकेत',
-        'if symptoms persist' => 'यदि लक्षण बने रहें',
-        'if symptoms worsen' => 'यदि लक्षण बिगड़ें',
-        'follow-up' => 'फॉलो-अप',
-        'bed rest' => 'बिस्तर पर आराम',
-        'light diet' => 'हल्का भोजन',
-        'plenty of water' => 'पर्याप्त पानी पियें',
-        'plenty of fluids' => 'पर्याप्त तरल पदार्थ',
-        'drink water' => 'पानी पियें',
-        'avoid cold' => 'ठंड से बचें',
-        'no smoking' => 'धूम्रपान न करें',
-        'avoid alcohol' => 'शराब से बचें',
-        'take medicine regularly' => 'नियमित दवाई लें',
-        'low salt diet' => 'कम नमक का भोजन',
-        'low sugar diet' => 'कम चीनी का भोजन',
-        'exercise regularly' => 'नियमित व्यायाम करें',
-        'avoid stress' => 'तनाव से बचें',
-        'wear mask' => 'मास्क पहनें',
-        'wash hands' => 'हाथ धोएं',
-        'review' => 'पुनः जांच',
-    ];
-
-    $translated = $text;
-    uksort($map, static function ($a, $b) {
-        return strlen((string) $b) <=> strlen((string) $a);
-    });
-    foreach ($map as $en => $local) {
-        $translated = preg_replace('/\\b' . preg_quote($en, '/') . '\\b/i', $local, $translated) ?? $translated;
-    }
-
-    return $translated;
+    return trim($input);
 };
 ?>
 <!DOCTYPE html>
@@ -463,64 +374,56 @@ $toLocalText = static function (string $input): string {
                 $dirLocalParts = [];
 
                 if ($when !== '') {
-                    $whenCodeDescMap = [
-                        'BF' => 'BF (BEFORE FOOD)', 'AF' => 'AF (AFTER FOOD)', 'WF' => 'WF (WITH FOOD)',
-                        'ES' => 'ES (EMPTY STOMACH)', 'BBF' => 'BBF (BEFORE BREAKFAST)', 'ABF' => 'ABF (AFTER BREAKFAST)',
-                        'BL' => 'BL (BEFORE LUNCH)', 'AL' => 'AL (AFTER LUNCH)', 'BD' => 'BD (BEFORE DINNER)',
-                        'AD' => 'AD (AFTER DINNER)', 'BT' => 'BT (BED TIME)',
-                    ];
-                    $whenHindiMap = [
-                        'BF' => 'भोजन से पहले', 'BEFORE FOOD' => 'भोजन से पहले',
-                        'AF' => 'भोजन के बाद', 'AFTER FOOD' => 'भोजन के बाद',
-                        'WF' => 'भोजन के साथ', 'WITH FOOD' => 'भोजन के साथ',
-                        'ES' => 'सुबह खाली पेट', 'EMPTY STOMACH' => 'सुबह खाली पेट',
-                        'BBF' => 'नाश्ते से पहले', 'BEFORE BREAKFAST' => 'नाश्ते से पहले',
-                        'ABF' => 'नाश्ते के बाद', 'AFTER BREAKFAST' => 'नाश्ते के बाद',
-                        'BT' => 'रात को सोते समय', 'BED TIME' => 'रात को सोते समय',
-                    ];
-                    $upperWhen = strtoupper($when);
-                    $dirParts[] = $whenCodeDescMap[$upperWhen] ?? $when;
-                    if (isset($whenHindiMap[$upperWhen])) {
-                        $dirLocalParts[] = $whenHindiMap[$upperWhen];
+                    $dirParts[] = function_exists('hms_normalize_when_label') ? hms_normalize_when_label($when) : $when;
+                    $whenLocal = function_exists('hms_to_local_when')
+                        ? hms_to_local_when($when, (string) ($med['dosage_when_local_label'] ?? ''))
+                        : '';
+                    if ($whenLocal !== '') {
+                        $dirLocalParts[] = $whenLocal;
                     }
                 }
                 if ($remark !== '') {
                     $upperRemark = strtoupper($remark);
                     $dirParts[] = $upperRemark;
-                    $remarkHindiMap = [
-                        'TAKE WITH MILK' => 'दूध के साथ लें',
-                        'TAKE WITH WARM WATER' => 'गुनगुने पानी के साथ लें',
-                        'AVOID SOUR FOOD AND DAIRY PRODUCTS' => 'खट्टा और डेयरी उत्पाद न लें',
-                        'TAKE AFTER MEALS' => 'भोजन के बाद लें',
-                        'TAKE ON AN EMPTY STOMACH EARLY MORNING' => 'सुबह खाली पेट लें',
-                        'CHEW WELL BEFORE SWALLOWING' => 'चबाकर खाएं',
-                    ];
-                    if (isset($remarkHindiMap[$upperRemark])) {
-                        $dirLocalParts[] = $remarkHindiMap[$upperRemark];
+                    $remarkLocal = function_exists('hms_to_local_remark') ? hms_to_local_remark($remark) : '';
+                    if ($remarkLocal !== '') {
+                        $dirLocalParts[] = $remarkLocal;
                     }
                 }
                 $doseFreqCombined = trim($dose . ($dose !== '' && $freq !== '' ? ' ' : '') . $freq);
                 if ($doseFreqCombined !== '') {
                     $dirParts[] = $doseFreqCombined;
-                    $freqHindiMap = [
-                        'OD' => 'दिन में एक बार (OD)', 'BD' => 'दिन में दो बार (BD)',
-                        'TDS' => 'दिन में तीन बार (TDS)', 'QID' => 'दिन में चार बार (QID)',
-                        'HS' => 'रात को सोते समय (HS)', 'SOS' => 'ज़रूरत पड़ने पर (SOS)',
-                        'ALTERNATE DAY' => 'एक दिन छोड़कर', 'DAILY' => 'प्रतिदिन',
-                    ];
-                    $upperFreq = strtoupper($freq);
-                    if (isset($freqHindiMap[$upperFreq])) {
-                        $dirLocalParts[] = $freqHindiMap[$upperFreq];
+                    if ($dose !== '') {
+                        $doseLocal = function_exists('hms_to_local_dose')
+                            ? hms_to_local_dose($dose, (string) ($med['dosage_local_label'] ?? ''))
+                            : '';
+                        if ($doseLocal !== '') {
+                            $dirLocalParts[] = $doseLocal;
+                        }
+                    }
+                    if ($freq !== '') {
+                        $freqLocal = function_exists('hms_to_local_freq')
+                            ? hms_to_local_freq($freq, (string) ($med['dosage_freq_local_label'] ?? ''))
+                            : '';
+                        if ($freqLocal !== '') {
+                            $dirLocalParts[] = $freqLocal;
+                        }
                     }
                 }
-                if ($where !== '' && strcasecmp($where, 'Oral') !== 0 && strcasecmp($where, 'Oral (PO)') !== 0) {
+                if ($where !== '' && strcasecmp($where, 'Oral') !== 0 && strcasecmp($where, 'Oral (PO)') !== 0 && stripos($where, 'Oral (PO)') !== 0) {
                     $dirParts[] = $where;
+                    $whereLocal = function_exists('hms_to_local_where')
+                        ? hms_to_local_where($where, (string) ($med['dosage_where_local_label'] ?? ''))
+                        : '';
+                    if ($whereLocal !== '') {
+                        $dirLocalParts[] = $whereLocal;
+                    }
                 }
                 if ($days !== '') {
                     $dirParts[] = (is_numeric($days) ? $days . ' Days' : $days);
-                    $daysNum = is_numeric($days) ? (int)$days : 0;
-                    if ($daysNum > 0) {
-                        $dirLocalParts[] = $daysNum . ' दिन';
+                    $daysLocal = function_exists('hms_to_local_days') ? hms_to_local_days($days) : '';
+                    if ($daysLocal !== '') {
+                        $dirLocalParts[] = $daysLocal;
                     }
                 }
                 $directionsText = !empty($dirParts) ? implode(' | ', $dirParts) : '-';
