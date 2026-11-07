@@ -953,6 +953,34 @@ class MedicalProcurement extends BaseController
         if (empty($supplierInvoiceNo)) {
             return $this->response->setJSON(['status' => 0, 'message' => 'Supplier invoice / delivery bill number is required.']);
         }
+
+        // Check if GRN already exists for this supplier + invoice number
+        $existingGrn = $this->grnModel
+            ->where('supplier_id', $supplierId)
+            ->where('supplier_invoice_no', $supplierInvoiceNo)
+            ->first();
+        if ($existingGrn) {
+            return $this->response->setJSON([
+                'status'  => 0,
+                'message' => 'A GRN (' . esc($existingGrn['grn_number']) . ') already exists for Supplier Invoice #' . esc($supplierInvoiceNo) . '. Duplicate GRN entry is not allowed.',
+            ]);
+        }
+
+        // Check if Purchase Invoice already exists for this supplier + invoice number
+        if ($this->db->tableExists('purchase_invoice')) {
+            $existingPI = $this->db->table('purchase_invoice')
+                ->where('sid', $supplierId)
+                ->where('Invoice_no', $supplierInvoiceNo)
+                ->get()
+                ->getRowArray();
+            if ($existingPI) {
+                return $this->response->setJSON([
+                    'status'  => 0,
+                    'message' => 'Supplier Invoice #' . esc($supplierInvoiceNo) . ' already exists in Purchase Invoices (ID #' . esc($existingPI['id']) . '). Duplicate entry is not allowed.',
+                ]);
+            }
+        }
+
         if (empty($items)) {
             return $this->response->setJSON(['status' => 0, 'message' => 'Please add at least one received item.']);
         }
@@ -1242,6 +1270,36 @@ class MedicalProcurement extends BaseController
         }
         if (empty($supplierInvoiceNo)) {
             return $this->response->setJSON(['status' => 0, 'message' => 'Vendor invoice number is required.']);
+        }
+
+        // Check for duplicate GRN on another record
+        $existingOtherGrn = $this->grnModel
+            ->where('supplier_id', $supplierId)
+            ->where('supplier_invoice_no', $supplierInvoiceNo)
+            ->where('grn_id !=', $grnId)
+            ->first();
+        if ($existingOtherGrn) {
+            return $this->response->setJSON([
+                'status'  => 0,
+                'message' => 'Another GRN (' . esc($existingOtherGrn['grn_number']) . ') already exists for Supplier Invoice #' . esc($supplierInvoiceNo) . '.',
+            ]);
+        }
+
+        // Check for duplicate in purchase_invoice not belonging to this GRN
+        if ($this->db->tableExists('purchase_invoice')) {
+            $existingPIBuilder = $this->db->table('purchase_invoice')
+                ->where('sid', $supplierId)
+                ->where('Invoice_no', $supplierInvoiceNo);
+            if (!empty($grn['purchase_id'])) {
+                $existingPIBuilder->where('id !=', (int)$grn['purchase_id']);
+            }
+            $existingOtherPI = $existingPIBuilder->get()->getRowArray();
+            if ($existingOtherPI) {
+                return $this->response->setJSON([
+                    'status'  => 0,
+                    'message' => 'Supplier Invoice #' . esc($supplierInvoiceNo) . ' is already used by another Purchase Invoice (ID #' . esc($existingOtherPI['id']) . ').',
+                ]);
+            }
         }
         if (empty($invoiceDate) || empty($grnDate)) {
             return $this->response->setJSON(['status' => 0, 'message' => 'Please provide valid invoice and received dates.']);
@@ -1541,7 +1599,7 @@ class MedicalProcurement extends BaseController
             $this->db->table('purchase_invoice')->where('id', $purchaseId)->update([
                 'sid'             => $supplierId,
                 'ischallan'       => !empty($challanNo) ? 1 : 0,
-                'monthyear'       => date('m/Y', strtotime($invoiceDate)),
+                'monthyear'       => date('my', strtotime($invoiceDate)),
                 'supp_name'       => $suppName,
                 'date_of_invoice' => $invoiceDate,
                 'Invoice_no'      => $supplierInvoiceNo,
@@ -1615,24 +1673,46 @@ class MedicalProcurement extends BaseController
         $userId = $this->getCurrentUserId();
         $userLabel = $this->getCurrentUserLabel();
 
-        // 1. Insert into purchase_invoice
-        $purchaseInvoiceData = [
-            'sid'                  => $grn['supplier_id'],
-            'ischallan'            => !empty($grn['challan_no']) ? 1 : 0,
-            'monthyear'            => date('m/Y', strtotime($grn['invoice_date'])),
-            'supp_name'            => $suppName,
-            'date_of_invoice'      => $grn['invoice_date'],
-            'Invoice_no'           => $grn['supplier_invoice_no'],
-            'Taxable_Amt'          => $grn['total_received_amount'],
-            'CGST_Amt'             => (float)($grn['cgst_amount'] ?? round($grn['total_tax_amount'] / 2, 2)),
-            'SGST_Amt'             => (float)($grn['sgst_amount'] ?? round($grn['total_tax_amount'] / 2, 2)),
-            'T_Net_Amount'         => $grn['net_amount'],
-            'inv_status'           => 1,
-            'inv_status_update_by' => $userId,
-        ];
+        // 1. Check if purchase_invoice already exists to avoid creating duplicate
+        $existingPI = $this->db->table('purchase_invoice')
+            ->where('sid', $grn['supplier_id'])
+            ->where('Invoice_no', $grn['supplier_invoice_no'])
+            ->get()
+            ->getRowArray();
 
-        $this->db->table('purchase_invoice')->insert($purchaseInvoiceData);
-        $purchaseId = (int)$this->db->insertID();
+        if ($existingPI) {
+            $purchaseId = (int)$existingPI['id'];
+            $this->db->table('purchase_invoice')->where('id', $purchaseId)->update([
+                'ischallan'            => !empty($grn['challan_no']) ? 1 : 0,
+                'monthyear'            => date('my', strtotime($grn['invoice_date'])),
+                'supp_name'            => $suppName,
+                'date_of_invoice'      => $grn['invoice_date'],
+                'Taxable_Amt'          => $grn['total_received_amount'],
+                'CGST_Amt'             => (float)($grn['cgst_amount'] ?? round($grn['total_tax_amount'] / 2, 2)),
+                'SGST_Amt'             => (float)($grn['sgst_amount'] ?? round($grn['total_tax_amount'] / 2, 2)),
+                'T_Net_Amount'         => $grn['net_amount'],
+                'inv_status'           => 1,
+                'inv_status_update_by' => $userId,
+            ]);
+        } else {
+            $purchaseInvoiceData = [
+                'sid'                  => $grn['supplier_id'],
+                'ischallan'            => !empty($grn['challan_no']) ? 1 : 0,
+                'monthyear'            => date('my', strtotime($grn['invoice_date'])),
+                'supp_name'            => $suppName,
+                'date_of_invoice'      => $grn['invoice_date'],
+                'Invoice_no'           => $grn['supplier_invoice_no'],
+                'Taxable_Amt'          => $grn['total_received_amount'],
+                'CGST_Amt'             => (float)($grn['cgst_amount'] ?? round($grn['total_tax_amount'] / 2, 2)),
+                'SGST_Amt'             => (float)($grn['sgst_amount'] ?? round($grn['total_tax_amount'] / 2, 2)),
+                'T_Net_Amount'         => $grn['net_amount'],
+                'inv_status'           => 1,
+                'inv_status_update_by' => $userId,
+            ];
+
+            $this->db->table('purchase_invoice')->insert($purchaseInvoiceData);
+            $purchaseId = (int)$this->db->insertID();
+        }
 
         if ($purchaseId <= 0) {
             return false;

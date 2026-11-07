@@ -7867,9 +7867,30 @@ class Medical extends BaseController
 
         $search = trim((string) ($this->request->getPost('txtsearch') ?? ''));
 
+        $hasGrnTable = $this->db->tableExists('mst_grns');
+        $hasItemTable = $this->db->tableExists('purchase_invoice_item');
+
+        $select = "p.id, p.Invoice_no, p.date_of_invoice, DATE_FORMAT(p.date_of_invoice,'%d-%m-%Y') AS str_date_of_invoice, p.sid, p.T_Net_Amount AS tamount, p.ischallan, IFNULL(s.name_supplier,'-') AS name_supplier";
+
+        if ($hasGrnTable) {
+            $select .= ", grn.grn_number, grn.grn_id";
+        } else {
+            $select .= ", NULL AS grn_number, NULL AS grn_id";
+        }
+
+        if ($hasItemTable) {
+            $select .= ", (SELECT IFNULL(SUM(pii.total_sale_unit), 0) FROM purchase_invoice_item pii WHERE pii.purchase_id = p.id) AS total_sold_qty";
+        } else {
+            $select .= ", 0 AS total_sold_qty";
+        }
+
         $builder = $this->db->table('purchase_invoice p')
-            ->select("p.id, p.Invoice_no, p.date_of_invoice, DATE_FORMAT(p.date_of_invoice,'%d-%m-%Y') AS str_date_of_invoice, p.sid, p.T_Net_Amount AS tamount, p.ischallan, IFNULL(s.name_supplier,'-') AS name_supplier", false)
+            ->select($select, false)
             ->join('med_supplier s', 'p.sid=s.sid', 'left');
+
+        if ($hasGrnTable) {
+            $builder->join('mst_grns grn', 'grn.purchase_id=p.id', 'left');
+        }
 
         if ($search === '') {
             $builder->orderBy('p.id', 'DESC')->limit(50);
@@ -7955,8 +7976,22 @@ class Medical extends BaseController
         if ($exists > 0) {
             return $this->response->setJSON([
                 'insertid' => 0,
-                'show_text' => 'Record Already Exist',
+                'show_text' => 'Record Already Exists in Purchase Invoices',
             ]);
+        }
+
+        if ($this->db->tableExists('mst_grns')) {
+            $existingGrn = $this->db->table('mst_grns')
+                ->where('supplier_id', $supplierId)
+                ->where('supplier_invoice_no', $invoiceCode)
+                ->get()
+                ->getRowArray();
+            if ($existingGrn) {
+                return $this->response->setJSON([
+                    'insertid' => 0,
+                    'show_text' => 'This invoice already exists under Inward GRN (' . esc($existingGrn['grn_number']) . '). Please view or manage it under Inward GRN.',
+                ]);
+            }
         }
 
         $fields = $this->db->getFieldNames('purchase_invoice') ?? [];
@@ -7974,7 +8009,7 @@ class Medical extends BaseController
             $insert['ischallan'] = $isChallan;
         }
         if (in_array('monthyear', $fields, true)) {
-            $insert['monthyear'] = date('my');
+            $insert['monthyear'] = !empty($invoiceDate) ? date('my', strtotime($invoiceDate)) : date('my');
         }
         if (in_array('supp_name', $fields, true)) {
             $insert['supp_name'] = 0;
@@ -8218,17 +8253,73 @@ class Medical extends BaseController
             return $this->response->setJSON(['is_delete' => 0, 'show_text' => 'Invoice not found']);
         }
 
-        $net = (float) ($invoice->T_Net_Amount ?? 0);
-        if ($net > 0) {
-            return $this->response->setJSON(['is_delete' => 0, 'show_text' => 'Cannot delete invoice with amount']);
-        }
-
+        // Check if any items from this invoice have been sold or dispensed to patients
         if ($this->db->tableExists('purchase_invoice_item')) {
+            $soldRow = $this->db->table('purchase_invoice_item')
+                ->select('SUM(IFNULL(total_sale_unit, 0)) AS total_sold, SUM(IFNULL(total_return_unit, 0)) AS total_returned')
+                ->where('purchase_id', $invId)
+                ->get()
+                ->getRow();
+
+            $soldQty = (float) ($soldRow->total_sold ?? 0);
+            $returnedQty = (float) ($soldRow->total_returned ?? 0);
+
+            if ($soldQty > 0) {
+                return $this->response->setJSON([
+                    'is_delete' => 0,
+                    'show_text' => 'Cannot delete invoice: ' . $soldQty . ' unit(s) have already been sold or dispensed from this batch in pharmacy.',
+                ]);
+            }
+
+            if ($returnedQty > 0) {
+                return $this->response->setJSON([
+                    'is_delete' => 0,
+                    'show_text' => 'Cannot delete invoice: Items have return records associated with them.',
+                ]);
+            }
+
+            // Also check inv_med_item for active sales referencing these stock items
+            if ($this->db->tableExists('inv_med_item')) {
+                $stockIds = $this->db->table('purchase_invoice_item')
+                    ->select('id')
+                    ->where('purchase_id', $invId)
+                    ->get()
+                    ->getResultArray();
+
+                if (!empty($stockIds)) {
+                    $ids = array_column($stockIds, 'id');
+                    $activeSalesCount = $this->db->table('inv_med_item')
+                        ->whereIn('store_stock_id', $ids)
+                        ->countAllResults();
+
+                    if ($activeSalesCount > 0) {
+                        return $this->response->setJSON([
+                            'is_delete' => 0,
+                            'show_text' => 'Cannot delete invoice: Active billing/dispensing records exist for items in this invoice.',
+                        ]);
+                    }
+                }
+            }
+
+            // Safe to delete items
             $this->db->table('purchase_invoice_item')->where('purchase_id', $invId)->delete();
         }
+
+        // Delete the purchase invoice header
         $this->db->table('purchase_invoice')->where('id', $invId)->delete();
 
-        return $this->response->setJSON(['is_delete' => 1, 'show_text' => 'Deleted']);
+        // If linked to a GRN, unpost the GRN so it doesn't reference a deleted purchase invoice
+        if ($this->db->tableExists('mst_grns')) {
+            $this->db->table('mst_grns')
+                ->where('purchase_id', $invId)
+                ->update([
+                    'purchase_id' => null,
+                    'status'      => 'verified',
+                    'updated_at'  => date('Y-m-d H:i:s'),
+                ]);
+        }
+
+        return $this->response->setJSON(['is_delete' => 1, 'show_text' => 'Purchase Invoice deleted successfully']);
     }
 
     public function purchase_invoice_item_list($invId)
