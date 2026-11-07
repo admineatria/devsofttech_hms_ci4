@@ -106,9 +106,11 @@ if (! empty($legacyDrugRows)) {
         $doseId = (int) ($row['dosage'] ?? 0);
         $whenId = (int) ($row['dosage_when'] ?? 0);
         $freqId = (int) ($row['dosage_freq'] ?? 0);
+        $whereId = (int) ($row['dosage_where'] ?? 0);
         $doseLabel = $getDoseLabel($doseId, 'dose');
         $whenLabel = $getDoseLabel($whenId, 'when');
         $freqLabel = $getDoseLabel($freqId, 'freq');
+        $whereLabel = $getDoseLabel($whereId, 'where');
             $rawRemark = trim((string) ($row['remark'] ?? ''));
             if (stripos($rawRemark, 'edit') !== false && stripos($rawRemark, 'remove') !== false) {
                 $rawRemark = '';
@@ -125,9 +127,11 @@ if (! empty($legacyDrugRows)) {
                 'dosage' => $doseLabel !== '' ? $doseLabel : (string) ($row['dosage'] ?? ''),
                 'dosage_when' => $whenLabel !== '' ? $whenLabel : (string) ($row['dosage_when'] ?? ''),
                 'dosage_freq' => $freqLabel !== '' ? $freqLabel : (string) ($row['dosage_freq'] ?? ''),
+                'dosage_where' => $whereLabel !== '' ? $whereLabel : (string) ($row['dosage_where'] ?? ''),
                 'dosage_id' => $doseId,
                 'dosage_when_id' => $whenId,
                 'dosage_freq_id' => $freqId,
+                'dosage_where_id' => $whereId,
                 'no_of_days' => (string) ($row['no_of_days'] ?? ''),
                 'qty' => (string) ($row['qty'] ?? ''),
                 'remark' => $rawRemark,
@@ -1048,7 +1052,7 @@ $historyFields = [
                                             <th>Name</th>
                                             <th>Date</th>
                                             <th>Remark</th>
-                                            <th style="width:90px;">Action</th>
+                                            <th style="width:130px;" class="text-center">Action</th>
                                         </tr>
                                     </thead>
                                     <tbody id="discharge_surgery_tbody">
@@ -1056,18 +1060,33 @@ $historyFields = [
                                             <tr>
                                                 <td colspan="4" class="text-muted text-center">No surgery rows.</td>
                                             </tr>
-                                            <?php else: foreach ($surgeryRows as $row): ?>
-                                                <tr>
-                                                    <td><?= esc((string) ($row['surgery_name'] ?? '')) ?></td>
-                                                    <td><?= esc((string) ($row['surgery_date'] ?? '')) ?></td>
-                                                    <td><?= esc((string) ($row['surgery_remark'] ?? '')) ?></td>
-                                                    <td><button type="button" class="btn btn-outline-danger btn-sm btn-remove-surgery-row" data-id="<?= (int) ($row['id'] ?? 0) ?>">Remove</button></td>
+                                            <?php else: foreach ($surgeryRows as $row): 
+                                                $sId = (int) ($row['id'] ?? 0);
+                                                $sName = (string) ($row['surgery_name'] ?? '');
+                                                $sDate = (string) ($row['surgery_date'] ?? '');
+                                                $sRemark = (string) ($row['surgery_remark'] ?? '');
+                                            ?>
+                                                <tr id="surgery_row_<?= $sId ?>">
+                                                    <td class="surgery-name-text"><?= esc($sName) ?></td>
+                                                    <td class="surgery-date-text"><?= esc($sDate) ?></td>
+                                                    <td class="surgery-remark-text"><?= esc($sRemark) ?></td>
+                                                    <td class="text-center">
+                                                        <div class="btn-group btn-group-sm" role="group">
+                                                            <button type="button" class="btn btn-outline-primary btn-sm btn-edit-surgery-row" 
+                                                                data-id="<?= $sId ?>" 
+                                                                data-name="<?= esc($sName, 'attr') ?>" 
+                                                                data-date="<?= esc($sDate, 'attr') ?>" 
+                                                                data-remark="<?= esc($sRemark, 'attr') ?>">Edit</button>
+                                                            <button type="button" class="btn btn-outline-danger btn-sm btn-remove-surgery-row" data-id="<?= $sId ?>">Remove</button>
+                                                        </div>
+                                                    </td>
                                                 </tr>
                                         <?php endforeach;
                                         endif; ?>
                                     </tbody>
                                 </table>
                                 <input type="hidden" name="surgery_remove_id" id="surgery_remove_id" value="0">
+                                <input type="hidden" name="surgery_edit_id" id="surgery_edit_id" value="0">
                                 <input type="hidden" name="new_surgery_master_id" id="new_surgery_master_id" value="0">
                                 <div class="row g-2 mb-3">
                                     <div class="col-md-5 position-relative">
@@ -1081,7 +1100,10 @@ $historyFields = [
                                     </div>
                                     <div class="col-md-3"><input type="date" class="form-control" name="new_surgery_date" id="new_surgery_date"></div>
                                     <div class="col-md-2"><input type="text" class="form-control" name="new_surgery_remark" id="new_surgery_remark" placeholder="Remark"></div>
-                                    <div class="col-md-2"><button type="button" class="btn btn-primary btn-sm w-100" id="btn_add_surgery_row">+ADD Row</button></div>
+                                    <div class="col-md-2 d-flex gap-1">
+                                        <button type="button" class="btn btn-primary btn-sm flex-fill" id="btn_add_surgery_row">+ADD Row</button>
+                                        <button type="button" class="btn btn-outline-secondary btn-sm" id="btn_cancel_surgery_edit" style="display:none;">Cancel</button>
+                                    </div>
                                 </div>
 
                                 <h6>Procedure</h6>
@@ -1091,7 +1113,7 @@ $historyFields = [
                                             <th>Name</th>
                                             <th>Date</th>
                                             <th>Remark</th>
-                                            <th style="width:90px;">Action</th>
+                                            <th style="width:130px;" class="text-center">Action</th>
                                         </tr>
                                     </thead>
                                     <tbody id="discharge_procedure_tbody">
@@ -1099,18 +1121,33 @@ $historyFields = [
                                             <tr>
                                                 <td colspan="4" class="text-muted text-center">No procedure rows.</td>
                                             </tr>
-                                            <?php else: foreach ($procedureRows as $row): ?>
-                                                <tr>
-                                                    <td><?= esc((string) ($row['procedure_name'] ?? '')) ?></td>
-                                                    <td><?= esc((string) ($row['procedure_date'] ?? '')) ?></td>
-                                                    <td><?= esc((string) ($row['procedure_remark'] ?? '')) ?></td>
-                                                    <td><button type="button" class="btn btn-outline-danger btn-sm btn-remove-procedure-row" data-id="<?= (int) ($row['id'] ?? 0) ?>">Remove</button></td>
+                                            <?php else: foreach ($procedureRows as $row): 
+                                                $pId = (int) ($row['id'] ?? 0);
+                                                $pName = (string) ($row['procedure_name'] ?? '');
+                                                $pDate = (string) ($row['procedure_date'] ?? '');
+                                                $pRemark = (string) ($row['procedure_remark'] ?? '');
+                                            ?>
+                                                <tr id="procedure_row_<?= $pId ?>">
+                                                    <td class="procedure-name-text"><?= esc($pName) ?></td>
+                                                    <td class="procedure-date-text"><?= esc($pDate) ?></td>
+                                                    <td class="procedure-remark-text"><?= esc($pRemark) ?></td>
+                                                    <td class="text-center">
+                                                        <div class="btn-group btn-group-sm" role="group">
+                                                            <button type="button" class="btn btn-outline-primary btn-sm btn-edit-procedure-row" 
+                                                                data-id="<?= $pId ?>" 
+                                                                data-name="<?= esc($pName, 'attr') ?>" 
+                                                                data-date="<?= esc($pDate, 'attr') ?>" 
+                                                                data-remark="<?= esc($pRemark, 'attr') ?>">Edit</button>
+                                                            <button type="button" class="btn btn-outline-danger btn-sm btn-remove-procedure-row" data-id="<?= $pId ?>">Remove</button>
+                                                        </div>
+                                                    </td>
                                                 </tr>
                                         <?php endforeach;
                                         endif; ?>
                                     </tbody>
                                 </table>
                                 <input type="hidden" name="procedure_remove_id" id="procedure_remove_id" value="0">
+                                <input type="hidden" name="procedure_edit_id" id="procedure_edit_id" value="0">
                                 <input type="hidden" name="new_procedure_master_id" id="new_procedure_master_id" value="0">
                                 <div class="row g-2">
                                     <div class="col-md-5 position-relative">
@@ -1124,7 +1161,10 @@ $historyFields = [
                                     </div>
                                     <div class="col-md-3"><input type="date" class="form-control" name="new_procedure_date" id="new_procedure_date"></div>
                                     <div class="col-md-2"><input type="text" class="form-control" name="new_procedure_remark" id="new_procedure_remark" placeholder="Remark"></div>
-                                    <div class="col-md-2"><button type="button" class="btn btn-primary btn-sm w-100" id="btn_add_procedure_row">+ADD Row</button></div>
+                                    <div class="col-md-2 d-flex gap-1">
+                                        <button type="button" class="btn btn-primary btn-sm flex-fill" id="btn_add_procedure_row">+ADD Row</button>
+                                        <button type="button" class="btn btn-outline-secondary btn-sm" id="btn_cancel_procedure_edit" style="display:none;">Cancel</button>
+                                    </div>
                                 </div>
                                 <datalist id="discharge_procedure_suggest"></datalist>
                                 <div id="discharge_surgery_status" class="complaint-status text-muted"></div>
@@ -1553,9 +1593,11 @@ $historyFields = [
                                                                 data-dose-id="<?= (int) ($row['dosage_id'] ?? 0) ?>"
                                                                 data-dose-when-id="<?= (int) ($row['dosage_when_id'] ?? 0) ?>"
                                                                 data-dose-freq-id="<?= (int) ($row['dosage_freq_id'] ?? 0) ?>"
+                                                                data-dose-where-id="<?= (int) ($row['dosage_where_id'] ?? 0) ?>"
                                                                 data-dose-label="<?= esc((string) ($row['dosage'] ?? '')) ?>"
                                                                 data-dose-when-label="<?= esc((string) ($row['dosage_when'] ?? '')) ?>"
                                                                 data-dose-freq-label="<?= esc((string) ($row['dosage_freq'] ?? '')) ?>"
+                                                                data-dose-where-label="<?= esc((string) ($row['dosage_where'] ?? '')) ?>"
                                                                 data-days="<?= esc((string) ($row['no_of_days'] ?? '')) ?>"
                                                                 data-qty="<?= esc((string) ($row['qty'] ?? '')) ?>"
                                                                 data-remark="<?= esc((string) ($row['remark'] ?? '')) ?>">Edit</button>
@@ -4211,17 +4253,39 @@ $historyFields = [
                     $tbody.html('<tr><td colspan="4" class="text-muted text-center">No surgery rows.</td></tr>');
                     return;
                 }
+                var currentEditId = parseInt($('#surgery_edit_id').val() || '0', 10);
                 var html = '';
                 rows.forEach(function(row) {
                     var id = parseInt(row.id || '0', 10);
-                    var name = $('<div>').text(row.surgery_name || '').html();
-                    var date = $('<div>').text(row.surgery_date || '').html();
-                    var remark = $('<div>').text(row.surgery_remark || '').html();
-                    html += '<tr>'
-                        + '<td>' + name + '</td>'
-                        + '<td>' + date + '</td>'
-                        + '<td>' + remark + '</td>'
-                        + '<td><button type="button" class="btn btn-outline-danger btn-sm btn-remove-surgery-row" data-id="' + id + '">Remove</button></td>'
+                    var name = row.surgery_name || '';
+                    var date = row.surgery_date || '';
+                    var remark = row.surgery_remark || '';
+                    var safeName = $('<div>').text(name).html();
+                    var safeDate = $('<div>').text(date).html();
+                    var safeRemark = $('<div>').text(remark).html();
+                    var safeAttr = function(val) {
+                        return String(val || '')
+                            .replace(/&/g, '&amp;')
+                            .replace(/"/g, '&quot;')
+                            .replace(/'/g, '&#39;')
+                            .replace(/</g, '&lt;')
+                            .replace(/>/g, '&gt;');
+                    };
+                    var trClass = (currentEditId > 0 && currentEditId === id) ? ' class="table-warning"' : '';
+                    html += '<tr id="surgery_row_' + id + '"' + trClass + '>'
+                        + '<td class="surgery-name-text">' + safeName + '</td>'
+                        + '<td class="surgery-date-text">' + safeDate + '</td>'
+                        + '<td class="surgery-remark-text">' + safeRemark + '</td>'
+                        + '<td class="text-center">'
+                        + '<div class="btn-group btn-group-sm" role="group">'
+                        + '<button type="button" class="btn btn-outline-primary btn-sm btn-edit-surgery-row" '
+                        + 'data-id="' + id + '" '
+                        + 'data-name="' + safeAttr(name) + '" '
+                        + 'data-date="' + safeAttr(date) + '" '
+                        + 'data-remark="' + safeAttr(remark) + '">Edit</button>'
+                        + '<button type="button" class="btn btn-outline-danger btn-sm btn-remove-surgery-row" data-id="' + id + '">Remove</button>'
+                        + '</div>'
+                        + '</td>'
                         + '</tr>';
                 });
                 $tbody.html(html);
@@ -4233,24 +4297,113 @@ $historyFields = [
                     $tbody.html('<tr><td colspan="4" class="text-muted text-center">No procedure rows.</td></tr>');
                     return;
                 }
+                var currentEditId = parseInt($('#procedure_edit_id').val() || '0', 10);
                 var html = '';
                 rows.forEach(function(row) {
                     var id = parseInt(row.id || '0', 10);
-                    var name = $('<div>').text(row.procedure_name || '').html();
-                    var date = $('<div>').text(row.procedure_date || '').html();
-                    var remark = $('<div>').text(row.procedure_remark || '').html();
-                    html += '<tr>'
-                        + '<td>' + name + '</td>'
-                        + '<td>' + date + '</td>'
-                        + '<td>' + remark + '</td>'
-                        + '<td><button type="button" class="btn btn-outline-danger btn-sm btn-remove-procedure-row" data-id="' + id + '">Remove</button></td>'
+                    var name = row.procedure_name || '';
+                    var date = row.procedure_date || '';
+                    var remark = row.procedure_remark || '';
+                    var safeName = $('<div>').text(name).html();
+                    var safeDate = $('<div>').text(date).html();
+                    var safeRemark = $('<div>').text(remark).html();
+                    var safeAttr = function(val) {
+                        return String(val || '')
+                            .replace(/&/g, '&amp;')
+                            .replace(/"/g, '&quot;')
+                            .replace(/'/g, '&#39;')
+                            .replace(/</g, '&lt;')
+                            .replace(/>/g, '&gt;');
+                    };
+                    var trClass = (currentEditId > 0 && currentEditId === id) ? ' class="table-warning"' : '';
+                    html += '<tr id="procedure_row_' + id + '"' + trClass + '>'
+                        + '<td class="procedure-name-text">' + safeName + '</td>'
+                        + '<td class="procedure-date-text">' + safeDate + '</td>'
+                        + '<td class="procedure-remark-text">' + safeRemark + '</td>'
+                        + '<td class="text-center">'
+                        + '<div class="btn-group btn-group-sm" role="group">'
+                        + '<button type="button" class="btn btn-outline-primary btn-sm btn-edit-procedure-row" '
+                        + 'data-id="' + id + '" '
+                        + 'data-name="' + safeAttr(name) + '" '
+                        + 'data-date="' + safeAttr(date) + '" '
+                        + 'data-remark="' + safeAttr(remark) + '">Edit</button>'
+                        + '<button type="button" class="btn btn-outline-danger btn-sm btn-remove-procedure-row" data-id="' + id + '">Remove</button>'
+                        + '</div>'
+                        + '</td>'
                         + '</tr>';
                 });
                 $tbody.html(html);
             }
 
+            function resetSurgeryEditMode() {
+                $('#surgery_edit_id').val('0');
+                $('#new_surgery_name').val('');
+                $('#new_surgery_date').val('');
+                $('#new_surgery_remark').val('');
+                $('#new_surgery_master_id').val('0');
+                $('#discharge_surgery_tbody tr').removeClass('table-warning');
+                $('#btn_add_surgery_row')
+                    .html('+ADD Row')
+                    .removeClass('btn-warning fw-bold')
+                    .addClass('btn-primary');
+                $('#btn_cancel_surgery_edit').hide();
+            }
+
+            function resetProcedureEditMode() {
+                $('#procedure_edit_id').val('0');
+                $('#new_procedure_name').val('');
+                $('#new_procedure_date').val('');
+                $('#new_procedure_remark').val('');
+                $('#new_procedure_master_id').val('0');
+                $('#discharge_procedure_tbody tr').removeClass('table-warning');
+                $('#btn_add_procedure_row')
+                    .html('+ADD Row')
+                    .removeClass('btn-warning fw-bold')
+                    .addClass('btn-primary');
+                $('#btn_cancel_procedure_edit').hide();
+            }
+
             var isSurgerySubmitting = false;
             var isProcedureSubmitting = false;
+
+            $(document).on('click', '.btn-edit-surgery-row', function() {
+                var $btn = $(this);
+                var id = parseInt($btn.data('id') || '0', 10);
+                if (id <= 0) return;
+
+                var name = String($btn.attr('data-name') || $btn.data('name') || '').trim();
+                var date = String($btn.attr('data-date') || $btn.data('date') || '').trim();
+                var remark = String($btn.attr('data-remark') || $btn.data('remark') || '').trim();
+
+                if (!name) {
+                    var $tr = $btn.closest('tr');
+                    name = $tr.find('.surgery-name-text').text().trim();
+                    date = $tr.find('.surgery-date-text').text().trim();
+                    remark = $tr.find('.surgery-remark-text').text().trim();
+                }
+
+                $('#surgery_edit_id').val(id);
+                $('#new_surgery_name').val(name);
+                $('#new_surgery_date').val(date);
+                $('#new_surgery_remark').val(remark);
+
+                $('#discharge_surgery_tbody tr').removeClass('table-warning');
+                $('#surgery_row_' + id).addClass('table-warning');
+
+                $('#btn_add_surgery_row')
+                    .html('<i class="fa fa-check me-1"></i>Update')
+                    .removeClass('btn-primary')
+                    .addClass('btn-warning fw-bold');
+                $('#btn_cancel_surgery_edit').show();
+
+                setSectionStatus('discharge_surgery_status', 'Editing surgery: update details and click Update.', 'info');
+                $('#new_surgery_name').trigger('focus');
+            });
+
+            $(document).on('click', '#btn_cancel_surgery_edit', function() {
+                resetSurgeryEditMode();
+                setSectionStatus('discharge_surgery_status', 'Edit cancelled.', 'info');
+            });
 
             $(document).on('click', '#btn_add_surgery_row', function() {
                 if (isSurgerySubmitting) return;
@@ -4263,29 +4416,40 @@ $historyFields = [
                 var date = ($('#new_surgery_date').val() || '').toString().trim();
                 var remark = ($('#new_surgery_remark').val() || '').toString().trim();
                 var masterId = parseInt($('#new_surgery_master_id').val() || '0', 10);
+                var editId = parseInt($('#surgery_edit_id').val() || '0', 10);
+                var isEdit = (editId > 0);
 
                 // Prevent client-side duplicate insertion
                 var isDuplicate = false;
                 $('#discharge_surgery_tbody tr').each(function() {
-                    var rowName = $(this).find('td:first').text().trim();
-                    var rowDate = $(this).find('td:nth-child(2)').text().trim();
+                    var rowId = parseInt($(this).find('.btn-edit-surgery-row').data('id') || $(this).find('.btn-remove-surgery-row').data('id') || 0, 10);
+                    if (isEdit && rowId === editId) {
+                        return; // Skip self when updating
+                    }
+                    var rowName = $(this).find('.surgery-name-text').text().trim() || $(this).find('td:first').text().trim();
+                    var rowDate = $(this).find('.surgery-date-text').text().trim() || $(this).find('td:nth-child(2)').text().trim();
                     if (rowName.toUpperCase() === name.toUpperCase() && (!date || !rowDate || rowDate === date)) {
                         isDuplicate = true;
                         return false;
                     }
                 });
                 if (isDuplicate) {
-                    setSectionStatus('discharge_surgery_status', 'This surgery is already added in the table.', 'error');
+                    var dupMsg = isEdit
+                        ? 'Another row with this surgery already exists.'
+                        : 'This surgery is already added in the table.';
+                    setSectionStatus('discharge_surgery_status', dupMsg, 'error');
                     return;
                 }
 
                 isSurgerySubmitting = true;
                 var $btn = $('#btn_add_surgery_row');
-                $btn.prop('disabled', true).text('Adding...');
+                $btn.prop('disabled', true).text(isEdit ? 'Updating...' : 'Adding...');
 
                 var csrf = getCsrfPair(form);
                 var payload = {
-                    action: 'add_surgery',
+                    action: isEdit ? 'update_surgery' : 'add_surgery',
+                    surgery_edit_id: editId,
+                    surgery_row_id: editId,
                     new_surgery_name: name,
                     new_surgery_date: date,
                     new_surgery_remark: remark,
@@ -4298,17 +4462,17 @@ $historyFields = [
                     if (data && data.surgeryRows) {
                         renderSurgeryRows(data.surgeryRows);
                     }
-                    $('#new_surgery_name').val('');
-                    $('#new_surgery_date').val('');
-                    $('#new_surgery_remark').val('');
-                    $('#new_surgery_master_id').val('0');
+                    resetSurgeryEditMode();
                     var level = (data && data.noticeType === 'warning') ? 'error' : 'success';
-                    setSectionStatus('discharge_surgery_status', (data && data.notice) ? data.notice : 'Surgery row added.', level);
+                    setSectionStatus('discharge_surgery_status', (data && data.notice) ? data.notice : (isEdit ? 'Surgery row updated.' : 'Surgery row added.'), level);
                 }, 'json').fail(function() {
-                    setSectionStatus('discharge_surgery_status', 'Unable to add surgery row.', 'error');
+                    setSectionStatus('discharge_surgery_status', isEdit ? 'Unable to update surgery row.' : 'Unable to add surgery row.', 'error');
                 }).always(function() {
                     isSurgerySubmitting = false;
-                    $btn.prop('disabled', false).text('+ADD Row');
+                    $btn.prop('disabled', false);
+                    if (!isEdit) {
+                        $btn.text('+ADD Row');
+                    }
                 });
             });
 
@@ -4330,10 +4494,53 @@ $historyFields = [
                     if (data && data.surgeryRows) {
                         renderSurgeryRows(data.surgeryRows);
                     }
+                    var curEdit = parseInt($('#surgery_edit_id').val() || '0', 10);
+                    if (curEdit === id) {
+                        resetSurgeryEditMode();
+                    }
                     setSectionStatus('discharge_surgery_status', (data && data.notice) ? data.notice : 'Surgery row removed.', 'success');
                 }, 'json').always(function() {
                     $btn.prop('disabled', false);
                 });
+            });
+
+            $(document).on('click', '.btn-edit-procedure-row', function() {
+                var $btn = $(this);
+                var id = parseInt($btn.data('id') || '0', 10);
+                if (id <= 0) return;
+
+                var name = String($btn.attr('data-name') || $btn.data('name') || '').trim();
+                var date = String($btn.attr('data-date') || $btn.data('date') || '').trim();
+                var remark = String($btn.attr('data-remark') || $btn.data('remark') || '').trim();
+
+                if (!name) {
+                    var $tr = $btn.closest('tr');
+                    name = $tr.find('.procedure-name-text').text().trim();
+                    date = $tr.find('.procedure-date-text').text().trim();
+                    remark = $tr.find('.procedure-remark-text').text().trim();
+                }
+
+                $('#procedure_edit_id').val(id);
+                $('#new_procedure_name').val(name);
+                $('#new_procedure_date').val(date);
+                $('#new_procedure_remark').val(remark);
+
+                $('#discharge_procedure_tbody tr').removeClass('table-warning');
+                $('#procedure_row_' + id).addClass('table-warning');
+
+                $('#btn_add_procedure_row')
+                    .html('<i class="fa fa-check me-1"></i>Update')
+                    .removeClass('btn-primary')
+                    .addClass('btn-warning fw-bold');
+                $('#btn_cancel_procedure_edit').show();
+
+                setSectionStatus('discharge_surgery_status', 'Editing procedure: update details and click Update.', 'info');
+                $('#new_procedure_name').trigger('focus');
+            });
+
+            $(document).on('click', '#btn_cancel_procedure_edit', function() {
+                resetProcedureEditMode();
+                setSectionStatus('discharge_surgery_status', 'Edit cancelled.', 'info');
             });
 
             $(document).on('click', '#btn_add_procedure_row', function() {
@@ -4352,29 +4559,40 @@ $historyFields = [
                 }
                 var remark = ($('#new_procedure_remark').val() || '').toString().trim();
                 var masterId = parseInt($('#new_procedure_master_id').val() || '0', 10);
+                var editId = parseInt($('#procedure_edit_id').val() || '0', 10);
+                var isEdit = (editId > 0);
 
                 // Prevent client-side duplicate insertion
                 var isDuplicate = false;
                 $('#discharge_procedure_tbody tr').each(function() {
-                    var rowName = $(this).find('td:first').text().trim();
-                    var rowDate = $(this).find('td:nth-child(2)').text().trim();
+                    var rowId = parseInt($(this).find('.btn-edit-procedure-row').data('id') || $(this).find('.btn-remove-procedure-row').data('id') || 0, 10);
+                    if (isEdit && rowId === editId) {
+                        return; // Skip self when updating
+                    }
+                    var rowName = $(this).find('.procedure-name-text').text().trim() || $(this).find('td:first').text().trim();
+                    var rowDate = $(this).find('.procedure-date-text').text().trim() || $(this).find('td:nth-child(2)').text().trim();
                     if (rowName.toUpperCase() === name.toUpperCase() && (!date || !rowDate || rowDate === date)) {
                         isDuplicate = true;
                         return false;
                     }
                 });
                 if (isDuplicate) {
-                    setSectionStatus('discharge_surgery_status', 'This procedure is already added in the table.', 'error');
+                    var dupMsg = isEdit
+                        ? 'Another row with this procedure already exists.'
+                        : 'This procedure is already added in the table.';
+                    setSectionStatus('discharge_surgery_status', dupMsg, 'error');
                     return;
                 }
 
                 isProcedureSubmitting = true;
                 var $btn = $('#btn_add_procedure_row');
-                $btn.prop('disabled', true).text('Adding...');
+                $btn.prop('disabled', true).text(isEdit ? 'Updating...' : 'Adding...');
 
                 var csrf = getCsrfPair(form);
                 var payload = {
-                    action: 'add_procedure',
+                    action: isEdit ? 'update_procedure' : 'add_procedure',
+                    procedure_edit_id: editId,
+                    procedure_row_id: editId,
                     new_procedure_name: name,
                     new_procedure_date: date,
                     new_procedure_remark: remark,
@@ -4387,17 +4605,17 @@ $historyFields = [
                     if (data && data.procedureRows) {
                         renderProcedureRows(data.procedureRows);
                     }
-                    $('#new_procedure_name').val('');
-                    $('#new_procedure_date').val('');
-                    $('#new_procedure_remark').val('');
-                    $('#new_procedure_master_id').val('0');
+                    resetProcedureEditMode();
                     var level = (data && data.noticeType === 'warning') ? 'error' : 'success';
-                    setSectionStatus('discharge_surgery_status', (data && data.notice) ? data.notice : 'Procedure row added.', level);
+                    setSectionStatus('discharge_surgery_status', (data && data.notice) ? data.notice : (isEdit ? 'Procedure row updated.' : 'Procedure row added.'), level);
                 }, 'json').fail(function() {
-                    setSectionStatus('discharge_surgery_status', 'Unable to add procedure row.', 'error');
+                    setSectionStatus('discharge_surgery_status', isEdit ? 'Unable to update procedure row.' : 'Unable to add procedure row.', 'error');
                 }).always(function() {
                     isProcedureSubmitting = false;
-                    $btn.prop('disabled', false).text('+ADD Row');
+                    $btn.prop('disabled', false);
+                    if (!isEdit) {
+                        $btn.text('+ADD Row');
+                    }
                 });
             });
 
@@ -4418,6 +4636,10 @@ $historyFields = [
                     updateFormCsrf(form, data);
                     if (data && data.procedureRows) {
                         renderProcedureRows(data.procedureRows);
+                    }
+                    var curEdit = parseInt($('#procedure_edit_id').val() || '0', 10);
+                    if (curEdit === id) {
+                        resetProcedureEditMode();
                     }
                     setSectionStatus('discharge_surgery_status', (data && data.notice) ? data.notice : 'Procedure row removed.', 'success');
                 }, 'json').always(function() {
@@ -6550,6 +6772,62 @@ $historyFields = [
                 }
                 window.setDischargeWhenValue = setDischargeWhenValue;
 
+                function setDischargeWhereValue(val) {
+                    var $sel = $('#discharge_dose_where');
+                    if (!$sel.length) return;
+                    var probe = (val || '').toString().trim();
+                    if (!probe || probe === '0' || probe === '-' || probe.toLowerCase() === 'route') {
+                        $sel.val('');
+                        return;
+                    }
+                    var probeLower = probe.toLowerCase();
+
+                    // 1. Direct value match
+                    $sel.val(probe);
+                    if ($sel.val()) return;
+
+                    // 2. Case-insensitive value match
+                    var matchedVal = '';
+                    $sel.find('option').each(function() {
+                        var oVal = $(this).val();
+                        if (oVal && oVal.toLowerCase() === probeLower) {
+                            matchedVal = oVal;
+                            return false;
+                        }
+                    });
+                    if (matchedVal) {
+                        $sel.val(matchedVal);
+                        return;
+                    }
+
+                    // 3. Match by data-id
+                    var $byDataId = $sel.find('option[data-id="' + probe.replace(/"/g, '&quot;') + '"]');
+                    if ($byDataId.length) {
+                        $sel.val($byDataId.val());
+                        return;
+                    }
+
+                    // 4. Match by option text
+                    $sel.find('option').each(function() {
+                        var oVal = $(this).val();
+                        var oText = $(this).text().trim().toLowerCase();
+                        if (!oVal) return;
+                        if (oText === probeLower || oText.indexOf(probeLower + ' -') === 0 || oText.indexOf(probeLower + ' ->') === 0 || oText.indexOf(probeLower) !== -1 || probeLower.indexOf(oText) !== -1) {
+                            matchedVal = oVal;
+                            return false;
+                        }
+                    });
+                    if (matchedVal) {
+                        $sel.val(matchedVal);
+                        return;
+                    }
+
+                    // 5. Fallback: ensure option and select
+                    ensureDoseOption('#discharge_dose_where', probe);
+                    $sel.val(probe);
+                }
+                window.setDischargeWhereValue = setDischargeWhereValue;
+
                 function loadDischargeDoseMasters() {
                     $.get('<?= base_url('Opd_prescription/rx_group_dose_masters') ?>', function(data) {
                         doseMasterCache = {
@@ -6568,7 +6846,7 @@ $historyFields = [
                         var currentWhere = $('#discharge_dose_where').val();
                         renderSelectOptions($('#discharge_dose_where'), doseMasterCache.where, 'Route');
                         if (currentWhere) {
-                            $('#discharge_dose_where').val(currentWhere);
+                            setDischargeWhereValue(currentWhere);
                         }
                     }, 'json').fail(function() {
                         setMedicineStatus('Unable to load dose masters.', 'error');
@@ -7363,27 +7641,69 @@ $historyFields = [
 
                 var isSelectingDischargeMed = false;
 
-                function setDischargeMedType(val) {
-                    var raw = String(val || '').trim().toUpperCase();
-                    if (raw === 'SYP' || raw === 'SYRUP' || raw === 'SYRUPS') raw = 'SYR';
-                    else if (raw === 'TABLETS' || raw === 'TABLET' || raw === 'TABS') raw = 'TAB';
-                    else if (raw === 'CAPSULES' || raw === 'CAPSULE' || raw === 'CAPS') raw = 'CAP';
-                    else if (raw === 'SUSPENSION' || raw === 'SUSPENSIONS') raw = 'SUSP';
-                    else if (raw === 'SOLUTION' || raw === 'SOLUTIONS') raw = 'SOLN';
-                    else if (raw === 'SHAMPOOS') raw = 'SHAMPOO';
-                    else if (raw === 'SOAPS' || raw === 'SOAP BAR') raw = 'SOAP';
-                    else if (raw === 'OILS') raw = 'OIL';
-                    else if (raw === 'INHALERS') raw = 'INHALER';
-                    else if (raw === 'MOUTHWASH' || raw === 'MOUTH WASH' || raw === 'GARGLES') raw = 'GARGLE';
-                    else if (raw === 'SUPPOSITORIES') raw = 'SUPPOSITORY';
-                    else if (raw === 'PESSARIES') raw = 'PESSARY';
-                    else if (raw === 'INFUSION' || raw === 'INFUSIONS') raw = 'IV FLUID';
-
-                    if (raw && !$('#discharge_med_type option[value="' + raw.replace(/"/g, '&quot;') + '"]').length) {
-                        $('#discharge_med_type').append('<option value="' + $('<div>').text(raw).html() + '">' + $('<div>').text(raw).html() + '</option>');
+                function normalizeMedFormType(raw, medName) {
+                    var rawForm = (raw || '').toString().trim().toUpperCase();
+                    if (rawForm && /^\d+$/.test(rawForm)) {
+                        rawForm = '';
                     }
-                    $('#discharge_med_type').val(raw);
-                    autoSelectDischargeRoute(raw);
+                    var map = {
+                        'TABLETS': 'TAB', 'TABLET': 'TAB', 'TABS': 'TAB', 'TA': 'TAB', '1 TAB': 'TAB', 'TAB': 'TAB',
+                        'CAPSULES': 'CAP', 'CAPSULE': 'CAP', 'CAPS': 'CAP', 'CAP': 'CAP',
+                        'SYRUP': 'SYR', 'SYRUPS': 'SYR', 'SYP': 'SYR', 'SYR': 'SYR',
+                        'INJECTIONS': 'INJ', 'INJECTION': 'INJ', '1 AMP': 'INJ', 'AMP': 'INJ', 'AMPOULE': 'INJ', 'VIAL': 'INJ', 'IV': 'INJ', 'IM': 'INJ', 'INJ': 'INJ',
+                        'I V FLUD': 'IV FLUID', 'IV FLUIDS': 'IV FLUID', 'I V FLUD IN 24 HRS': 'IV FLUID', 'INFUSION': 'IV FLUID', 'IV INFUSION': 'IV FLUID', 'IV FLUID': 'IV FLUID',
+                        'OINTMENT': 'OINT', 'OINTMENTS': 'OINT', 'OINT': 'OINT',
+                        'CREAMS': 'CREAM', 'CREAM': 'CREAM',
+                        'GELS': 'GEL', 'JELLY': 'GEL', 'GEL': 'GEL',
+                        'EYE DROPS': 'EYE DROP', 'EYE DROP': 'EYE DROP',
+                        'EAR DROPS': 'EAR DROP', 'EAR DROP': 'EAR DROP',
+                        'NASAL DROPS': 'NASAL DROP', 'NASAL DROP': 'NASAL DROP',
+                        'NASAL SPRAYS': 'NASAL SPRAY', 'NASAL SPRAY': 'NASAL SPRAY',
+                        'DROPS (PAEDIATRIC)': 'DROPS', 'ORAL DROPS': 'DROPS', 'DROP': 'DROPS', 'DROPS': 'DROPS',
+                        'POWDERS': 'POWDER', 'ORAL POWDER': 'POWDER', 'POWDER': 'POWDER',
+                        'LOTIONS': 'LOTION', 'LOTION': 'LOTION',
+                        'SPRAYS': 'SPRAY', 'SPRAY': 'SPRAY',
+                        'PATCHES': 'PATCH', 'PATCH': 'PATCH',
+                        'SACHETS': 'SACHET', '1 SACHET': 'SACHET', 'GRANULES': 'SACHET', 'SACHET': 'SACHET',
+                        'LOZENGES': 'LOZENGE', 'TROCHE': 'LOZENGE', 'LOZENGE': 'LOZENGE',
+                        'SUSPENSION': 'SUSP', 'SUSPENSIONS': 'SUSP', 'SUSP': 'SUSP',
+                        'SOLUTION': 'SOLN', 'SOLUTIONS': 'SOLN', 'ORAL SOLUTION': 'SOLN', 'SOLN': 'SOLN',
+                        'SHAMPOOS': 'SHAMPOO', 'SHAMPOO': 'SHAMPOO',
+                        'SOAPS': 'SOAP', 'SOAP BAR': 'SOAP', 'SOAP': 'SOAP',
+                        'OILS': 'OIL', 'OIL': 'OIL',
+                        'INHALERS': 'INHALER', 'ROTACAP': 'INHALER', 'ROTACAPS': 'INHALER', 'INHALTION': 'INHALER', 'INHALATION': 'INHALER', 'MDI': 'INHALER', 'INHALER': 'INHALER',
+                        'RESPULE': 'RESPULES', 'NEBULISER': 'RESPULES', 'NEBULIZER': 'RESPULES', 'RESPULES': 'RESPULES',
+                        'MOUTHWASH': 'GARGLE', 'MOUTH WASH': 'GARGLE', 'GARGLES': 'GARGLE', 'GARGLE': 'GARGLE',
+                        'SUPPOSITORIES': 'SUPPOSITORY', 'SUPPOSITORY': 'SUPPOSITORY',
+                        'PESSARIES': 'PESSARY', 'VAGINAL PESSARY': 'PESSARY', 'VAGINAL TAB': 'PESSARY', 'VAGINAL TABLET': 'PESSARY', 'PESSARY': 'PESSARY'
+                    };
+                    if (rawForm && map[rawForm]) {
+                        return map[rawForm];
+                    }
+                    if (medName) {
+                        var str = medName.toString().trim().toUpperCase();
+                        var p = str.match(/^(CAP|TAB|SYR|SYP|INJ|OINT|CREAM|GEL|DROPS?|LOTION|POWDER|SACHET|INHALER|RESPULES?|SUSP|SOLN)\b/i);
+                        if (p && p[1]) {
+                            var pKey = p[1].toUpperCase();
+                            return map[pKey] || pKey;
+                        }
+                        var m = str.match(/\((SYRUPS?|SYR|SYP|TABLETS?|TABS?|CAPSULES?|CAPS?|INJECTIONS?|INJ|DROPS?|OINTMENTS?|OINT|CREAMS?|GELS?|SUSPENSIONS?|SUSP|SOLUTIONS?|SOLN|LOTIONS?|POWDERS?|SACHETS?|INHALERS?|RESPULES?)\)/i);
+                        if (m && m[1]) {
+                            var ext = m[1].toUpperCase();
+                            return map[ext] || ext;
+                        }
+                    }
+                    return rawForm;
+                }
+
+                function setDischargeMedType(val, medName) {
+                    var norm = normalizeMedFormType(val, medName);
+                    if (norm && !$('#discharge_med_type option[value="' + norm.replace(/"/g, '&quot;') + '"]').length) {
+                        $('#discharge_med_type').append('<option value="' + $('<div>').text(norm).html() + '">' + $('<div>').text(norm).html() + '</option>');
+                    }
+                    $('#discharge_med_type').val(norm || '');
+                    autoSelectDischargeRoute(norm);
+                    return norm;
                 }
 
                 function autoSelectDischargeRoute(type) {
@@ -7443,7 +7763,7 @@ $historyFields = [
                     isSelectingDischargeMed = true;
 
                     var medName = String(matched.med_name || '').trim();
-                    var medType = String(matched.med_type || matched.formulation || '').trim();
+                    var rawMedType = String(matched.med_type || matched.formulation || '').trim();
 
                     if (medName !== '') {
                         dischargeMedInput.value = medName;
@@ -7465,41 +7785,63 @@ $historyFields = [
                         section.querySelector('#discharge_med_salt').value = String(matched.med_salt || matched.genericname || '').trim();
                     }
 
-                    if (medType !== '') {
-                        setDischargeMedType(medType);
+                    // 1. Form / Type
+                    var resolvedType = setDischargeMedType(rawMedType, medName);
+
+                    // 2. Dose / Strength
+                    var rawDose = (matched.dosage || '').toString().trim();
+                    if (/^\d+$/.test(rawDose) && doseMasterCache && Array.isArray(doseMasterCache.dose)) {
+                        var dItem = doseMasterCache.dose.find(function(r) { return String(r.id) === rawDose; });
+                        if (dItem && dItem.label) {
+                            rawDose = dItem.label;
+                        }
+                    }
+                    $('#discharge_dosage').val(rawDose);
+
+                    // 3. Frequency (Times/Day)
+                    var rawFreq = (matched.dosage_freq || '').toString().trim();
+                    if (/^\d+$/.test(rawFreq) && doseMasterCache && Array.isArray(doseMasterCache.freq)) {
+                        var fItem = doseMasterCache.freq.find(function(r) { return String(r.id) === rawFreq; });
+                        if (fItem && fItem.label) {
+                            rawFreq = fItem.label;
+                        }
+                    }
+                    $('#discharge_dosage_freq').val(rawFreq);
+
+                    // 4. Relation to Food (When)
+                    var rawWhen = (matched.dosage_when || '').toString().trim();
+                    if (/^\d+$/.test(rawWhen) && doseMasterCache && Array.isArray(doseMasterCache.when)) {
+                        var wItem = doseMasterCache.when.find(function(r) { return String(r.id) === rawWhen; });
+                        if (wItem && wItem.label) {
+                            rawWhen = wItem.label;
+                        }
+                    }
+                    setDischargeWhenValue(rawWhen);
+
+                    // 5. Route of Administration
+                    var rawWhere = (matched.dosage_where || '').toString().trim();
+                    if (/^\d+$/.test(rawWhere) && doseMasterCache && Array.isArray(doseMasterCache.where)) {
+                        var whItem = doseMasterCache.where.find(function(r) { return String(r.id) === rawWhere; });
+                        if (whItem && whItem.label) {
+                            rawWhere = whItem.label;
+                        }
+                    }
+                    if (rawWhere) {
+                        setDischargeWhereValue(rawWhere);
+                    } else {
+                        autoSelectDischargeRoute(resolvedType || rawMedType);
                     }
 
-                    var fieldMap = [
-                        ['dosage', '#discharge_dosage'],
-                        ['dosage_when', '#discharge_dosage_when'],
-                        ['dosage_freq', '#discharge_dosage_freq'],
-                        ['dosage_where', '#discharge_dose_where']
-                    ];
-                    fieldMap.forEach(function(mapping) {
-                        var value = matched[mapping[0]];
-                        var target = section.querySelector(mapping[1]);
-                        if (value && target && target.value === '') {
-                            if (mapping[1] === '#discharge_dosage_when') {
-                                setDischargeWhenValue(value);
-                            } else {
-                                ensureDoseOption(target, value);
-                                target.value = value;
-                            }
-                        }
-                    });
-
-                    var textFieldMap = [
-                        ['no_of_days', '#discharge_no_of_days'],
-                        ['qty', '#discharge_qty'],
-                        ['remark', '#discharge_remark']
-                    ];
-                    textFieldMap.forEach(function(mapping) {
-                        var value = matched[mapping[0]];
-                        var target = section.querySelector(mapping[1]);
-                        if (value && target && target.value === '') {
-                            target.value = String(value).trim();
-                        }
-                    });
+                    // Duration, Qty, Remarks
+                    if (matched.no_of_days !== undefined && matched.no_of_days !== null && String(matched.no_of_days).trim() !== '') {
+                        $('#discharge_no_of_days').val(String(matched.no_of_days).trim());
+                    }
+                    if (matched.qty !== undefined && matched.qty !== null && String(matched.qty).trim() !== '') {
+                        $('#discharge_qty').val(String(matched.qty).trim());
+                    }
+                    if (matched.remark !== undefined && matched.remark !== null && String(matched.remark).trim() !== '') {
+                        $('#discharge_remark').val(String(matched.remark).trim());
+                    }
 
                     setTimeout(function() {
                         isSelectingDischargeMed = false;
@@ -8011,9 +8353,11 @@ $historyFields = [
                         + 'data-dose-id="' + $('<div>').text(data.dosage || '').html() + '" '
                         + 'data-dose-when-id="' + $('<div>').text(data.dosage_when || '').html() + '" '
                         + 'data-dose-freq-id="' + $('<div>').text(data.dosage_freq || '').html() + '" '
+                        + 'data-dose-where-id="' + $('<div>').text(data.dosage_where_id || data.dosage_where || '').html() + '" '
                         + 'data-dose-label="' + $('<div>').text(data.dose_label || '').html() + '" '
                         + 'data-dose-when-label="' + $('<div>').text(data.when_label || '').html() + '" '
                         + 'data-dose-freq-label="' + $('<div>').text(data.freq_label || '').html() + '" '
+                        + 'data-dose-where-label="' + $('<div>').text(data.where_label || data.dosage_where || '').html() + '" '
                         + 'data-days="' + $('<div>').text(data.no_of_days || '').html() + '" '
                         + 'data-qty="' + $('<div>').text(data.qty || '').html() + '" '
                         + 'data-remark="' + $('<div>').text(data.remark || '').html() + '"'
@@ -8044,9 +8388,11 @@ $historyFields = [
                     var doseId = String($(this).data('dose-id') || '').trim();
                     var whenId = String($(this).data('dose-when-id') || '').trim();
                     var freqId = String($(this).data('dose-freq-id') || '').trim();
+                    var whereId = String($(this).data('dose-where-id') || $(this).attr('data-dose-where-id') || '').trim();
                     var doseLabel = String($(this).data('dose-label') || row.find('td:eq(2)').text() || '').trim();
                     var whenLabel = String($(this).data('dose-when-label') || row.find('td:eq(3)').text() || '').trim();
                     var freqLabel = String($(this).data('dose-freq-label') || row.find('td:eq(4)').text() || '').trim();
+                    var whereLabel = String($(this).data('dose-where-label') || $(this).attr('data-dose-where-label') || '').trim();
                     var noOfDays = String($(this).data('days') || row.find('td:eq(5)').text() || '').trim();
                     var qty = String($(this).data('qty') || '').trim();
 
@@ -8067,7 +8413,7 @@ $historyFields = [
                     $('#discharge_med_item_source').val(rowSource);
                     $('#discharge_med_name').val(medName);
                     $('#discharge_med_salt').val(medSalt);
-                    setDischargeMedType(medType);
+                    setDischargeMedType(medType, medName);
 
                     $('#discharge_dosage').val(doseLabel || doseId || '');
 
@@ -8075,6 +8421,12 @@ $historyFields = [
                     setDischargeWhenValue(whenLabel || whenId);
 
                     $('#discharge_dosage_freq').val(freqLabel || freqId || '');
+
+                    // Route of Administration:
+                    setDischargeWhereValue(whereLabel || whereId);
+                    if (!$('#discharge_dose_where').val() && medType) {
+                        autoSelectDischargeRoute(medType);
+                    }
 
                     $('#discharge_no_of_days').val(noOfDays);
                     $('#discharge_qty').val(qty);
@@ -8199,6 +8551,14 @@ $historyFields = [
                             if (freqRow) freqLabel = freqRow.label;
                         }
 
+                        var whereLabel = doseWhere;
+                        if (doseWhere) {
+                            var whereRow = doseMasterCache.where.find(function(r) {
+                                return String(r.id) === doseWhere || String(r.label).toLowerCase() === doseWhere.toLowerCase();
+                            });
+                            if (whereRow) whereLabel = whereRow.label;
+                        }
+
                         // Format duration (e.g., "5" -> "5 days", "1 month" -> "1 month")
                         var formattedDuration = noOfDays;
                         if (noOfDays && /^\d+$/.test(noOfDays.trim())) {
@@ -8261,6 +8621,7 @@ $historyFields = [
                             new_drug_dose: dosage,
                             new_drug_when: dosageWhen,
                             new_drug_freq: dosageFreq,
+                            new_drug_where: doseWhere,
                             new_drug_day: noOfDays,
                             new_drug_qty: qty,
                             new_drug_remark: remark
@@ -8326,9 +8687,12 @@ $historyFields = [
                                     dosage: dosage,
                                     dosage_when: dosageWhen,
                                     dosage_freq: dosageFreq,
+                                    dosage_where: doseWhere,
+                                    dosage_where_id: doseWhere,
                                     dose_label: doseLabel,
                                     when_label: whenLabel,
                                     freq_label: freqLabel,
+                                    where_label: whereLabel,
                                     no_of_days: noOfDays,
                                     qty: qty,
                                     remark: remark
@@ -8999,6 +9363,8 @@ $historyFields = [
                                             var dosage   = String(row.dosage    || '');
                                             var dWhen    = String(row.dosage_when || '');
                                             var dFreq    = String(row.dosage_freq || '');
+                                            var dWhere   = String(row.dosage_where || '');
+                                            var dWhereId = String(row.dosage_where_id || '');
                                             var days     = String(row.no_of_days || '');
                                             var qty      = String(row.qty        || '');
                                             var remark   = String(row.remark     || '');
@@ -9023,6 +9389,8 @@ $historyFields = [
                                                         + ' data-dose-label="' + esc(dosage) + '"'
                                                         + ' data-dose-when-label="' + esc(dWhen) + '"'
                                                         + ' data-dose-freq-label="' + esc(dFreq) + '"'
+                                                        + ' data-dose-where-id="' + esc(dWhereId || dWhere) + '"'
+                                                        + ' data-dose-where-label="' + esc(dWhere) + '"'
                                                         + ' data-days="' + esc(days) + '"'
                                                         + ' data-qty="' + esc(qty) + '"'
                                                         + ' data-remark="' + esc(remark) + '"'

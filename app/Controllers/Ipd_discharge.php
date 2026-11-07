@@ -6647,6 +6647,52 @@ class Ipd_discharge extends BaseController
                         : 'Surgery table/columns are missing in database.';
                     $noticeType = 'warning';
                 }
+            } elseif ($action === 'update_surgery') {
+                $surgeryId = (int) ($this->request->getPost('surgery_row_id') ?? $this->request->getPost('surgery_edit_id') ?? 0);
+                $name = trim((string) ($this->request->getPost('new_surgery_name') ?? ''));
+                $date = $this->parseInputDateToDb((string) ($this->request->getPost('new_surgery_date') ?? ''));
+                $remark = trim((string) ($this->request->getPost('new_surgery_remark') ?? ''));
+                $masterId = max(0, (int) ($this->request->getPost('new_surgery_master_id') ?? 0));
+                if ($surgeryId > 0 && $name !== '' && $this->tableHasColumns('ipd_discharge_surgery', ['id', 'ipd_id', 'surgery_name'])) {
+                    $dupQuery = $this->db->table('ipd_discharge_surgery')
+                        ->where('ipd_id', $ipdId)
+                        ->where('id !=', $surgeryId)
+                        ->where('surgery_name', $name);
+                    if ($date !== null && $this->db->fieldExists('surgery_date', 'ipd_discharge_surgery')) {
+                        $dupQuery->where('surgery_date', $date);
+                    }
+                    if ($dupQuery->countAllResults() > 0) {
+                        $savedAny = false;
+                        $notice = 'Another row with this surgery already exists.';
+                        $noticeType = 'warning';
+                    } else {
+                        $update = [
+                            'surgery_name' => $name,
+                            'surgery_remark' => $remark,
+                            'update_by' => $userLabel,
+                        ];
+                        if ($this->db->fieldExists('surgery_date', 'ipd_discharge_surgery')) {
+                            $update['surgery_date'] = $date;
+                        }
+                        if ($masterId > 0 && $this->db->fieldExists('surgery_id', 'ipd_discharge_surgery')) {
+                            $update['surgery_id'] = $masterId;
+                        }
+                        $savedAny = (bool) $this->db->table('ipd_discharge_surgery')
+                            ->where('id', $surgeryId)
+                            ->where('ipd_id', $ipdId)
+                            ->update($update);
+                        $notice = $savedAny ? 'Surgery row updated.' : 'Unable to update surgery row.';
+                        $noticeType = $savedAny ? 'success' : 'warning';
+                        if ($savedAny) {
+                            $ajaxRowId = $surgeryId;
+                        }
+                    }
+                } else {
+                    $notice = $surgeryId <= 0
+                        ? 'Select a valid surgery row to update.'
+                        : ($name === '' ? 'Enter surgery name before updating.' : 'Surgery table/columns are missing in database.');
+                    $noticeType = 'warning';
+                }
             } elseif ($action === 'remove_surgery') {
                 $removeId = (int) ($this->request->getPost('surgery_remove_id') ?? 0);
                 if ($removeId > 0 && $this->tableHasColumns('ipd_discharge_surgery', ['id', 'ipd_id'])) {
@@ -6705,6 +6751,55 @@ class Ipd_discharge extends BaseController
                     } else {
                         $notice = 'Procedure table/columns are missing in database.';
                     }
+                    $noticeType = 'warning';
+                }
+            } elseif ($action === 'update_procedure') {
+                $procId = (int) ($this->request->getPost('procedure_row_id') ?? $this->request->getPost('procedure_edit_id') ?? 0);
+                $name = trim((string) ($this->request->getPost('new_procedure_name') ?? ''));
+                $date = $this->parseInputDateToDb((string) ($this->request->getPost('new_procedure_date') ?? ''));
+                $remark = trim((string) ($this->request->getPost('new_procedure_remark') ?? ''));
+                $masterId = max(0, (int) ($this->request->getPost('new_procedure_master_id') ?? 0));
+                if ($date === null) {
+                    $date = date('Y-m-d');
+                }
+                if ($procId > 0 && $name !== '' && $this->tableHasColumns('ipd_discharge_procedure', ['id', 'ipd_id', 'procedure_name'])) {
+                    $dupQuery = $this->db->table('ipd_discharge_procedure')
+                        ->where('ipd_id', $ipdId)
+                        ->where('id !=', $procId)
+                        ->where('procedure_name', $name);
+                    if ($date !== null && $this->db->fieldExists('procedure_date', 'ipd_discharge_procedure')) {
+                        $dupQuery->where('procedure_date', $date);
+                    }
+                    if ($dupQuery->countAllResults() > 0) {
+                        $savedAny = false;
+                        $notice = 'Another row with this procedure already exists.';
+                        $noticeType = 'warning';
+                    } else {
+                        $update = [
+                            'procedure_name' => $name,
+                            'procedure_remark' => $remark,
+                            'update_by' => $userLabel,
+                        ];
+                        if ($this->db->fieldExists('procedure_date', 'ipd_discharge_procedure')) {
+                            $update['procedure_date'] = $date;
+                        }
+                        if ($masterId > 0 && $this->db->fieldExists('procedure_id', 'ipd_discharge_procedure')) {
+                            $update['procedure_id'] = $masterId;
+                        }
+                        $savedAny = (bool) $this->db->table('ipd_discharge_procedure')
+                            ->where('id', $procId)
+                            ->where('ipd_id', $ipdId)
+                            ->update($update);
+                        $notice = $savedAny ? 'Procedure row updated.' : 'Unable to update procedure row.';
+                        $noticeType = $savedAny ? 'success' : 'warning';
+                        if ($savedAny) {
+                            $ajaxRowId = $procId;
+                        }
+                    }
+                } else {
+                    $notice = $procId <= 0
+                        ? 'Select a valid procedure row to update.'
+                        : ($name === '' ? 'Enter procedure name before updating.' : 'Procedure table/columns are missing in database.');
                     $noticeType = 'warning';
                 }
             } elseif ($action === 'remove_procedure') {
@@ -6970,7 +7065,7 @@ class Ipd_discharge extends BaseController
                 }
             }
 
-            if (($this->request->isAJAX() || $this->request->getPost('ajax_mode') === 'json') && in_array($action, ['add_complaint', 'update_complaint', 'remove_complaint', 'add_surgery', 'remove_surgery', 'add_procedure', 'remove_procedure', 'add_diagnosis', 'update_diagnosis', 'remove_diagnosis', 'add_course', 'update_course', 'remove_course'], true)) {
+            if (($this->request->isAJAX() || $this->request->getPost('ajax_mode') === 'json') && in_array($action, ['add_complaint', 'update_complaint', 'remove_complaint', 'add_surgery', 'update_surgery', 'remove_surgery', 'add_procedure', 'update_procedure', 'remove_procedure', 'add_diagnosis', 'update_diagnosis', 'remove_diagnosis', 'add_course', 'update_course', 'remove_course'], true)) {
                 $complaintRows = $this->getDischargeComplaintRows($ipdId);
                 $surgeryRows = $this->byIpdRows('ipd_discharge_surgery', ['id', 'surgery_name', 'surgery_date', 'surgery_remark'], 'id ASC', $ipdId);
                 $procedureRows = $this->byIpdRows('ipd_discharge_procedure', ['id', 'procedure_name', 'procedure_date', 'procedure_remark'], 'id ASC', $ipdId);
@@ -7031,6 +7126,12 @@ class Ipd_discharge extends BaseController
                     ?? $this->request->getPost('dosage_freq')
                     ?? ''
                 ));
+                $where = trim((string) (
+                    $this->request->getPost('new_drug_where')
+                    ?? $this->request->getPost('dosage_where')
+                    ?? $this->request->getPost('dose_where')
+                    ?? ''
+                ));
                 $day = trim((string) (
                     $this->request->getPost('new_drug_day')
                     ?? $this->request->getPost('no_of_days')
@@ -7068,6 +7169,7 @@ class Ipd_discharge extends BaseController
                             'dosage' => $dose,
                             'dosage_when' => $when,
                             'dosage_freq' => $freq,
+                            'dosage_where' => $where,
                             'no_of_days' => $day,
                             'qty' => $qty,
                             'remark' => $remark,
@@ -7138,6 +7240,7 @@ class Ipd_discharge extends BaseController
                         'dosage' => $dose,
                         'dosage_when' => $when,
                         'dosage_freq' => $freq,
+                        'dosage_where' => $where,
                         'no_of_days' => $day,
                         'qty' => $qty,
                         'remark' => $remark,
@@ -8020,6 +8123,8 @@ class Ipd_discharge extends BaseController
                 'add_drug', 'remove_drug', 'remove_all_drugs',
                 'add_course', 'update_course', 'remove_course',
                 'add_diagnosis', 'update_diagnosis', 'remove_diagnosis',
+                'add_surgery', 'update_surgery', 'remove_surgery',
+                'add_procedure', 'update_procedure', 'remove_procedure',
                 'apply_rx_group',
             ], true);
 
@@ -8045,7 +8150,7 @@ class Ipd_discharge extends BaseController
             if ($ajaxMode === 'json' || $this->request->isAJAX()) {
                 $legacyDrugTableName = $this->findFirstExistingTable(['ipd_discharge_prescrption_prescribed', 'ipd_discharge_prescription_prescribed']);
                 $rawDrugRows = $legacyDrugTableName !== null
-                    ? $this->byIpdRows($legacyDrugTableName, ['id', 'med_name', 'med_type', 'dosage', 'dosage_when', 'dosage_freq', 'no_of_days', 'qty', 'remark'], 'id ASC', $ipdId)
+                    ? $this->byIpdRows($legacyDrugTableName, ['id', 'med_name', 'med_type', 'dosage', 'dosage_when', 'dosage_freq', 'dosage_where', 'no_of_days', 'qty', 'remark'], 'id ASC', $ipdId)
                     : $this->byIpdRows('ipd_discharge_drug', ['id', 'drug_name', 'drug_dose', 'drug_day'], 'id ASC', $ipdId);
 
                 // Resolve numeric dosage IDs to human-readable labels so the
@@ -8053,39 +8158,45 @@ class Ipd_discharge extends BaseController
                 $doseMap = $this->getDoseMasterRows('opd_dose_shed');
                 $whenMap = $this->getDoseMasterRows('opd_dose_when');
                 $freqMap = $this->getDoseMasterRows('opd_dose_frequency');
+                $whereMap = $this->getDoseMasterRows('opd_dose_where');
 
                 $drugRows = [];
                 if ($legacyDrugTableName !== null) {
                     foreach ($rawDrugRows as $row) {
-                        $doseId   = (int) ($row['dosage']      ?? 0);
-                        $whenId   = (int) ($row['dosage_when'] ?? 0);
-                        $freqId   = (int) ($row['dosage_freq'] ?? 0);
+                        $doseId   = (int) ($row['dosage']       ?? 0);
+                        $whenId   = (int) ($row['dosage_when']  ?? 0);
+                        $freqId   = (int) ($row['dosage_freq']  ?? 0);
+                        $whereId  = (int) ($row['dosage_where'] ?? 0);
                         $drugRows[] = [
-                            'id'          => (int)    ($row['id']       ?? 0),
-                            'source'      => 'legacy',
-                            'med_name'    => (string) ($row['med_name'] ?? ''),
-                            'med_type'    => (string) ($row['med_type'] ?? ''),
-                            'dosage'      => isset($doseMap[$doseId]) ? (string) ($doseMap[$doseId]['label'] ?? '') : (string) ($row['dosage']      ?? ''),
-                            'dosage_when' => isset($whenMap[$whenId]) ? (string) ($whenMap[$whenId]['label'] ?? '') : (string) ($row['dosage_when'] ?? ''),
-                            'dosage_freq' => isset($freqMap[$freqId]) ? (string) ($freqMap[$freqId]['label'] ?? '') : (string) ($row['dosage_freq'] ?? ''),
-                            'no_of_days'  => (string) ($row['no_of_days'] ?? ''),
-                            'qty'         => (string) ($row['qty']        ?? ''),
-                            'remark'      => (string) ($row['remark']     ?? ''),
+                            'id'              => (int)    ($row['id']       ?? 0),
+                            'source'          => 'legacy',
+                            'med_name'        => (string) ($row['med_name'] ?? ''),
+                            'med_type'        => (string) ($row['med_type'] ?? ''),
+                            'dosage'          => isset($doseMap[$doseId]) ? (string) ($doseMap[$doseId]['label'] ?? '') : (string) ($row['dosage']      ?? ''),
+                            'dosage_when'     => isset($whenMap[$whenId]) ? (string) ($whenMap[$whenId]['label'] ?? '') : (string) ($row['dosage_when'] ?? ''),
+                            'dosage_freq'     => isset($freqMap[$freqId]) ? (string) ($freqMap[$freqId]['label'] ?? '') : (string) ($row['dosage_freq'] ?? ''),
+                            'dosage_where'    => isset($whereMap[$whereId]) ? (string) ($whereMap[$whereId]['label'] ?? '') : (string) ($row['dosage_where'] ?? ''),
+                            'dosage_where_id' => $whereId,
+                            'no_of_days'      => (string) ($row['no_of_days'] ?? ''),
+                            'qty'             => (string) ($row['qty']        ?? ''),
+                            'remark'          => (string) ($row['remark']     ?? ''),
                         ];
                     }
                 } else {
                     foreach ($rawDrugRows as $row) {
                         $drugRows[] = [
-                            'id'          => (int)    ($row['id']         ?? 0),
-                            'source'      => 'classic',
-                            'med_name'    => (string) ($row['drug_name']  ?? ''),
-                            'med_type'    => '',
-                            'dosage'      => (string) ($row['drug_dose']  ?? ''),
-                            'dosage_when' => '',
-                            'dosage_freq' => '',
-                            'no_of_days'  => (string) ($row['drug_day']   ?? ''),
-                            'qty'         => '',
-                            'remark'      => '',
+                            'id'              => (int)    ($row['id']         ?? 0),
+                            'source'          => 'classic',
+                            'med_name'        => (string) ($row['drug_name']  ?? ''),
+                            'med_type'        => '',
+                            'dosage'          => (string) ($row['drug_dose']  ?? ''),
+                            'dosage_when'     => '',
+                            'dosage_freq'     => '',
+                            'dosage_where'    => '',
+                            'dosage_where_id' => 0,
+                            'no_of_days'      => (string) ($row['drug_day']   ?? ''),
+                            'qty'             => '',
+                            'remark'          => '',
                         ];
                     }
                 }
@@ -8139,9 +8250,9 @@ class Ipd_discharge extends BaseController
         }
         $courseRows = $this->byIpdRows('ipd_discharge_course', $courseCols, 'id ASC', $ipdId);
         $drugRows = $this->byIpdRows('ipd_discharge_drug', ['id', 'drug_name', 'drug_dose', 'drug_day'], 'id ASC', $ipdId);
-        $legacyDrugRows = $this->byIpdRows('ipd_discharge_prescrption_prescribed', ['id', 'med_name', 'med_salt', 'med_type', 'dosage', 'dosage_when', 'dosage_freq', 'no_of_days', 'qty', 'remark'], 'id ASC', $ipdId);
+        $legacyDrugRows = $this->byIpdRows('ipd_discharge_prescrption_prescribed', ['id', 'med_name', 'med_salt', 'med_type', 'dosage', 'dosage_when', 'dosage_freq', 'dosage_where', 'no_of_days', 'qty', 'remark'], 'id ASC', $ipdId);
         if (empty($legacyDrugRows)) {
-            $legacyDrugRows = $this->byIpdRows('ipd_discharge_prescription_prescribed', ['id', 'med_name', 'med_salt', 'med_type', 'dosage', 'dosage_when', 'dosage_freq', 'no_of_days', 'qty', 'remark'], 'id ASC', $ipdId);
+            $legacyDrugRows = $this->byIpdRows('ipd_discharge_prescription_prescribed', ['id', 'med_name', 'med_salt', 'med_type', 'dosage', 'dosage_when', 'dosage_freq', 'dosage_where', 'no_of_days', 'qty', 'remark'], 'id ASC', $ipdId);
         }
         
         // Load dose master maps for label display
