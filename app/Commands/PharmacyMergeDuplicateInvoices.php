@@ -386,3 +386,4 @@ class PharmacyMergeDuplicateInvoices extends BaseCommand
         CLI::write('');
     }
 }
+
