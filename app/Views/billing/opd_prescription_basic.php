@@ -5456,11 +5456,23 @@
             .filter(function(s) { return s.indexOf(input.toLowerCase()) !== -1; });
     }
 
+    function highlightSmartDdItem($dd, idx) {
+        var $items = $dd.find('.smart-dd-item');
+        $items.css({ background: '', color: '', fontWeight: '' });
+        if (idx >= 0 && idx < $items.length) {
+            $items.eq(idx).css({ background: '#0d6efd', color: '#ffffff', fontWeight: '600' });
+        }
+    }
+
     function buildSmartDdItem(text, onSelect) {
-        return $('<div class="px-3 py-2 border-bottom" style="cursor:pointer;font-size:.875rem"></div>')
+        return $('<div class="px-3 py-2 border-bottom smart-dd-item" style="cursor:pointer;font-size:.875rem"></div>')
             .text(text)
-            .on('mouseenter', function() { $(this).css('background','#f0f4ff'); })
-            .on('mouseleave', function() { $(this).css('background',''); })
+            .on('mouseenter', function() {
+                highlightSmartDdItem($(this).parent(), $(this).index());
+            })
+            .on('mouseleave', function() {
+                $(this).css({ background: '', color: '', fontWeight: '' });
+            })
             .on('mousedown', function(e) { e.preventDefault(); })
             .on('click', function() { onSelect(text); });
     }
@@ -5469,6 +5481,27 @@
     var _opdRowComplaintDdIdx = -1;
     var _opdRowComplaintSearchTimer = null;
     var _opdRowComplaintSearchCache = {};
+
+    function highlightOpdRowComplaintItem(idx) {
+        var $dd = $('#opd_row_complaint_dd');
+        var $items = $dd.find('.opd-row-complaint-item');
+        $items.each(function() {
+            var $el = $(this);
+            $el.css({ background: '', borderLeft: '' });
+            var $lbl = $el.find('.opd-row-complaint-label');
+            $lbl.css('color', $lbl.attr('data-default-color') || '#212529');
+            $el.find('.opd-row-complaint-sub').removeClass('text-white-50').addClass('text-muted');
+        });
+        if (!$items.length || idx < 0 || idx >= $items.length) {
+            _opdRowComplaintDdIdx = -1;
+            return;
+        }
+        _opdRowComplaintDdIdx = idx;
+        var $target = $items.eq(idx);
+        $target.css({ background: '#0d6efd', borderLeft: '4px solid #084298' });
+        $target.find('.opd-row-complaint-label').css('color', '#ffffff');
+        $target.find('.opd-row-complaint-sub').removeClass('text-muted').addClass('text-white-50');
+    }
 
     function renderOpdRowComplaintDropdown(rows, $inp, idx) {
         var $dd = $('#opd_row_complaint_dd').empty();
@@ -5480,7 +5513,7 @@
             return;
         }
 
-        rows.forEach(function(row) {
+        rows.forEach(function(row, itemIdx) {
             var term = ((row.name || row.term) || '').toString();
             var conceptId = (row.concept_id || '').toString();
             var source = (row.source || (conceptId ? 'snomed' : 'local')).toString();
@@ -5488,14 +5521,14 @@
             var isSnomed = source === 'snomed';
             var nameColor = isSnomed ? '#0d6efd' : '#212529';
 
-            var $item = $('<div class="px-3 py-2 border-bottom opd-row-complaint-item" style="cursor:pointer;font-size:.85rem;line-height:1.3;transition:background .1s"></div>');
-            $item.append($('<div class="fw-semibold text-truncate" style="color:' + nameColor + '">').text(term));
+            var $item = $('<div class="px-3 py-2 border-bottom opd-row-complaint-item" data-idx="' + itemIdx + '" style="cursor:pointer;font-size:.85rem;line-height:1.3;transition:background .1s"></div>');
+            $item.append($('<div class="fw-semibold text-truncate opd-row-complaint-label" data-default-color="' + nameColor + '" style="color:' + nameColor + '">').text(term));
             if (isSnomed && hierarchy) {
-                $item.append($('<div class="text-muted" style="font-size:.72rem">').text(hierarchy));
+                $item.append($('<div class="text-muted opd-row-complaint-sub" style="font-size:.72rem">').text(hierarchy));
             }
 
-            $item.on('mouseenter', function() { $(this).css('background', '#f0f4ff'); })
-                 .on('mouseleave', function() { $(this).css('background', ''); })
+            $item.on('mouseenter', function() { highlightOpdRowComplaintItem(itemIdx); })
+                 .on('mouseleave', function() { highlightOpdRowComplaintItem(-1); })
                  .on('mousedown', function(e) { e.preventDefault(); })
                  .on('click', function() {
                      $inp.val(term);
@@ -5564,10 +5597,10 @@
         if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
             if (!$dd.is(':visible') || !$items.length) return;
             e.preventDefault();
-            _opdRowComplaintDdIdx = e.key === 'ArrowDown'
+            var nextRowIdx = e.key === 'ArrowDown'
                 ? Math.min(_opdRowComplaintDdIdx + 1, $items.length - 1)
                 : Math.max(_opdRowComplaintDdIdx - 1, 0);
-            $items.css('background', '').eq(_opdRowComplaintDdIdx).css('background', '#f0f4ff');
+            highlightOpdRowComplaintItem(nextRowIdx);
         } else if (e.key === 'Enter') {
             if ($dd.is(':visible') && _opdRowComplaintDdIdx >= 0 && _opdRowComplaintDdIdx < $items.length) {
                 e.preventDefault();
@@ -5644,7 +5677,7 @@
         if ($dd.is(':visible') && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
             e.preventDefault();
             _freqDdIdx = e.key === 'ArrowDown' ? Math.min(_freqDdIdx + 1, $items.length - 1) : Math.max(_freqDdIdx - 1, 0);
-            $items.css('background', '').eq(_freqDdIdx).css('background', '#f0f4ff');
+            highlightSmartDdItem($dd, _freqDdIdx);
             return;
         }
         if (e.key === 'Enter') {
@@ -5739,7 +5772,7 @@
         if ($dd.is(':visible') && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
             e.preventDefault();
             _durDdIdx = e.key === 'ArrowDown' ? Math.min(_durDdIdx + 1, $items.length - 1) : Math.max(_durDdIdx - 1, 0);
-            $items.css('background', '').eq(_durDdIdx).css('background', '#f0f4ff');
+            highlightSmartDdItem($dd, _durDdIdx);
             return;
         }
         if (e.key === 'Enter') {
@@ -5814,7 +5847,7 @@
         if ($dd.is(':visible') && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
             e.preventDefault();
             _sevDdIdx = e.key === 'ArrowDown' ? Math.min(_sevDdIdx + 1, $items.length - 1) : Math.max(_sevDdIdx - 1, 0);
-            $items.css('background', '').eq(_sevDdIdx).css('background', '#f0f4ff');
+            highlightSmartDdItem($dd, _sevDdIdx);
             return;
         }
         if (e.key === 'Enter') {
@@ -5842,34 +5875,35 @@
     }
 
     // Build the SNOMED dropdown HTML for a result row
-    function buildComplaintDropdownItem(row) {
+    function buildComplaintDropdownItem(row, itemIdx) {
         var term      = ((row.name || row.term) || '').toString();
         var conceptId = (row.concept_id || '').toString();
         var source    = (row.source || '').toString();
         var hierarchy = (row.hierarchy || '').toString();
         var isSnomed  = source === 'snomed';
 
-        // SNOMED = blue text, local = muted gray (same as table rows)
-        var nameColor = isSnomed ? '#0d6efd' : '#6c757d';
+        var nameColor = isSnomed ? '#0d6efd' : '#212529';
 
-        var $item = $('<div class="px-3 py-2 border-bottom complaint-dd-item" style="cursor:pointer;font-size:.88rem;transition:background .1s"></div>');
+        var $item = $('<div class="px-3 py-2 border-bottom complaint-dd-item" data-idx="' + itemIdx + '" style="cursor:pointer;font-size:.88rem;transition:background .1s"></div>');
 
         $item.append(
-            $('<div class="fw-semibold text-truncate" style="color:' + nameColor + '">').text(term)
+            $('<div class="fw-semibold text-truncate complaint-dd-label" data-default-color="' + nameColor + '" style="color:' + nameColor + '">').text(term)
         );
 
         if (isSnomed && hierarchy) {
             $item.append(
-                $('<span class="text-muted" style="font-size:.72rem">').text(hierarchy)
+                $('<span class="text-muted complaint-dd-sub" style="font-size:.72rem">').text(hierarchy)
             );
         }
 
         $item.data('row', row);
 
         $item.on('mouseenter', function() {
-            $(this).css('background', '#f0f4ff');
+            _complaintDdIdx = itemIdx;
+            _highlightComplaintDdItem($('#complaint_dropdown'), itemIdx);
         }).on('mouseleave', function() {
-            $(this).css('background', '');
+            _complaintDdIdx = -1;
+            _highlightComplaintDdItem($('#complaint_dropdown'), -1);
         }).on('mousedown', function(e) {
             e.preventDefault(); // prevent blur before click registers
         }).on('click', function() {
@@ -5891,8 +5925,8 @@
             return;
         }
 
-        rows.forEach(function(row) {
-            $dd.append(buildComplaintDropdownItem(row));
+        rows.forEach(function(row, idx) {
+            $dd.append(buildComplaintDropdownItem(row, idx));
         });
         $dd.show();
     }
@@ -5949,9 +5983,31 @@
     var _complaintDdIdx = -1;
     function _highlightComplaintDdItem($dd, idx) {
         var $items = $dd.find('.complaint-dd-item');
-        $items.css('background', '');
+        $items.each(function() {
+            var $el = $(this);
+            $el.css({ background: '', borderLeft: '' }).removeClass('active-dd-item');
+            var $lbl = $el.find('.complaint-dd-label');
+            $lbl.css('color', $lbl.attr('data-default-color') || '#212529');
+            $el.find('.complaint-dd-sub').removeClass('text-white-50').addClass('text-muted');
+        });
         if (idx >= 0 && idx < $items.length) {
-            $items.eq(idx).css('background', '#f0f4ff');
+            var $target = $items.eq(idx);
+            $target.css({ background: '#0d6efd', borderLeft: '4px solid #084298' }).addClass('active-dd-item');
+            $target.find('.complaint-dd-label').css('color', '#ffffff');
+            $target.find('.complaint-dd-sub').removeClass('text-muted').addClass('text-white-50');
+            var container = $dd[0];
+            var elem = $target[0];
+            if (container && elem) {
+                var cTop = container.scrollTop;
+                var cBottom = cTop + container.clientHeight;
+                var eTop = elem.offsetTop;
+                var eBottom = eTop + elem.offsetHeight;
+                if (eTop < cTop) {
+                    container.scrollTop = eTop;
+                } else if (eBottom > cBottom) {
+                    container.scrollTop = eBottom - container.clientHeight;
+                }
+            }
         }
     }
     $('#complaint_lookup').on('keydown', function(e) {
@@ -6296,7 +6352,7 @@
         if ($dd.is(':visible') && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
             e.preventDefault();
             _diagDurDdIdx = e.key === 'ArrowDown' ? Math.min(_diagDurDdIdx + 1, $items.length - 1) : Math.max(_diagDurDdIdx - 1, 0);
-            $items.css('background', '').eq(_diagDurDdIdx).css('background', '#f0f4ff');
+            highlightSmartDdItem($dd, _diagDurDdIdx);
             return;
         }
         if (e.key === 'Enter') {
@@ -6335,27 +6391,64 @@
     });
 
     // Diagnosis search dropdown
+    var _diagDdIdx = -1;
+
+    function highlightDiagnosisDdItem(idx) {
+        var $dd = $('#diagnosis_dropdown');
+        var $items = $dd.find('.diagnosis-dd-item');
+        $items.each(function() {
+            var $el = $(this);
+            $el.css({ background: '', borderLeft: '' }).removeClass('active-dd-item');
+            var $lbl = $el.find('.diag-dd-label');
+            $lbl.css('color', $lbl.attr('data-default-color') || '#212529');
+        });
+        if (!$items.length || idx < 0 || idx >= $items.length) {
+            _diagDdIdx = -1;
+            return;
+        }
+        _diagDdIdx = idx;
+        var $target = $items.eq(idx);
+        $target.css({ background: '#0d6efd', borderLeft: '4px solid #084298' }).addClass('active-dd-item');
+        $target.find('.diag-dd-label').css('color', '#ffffff');
+
+        var container = $dd[0];
+        var elem = $target[0];
+        if (container && elem) {
+            var cTop = container.scrollTop;
+            var cBottom = cTop + container.clientHeight;
+            var eTop = elem.offsetTop;
+            var eBottom = eTop + elem.offsetHeight;
+            if (eTop < cTop) {
+                container.scrollTop = eTop;
+            } else if (eBottom > cBottom) {
+                container.scrollTop = eBottom - container.clientHeight;
+            }
+        }
+    }
+
     function openDiagnosisDropdown(rows) {
         var $dd = $('#diagnosis_dropdown').empty();
+        _diagDdIdx = -1;
         $dd.closest('.rx-foldable').addClass('dropdown-open');
         if (!rows || !rows.length) {
             $dd.append('<div class="px-3 py-2 text-muted small">No results found</div>').show();
             return;
         }
-        rows.forEach(function(row) {
+        rows.forEach(function(row, idx) {
             var term = (row.name || row.term || '').toString();
             var isSnomed = (row.source || '') === 'snomed' || !!(row.snomed_concept_id);
-            var nameColor = isSnomed ? '#0d6efd' : '#6c757d';
-            var $item = $('<div class="px-3 py-2 border-bottom" style="cursor:pointer;font-size:.88rem;transition:background .1s">');
-            $item.append($('<div class="fw-semibold text-truncate" style="color:' + nameColor + '">').text(term));
-            $item.on('mouseenter', function() { $(this).css('background','#f0f4ff'); })
-                 .on('mouseleave', function() { $(this).css('background',''); })
+            var nameColor = isSnomed ? '#0d6efd' : '#212529';
+            var $item = $('<div class="px-3 py-2 border-bottom diagnosis-dd-item" data-idx="' + idx + '" style="cursor:pointer;font-size:.88rem;transition:background .1s">');
+            $item.append($('<div class="fw-semibold text-truncate diag-dd-label" data-default-color="' + nameColor + '" style="color:' + nameColor + '">').text(term));
+            $item.on('mouseenter', function() { highlightDiagnosisDdItem(idx); })
+                 .on('mouseleave', function() { highlightDiagnosisDdItem(-1); })
                  .on('mousedown', function(e) { e.preventDefault(); })
                  .on('click', function() {
                      addDiagnosisItem(row);
                      $('#diagnosis_lookup').val('').trigger('focus');
                      $dd.closest('.rx-foldable').removeClass('dropdown-open');
                      $dd.hide().empty();
+                     _diagDdIdx = -1;
                  });
             $dd.append($item);
         });
@@ -6365,7 +6458,7 @@
     $('#diagnosis_lookup').on('input', function() {
         var q = ($(this).val() || '').trim();
         if (_diagSearchTimer) clearTimeout(_diagSearchTimer);
-        if (q.length < 1) { var $dd2=$('#diagnosis_dropdown'); $dd2.closest('.rx-foldable').removeClass('dropdown-open'); $dd2.hide().empty(); return; }
+        if (q.length < 1) { var $dd2=$('#diagnosis_dropdown'); $dd2.closest('.rx-foldable').removeClass('dropdown-open'); $dd2.hide().empty(); _diagDdIdx = -1; return; }
         var cacheKey = q.toUpperCase();
         if (_diagSearchCache[cacheKey]) { openDiagnosisDropdown(_diagSearchCache[cacheKey]); return; }
         _diagSearchTimer = setTimeout(function() {
@@ -6380,14 +6473,15 @@
     });
 
     // Arrow key nav in diagnosis search dropdown
-    var _diagDdIdx = -1;
     $('#diagnosis_lookup').on('keydown', function(e) {
         var $dd = $('#diagnosis_dropdown');
-        var $items = $dd.find('div[style*="cursor:pointer"]');
-        if ($dd.is(':visible') && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+        var $items = $dd.find('.diagnosis-dd-item');
+        if ($dd.is(':visible') && $items.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
             e.preventDefault();
-            _diagDdIdx = e.key === 'ArrowDown' ? Math.min(_diagDdIdx + 1, $items.length - 1) : Math.max(_diagDdIdx - 1, 0);
-            $items.css('background', '').eq(_diagDdIdx).css('background', '#f0f4ff');
+            var nextIdx = e.key === 'ArrowDown'
+                ? (_diagDdIdx < 0 ? 0 : Math.min(_diagDdIdx + 1, $items.length - 1))
+                : (_diagDdIdx <= 0 ? 0 : _diagDdIdx - 1);
+            highlightDiagnosisDdItem(nextIdx);
             return;
         }
         if (e.key === 'Enter') {
@@ -10801,7 +10895,16 @@
         $dd.html(html).show();
         _opdDiagMasterNameDdIdx = -1;
 
-        $dd.find('.opd-diag-master-dd-item').on('click', function() {
+        $dd.find('.opd-diag-master-dd-item')
+            .on('mouseenter', function() {
+                _opdDiagMasterNameDdIdx = parseInt($(this).data('idx'), 10);
+                $dd.find('.opd-diag-master-dd-item').css({ background: '', color: '' });
+                $(this).css({ background: '#0d6efd', color: '#ffffff' });
+            })
+            .on('mouseleave', function() {
+                $(this).css({ background: '', color: '' });
+            })
+            .on('click', function() {
             var idx = parseInt($(this).data('idx'), 10);
             if (rows[idx]) {
                 var sel = rows[idx];
@@ -10955,7 +11058,7 @@
             _opdDiagMasterNameDdIdx = e.key === 'ArrowDown'
                 ? Math.min(_opdDiagMasterNameDdIdx + 1, $items.length - 1)
                 : Math.max(_opdDiagMasterNameDdIdx - 1, 0);
-            $items.css('background', '').eq(_opdDiagMasterNameDdIdx).css('background', '#f0f4ff');
+            $items.css({ background: '', color: '' }).eq(_opdDiagMasterNameDdIdx).css({ background: '#0d6efd', color: '#ffffff' });
         } else if (e.key === 'Enter') {
             if ($dd.is(':visible') && _opdDiagMasterNameDdIdx >= 0 && _opdDiagMasterNameDdIdx < $items.length) {
                 e.preventDefault();
