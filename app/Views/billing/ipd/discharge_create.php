@@ -7129,16 +7129,17 @@ $historyFields = [
                             highlightIdx = (highlightIdx - 1 + items.length) % items.length;
                             updateHighlight(items, true);
                         } else if (e.key === 'Enter' || e.key === 'Tab') {
-                            if (e.key === 'Tab' && e.shiftKey) return;
-                            e.preventDefault();
-                            if (isVisible) {
-                                var targetIdx = highlightIdx >= 0 ? highlightIdx : 0;
-                                if (items[targetIdx]) {
-                                    dosageInput.value = items[targetIdx].getAttribute('data-val') || items[targetIdx].innerText.trim();
-                                }
+                            if (e.key === 'Tab' && e.shiftKey) {
                                 dosageDropdown.style.display = 'none';
                                 highlightIdx = -1;
+                                return;
                             }
+                            e.preventDefault();
+                            if (isVisible && highlightIdx >= 0 && items[highlightIdx]) {
+                                dosageInput.value = items[highlightIdx].getAttribute('data-val') || items[highlightIdx].innerText.trim();
+                            }
+                            dosageDropdown.style.display = 'none';
+                            highlightIdx = -1;
                             var freq = document.getElementById('discharge_dosage_freq');
                             if (freq) freq.focus();
                         } else if (e.key === 'Escape') {
@@ -7240,18 +7241,26 @@ $historyFields = [
 
                     freqInput.addEventListener('focus', function() {
                         var sugs = getSuggestions(freqInput.value);
-                        highlightIdx = sugs.length ? 0 : -1;
+                        highlightIdx = -1;
                         renderDropdown(sugs);
                     });
 
                     freqInput.addEventListener('input', function() {
                         var sugs = getSuggestions(freqInput.value);
-                        highlightIdx = sugs.length ? 0 : -1;
+                        highlightIdx = -1;
                         renderDropdown(sugs);
                     });
 
+                    freqInput.addEventListener('blur', function() {
+                        setTimeout(function() { freqDropdown.style.display = 'none'; highlightIdx = -1; }, 200);
+                    });
+
                     freqInput.addEventListener('keydown', function(e) {
-                        if (e.key === 'Tab' && e.shiftKey) return;
+                        if (e.key === 'Tab' && e.shiftKey) {
+                            freqDropdown.style.display = 'none';
+                            highlightIdx = -1;
+                            return;
+                        }
                         var sugs = getSuggestions(freqInput.value);
 
                         if (e.key === 'ArrowDown') {
@@ -7276,18 +7285,16 @@ $historyFields = [
                             }
                         } else if (e.key === 'Enter' || e.key === 'Tab') {
                             e.preventDefault();
-                            if (freqDropdown.style.display === 'block') {
-                                var targetIdx = highlightIdx >= 0 ? highlightIdx : 0;
-                                if (sugs[targetIdx]) {
-                                    freqInput.value = sugs[targetIdx].code;
-                                }
-                                freqDropdown.style.display = 'none';
-                                highlightIdx = -1;
+                            if (freqDropdown.style.display === 'block' && highlightIdx >= 0 && sugs[highlightIdx]) {
+                                freqInput.value = sugs[highlightIdx].code;
                             }
+                            freqDropdown.style.display = 'none';
+                            highlightIdx = -1;
                             var whenSelect = document.getElementById('discharge_dosage_when');
                             if (whenSelect) whenSelect.focus();
                         } else if (e.key === 'Escape') {
                             freqDropdown.style.display = 'none';
+                            highlightIdx = -1;
                         }
                     });
 
@@ -7468,16 +7475,17 @@ $historyFields = [
                             }
                             updateHighlight(items, true);
                         } else if (e.key === 'Enter' || e.key === 'Tab') {
-                            if (e.key === 'Tab' && e.shiftKey) return;
-                            e.preventDefault();
-                            if (isVisible) {
-                                var targetIdx = selectedIdx >= 0 ? selectedIdx : 0;
-                                if (items[targetIdx]) {
-                                    daysInput.value = items[targetIdx].getAttribute('data-val') || items[targetIdx].innerText.trim();
-                                }
+                            if (e.key === 'Tab' && e.shiftKey) {
                                 daysDropdown.style.display = 'none';
                                 selectedIdx = -1;
+                                return;
                             }
+                            e.preventDefault();
+                            if (isVisible && selectedIdx >= 0 && items[selectedIdx]) {
+                                daysInput.value = items[selectedIdx].getAttribute('data-val') || items[selectedIdx].innerText.trim();
+                            }
+                            daysDropdown.style.display = 'none';
+                            selectedIdx = -1;
                             var remark = document.getElementById('discharge_remark');
                             if (remark) remark.focus();
                         } else if (e.key === 'Escape') {
@@ -7609,17 +7617,20 @@ $historyFields = [
                             var prevIdx = medRemarkHighlightIdx < 0 ? ($items.length - 1) : (medRemarkHighlightIdx - 1 + $items.length) % $items.length;
                             highlightMedRemarkItem(prevIdx, true);
                         } else if (e.key === 'Enter' || e.key === 'Tab') {
-                            if (e.key === 'Tab' && e.shiftKey) return;
+                            if (e.key === 'Tab' && e.shiftKey) {
+                                $dd.hide().empty();
+                                medRemarkHighlightIdx = -1;
+                                return;
+                            }
                             e.preventDefault();
-                            if (isVisible) {
-                                var targetIdx = medRemarkHighlightIdx >= 0 ? medRemarkHighlightIdx : 0;
-                                var $target = $items.eq(targetIdx);
+                            if (isVisible && medRemarkHighlightIdx >= 0) {
+                                var $target = $items.eq(medRemarkHighlightIdx);
                                 if ($target.length) {
                                     $('#discharge_remark').val($target.text().trim());
                                 }
-                                $dd.hide().empty();
-                                medRemarkHighlightIdx = -1;
                             }
+                            $dd.hide().empty();
+                            medRemarkHighlightIdx = -1;
                             var btnAdd = document.getElementById('btn_discharge_med_add');
                             if (btnAdd) btnAdd.focus();
                         } else if (e.key === 'Escape') {
@@ -7984,12 +7995,19 @@ $historyFields = [
                             if (prevIdx < 0) prevIdx = $items.length - 1;
                             highlightDischargeMedNameItem(prevIdx);
                         } else if (e.key === 'Enter' || e.key === 'Tab') {
-                            if (e.key === 'Tab' && e.shiftKey) return;
+                            if (e.key === 'Tab' && e.shiftKey) {
+                                $dd.hide().empty();
+                                dischargeMedHighlightIdx = -1;
+                                return;
+                            }
                             if (isVisible) {
                                 e.preventDefault();
-                                var targetIdx = dischargeMedHighlightIdx >= 0 ? dischargeMedHighlightIdx : 0;
-                                if (dischargeMedSuggestRows[targetIdx]) {
-                                    applyDischargeMedicineMatch(dischargeMedSuggestRows[targetIdx]);
+                                var shouldSelect = dischargeMedHighlightIdx >= 0 || e.key === 'Enter';
+                                if (shouldSelect) {
+                                    var targetIdx = dischargeMedHighlightIdx >= 0 ? dischargeMedHighlightIdx : 0;
+                                    if (dischargeMedSuggestRows[targetIdx]) {
+                                        applyDischargeMedicineMatch(dischargeMedSuggestRows[targetIdx]);
+                                    }
                                 }
                                 $dd.hide().empty();
                                 dischargeMedHighlightIdx = -1;

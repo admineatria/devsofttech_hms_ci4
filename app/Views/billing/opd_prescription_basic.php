@@ -6944,17 +6944,20 @@
             if (prevIdx < 0) prevIdx = $items.length - 1;
             highlightMedDosageItem(prevIdx, true);
         } else if (e.key === 'Enter' || e.key === 'Tab') {
-            if (e.key === 'Tab' && e.shiftKey) return;
+            if (e.key === 'Tab' && e.shiftKey) {
+                $dd.hide().empty();
+                medDosageHighlightIdx = -1;
+                return;
+            }
             e.preventDefault();
-            if (isVisible) {
-                var targetIdx = medDosageHighlightIdx >= 0 ? medDosageHighlightIdx : 0;
-                var $target = $items.eq(targetIdx);
+            if (isVisible && medDosageHighlightIdx >= 0) {
+                var $target = $items.eq(medDosageHighlightIdx);
                 if ($target.length) {
                     $('#med_dosage').val($target.text().trim()).trigger('change');
                 }
-                $dd.hide().empty();
-                medDosageHighlightIdx = -1;
             }
+            $dd.hide().empty();
+            medDosageHighlightIdx = -1;
             setTimeout(function() { $('#med_freq').focus(); }, 30);
         } else if (e.key === 'Escape') {
             $dd.hide().empty();
@@ -7111,18 +7114,21 @@
             var prevIdx = medFreqHighlightIdx < 0 ? ($items.length - 1) : (medFreqHighlightIdx - 1 + $items.length) % $items.length;
             highlightMedFreqItem(prevIdx, true);
         } else if (e.key === 'Enter' || e.key === 'Tab') {
-            if (e.key === 'Tab' && e.shiftKey) return;
+            if (e.key === 'Tab' && e.shiftKey) {
+                $dd.hide().empty();
+                medFreqHighlightIdx = -1;
+                return;
+            }
             e.preventDefault();
-            if (isVisible) {
-                var targetIdx = medFreqHighlightIdx >= 0 ? medFreqHighlightIdx : 0;
-                var $target = $items.eq(targetIdx);
+            if (isVisible && medFreqHighlightIdx >= 0) {
+                var $target = $items.eq(medFreqHighlightIdx);
                 if ($target.length) {
                     var code = $target.find('strong').text().trim() || $target.text().trim();
                     $('#med_freq').val(code).trigger('change');
                 }
-                $dd.hide().empty();
-                medFreqHighlightIdx = -1;
             }
+            $dd.hide().empty();
+            medFreqHighlightIdx = -1;
             setTimeout(function() { $('#med_when').focus(); }, 30);
         } else if (e.key === 'Escape') {
             $dd.hide().empty();
@@ -7270,17 +7276,20 @@
             if (prevIdx < 0) prevIdx = $items.length - 1;
             highlightMedDaysItem(prevIdx, true);
         } else if (e.key === 'Enter' || e.key === 'Tab') {
-            if (e.key === 'Tab' && e.shiftKey) return;
+            if (e.key === 'Tab' && e.shiftKey) {
+                $dd.hide().empty();
+                medDaysHighlightIdx = -1;
+                return;
+            }
             e.preventDefault();
-            if (isVisible) {
-                var targetIdx = medDaysHighlightIdx >= 0 ? medDaysHighlightIdx : 0;
-                var $target = $items.eq(targetIdx);
+            if (isVisible && medDaysHighlightIdx >= 0) {
+                var $target = $items.eq(medDaysHighlightIdx);
                 if ($target.length) {
                     $('#med_days').val($target.text().trim()).trigger('change');
                 }
-                $dd.hide().empty();
-                medDaysHighlightIdx = -1;
             }
+            $dd.hide().empty();
+            medDaysHighlightIdx = -1;
             setTimeout(function() { $('#med_remark').focus(); }, 30);
         } else if (e.key === 'Escape') {
             $dd.hide().empty();
@@ -7409,17 +7418,20 @@
             var prevIdx = medRemarkHighlightIdx < 0 ? ($items.length - 1) : (medRemarkHighlightIdx - 1 + $items.length) % $items.length;
             highlightMedRemarkItem(prevIdx, true);
         } else if (e.key === 'Enter' || e.key === 'Tab') {
-            if (e.key === 'Tab' && e.shiftKey) return;
+            if (e.key === 'Tab' && e.shiftKey) {
+                $dd.hide().empty();
+                medRemarkHighlightIdx = -1;
+                return;
+            }
             e.preventDefault();
-            if (isVisible) {
-                var targetIdx = medRemarkHighlightIdx >= 0 ? medRemarkHighlightIdx : 0;
-                var $target = $items.eq(targetIdx);
+            if (isVisible && medRemarkHighlightIdx >= 0) {
+                var $target = $items.eq(medRemarkHighlightIdx);
                 if ($target.length) {
                     $('#med_remark').val($target.text().trim()).trigger('change');
                 }
-                $dd.hide().empty();
-                medRemarkHighlightIdx = -1;
             }
+            $dd.hide().empty();
+            medRemarkHighlightIdx = -1;
             setTimeout(function() { $('#btn_add_medicine').focus(); }, 30);
         } else if (e.key === 'Escape') {
             $dd.hide().empty();
@@ -10134,12 +10146,19 @@
             if (prevIdx < 0) prevIdx = medicineSuggestRows.length - 1;
             highlightMedNameItem(prevIdx);
         } else if (e.key === 'Enter' || e.key === 'Tab') {
-            if (e.key === 'Tab' && e.shiftKey) return;
+            if (e.key === 'Tab' && e.shiftKey) {
+                $dd.hide().empty();
+                medNameHighlightIdx = -1;
+                return;
+            }
             if (isVisible) {
                 e.preventDefault();
-                var targetIdx = medNameHighlightIdx >= 0 ? medNameHighlightIdx : 0;
-                if (medicineSuggestRows[targetIdx]) {
-                    applyMedicineSelection(medicineSuggestRows[targetIdx]);
+                var shouldSelect = medNameHighlightIdx >= 0 || e.key === 'Enter';
+                if (shouldSelect) {
+                    var targetIdx = medNameHighlightIdx >= 0 ? medNameHighlightIdx : 0;
+                    if (medicineSuggestRows[targetIdx]) {
+                        applyMedicineSelection(medicineSuggestRows[targetIdx]);
+                    }
                 }
                 $dd.hide().empty();
                 medNameHighlightIdx = -1;

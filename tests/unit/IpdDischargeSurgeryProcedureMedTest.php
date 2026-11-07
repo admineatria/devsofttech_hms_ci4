@@ -88,4 +88,20 @@ final class IpdDischargeSurgeryProcedureMedTest extends CIUnitTestCase
         $this->assertStringContainsString('update_procedure', $content);
         $this->assertStringContainsString('dosage_where', $content);
     }
+
+    public function testAutotextDoesNotAutoSelectFirstItemOnTabOrJump(): void
+    {
+        $filePath = APPPATH . 'Views/billing/ipd/discharge_create.php';
+        $content = file_get_contents($filePath);
+
+        // Dose: requires highlightIdx >= 0
+        $this->assertStringContainsString('isVisible && highlightIdx >= 0 && items[highlightIdx]', $content);
+        // Frequency: requires highlightIdx >= 0
+        $this->assertStringContainsString('highlightIdx >= 0 && sugs[highlightIdx]', $content);
+        // Duration: requires selectedIdx >= 0
+        $this->assertStringContainsString('isVisible && selectedIdx >= 0 && items[selectedIdx]', $content);
+        // Remark: requires medRemarkHighlightIdx >= 0
+        $this->assertStringContainsString('isVisible && medRemarkHighlightIdx >= 0', $content);
+    }
 }
+
