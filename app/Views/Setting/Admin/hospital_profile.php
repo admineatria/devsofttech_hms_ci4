@@ -12,8 +12,41 @@
                 <input type="text" class="form-control" id="hospital_name" value="<?= esc($hospital_name ?? '') ?>" placeholder="Enter hospital name">
             </div>
             <div class="col-md-6">
+                <label class="form-label">Hospital Name (Local Language / Hindi)</label>
+                <input type="text" class="form-control" id="hospital_name_hindi" value="<?= esc($hospital_name_hindi ?? '') ?>" placeholder="e.g. अस्पताल का नाम (Used in {{H_Name_Hindi}})">
+            </div>
+            <div class="col-md-6">
                 <label class="form-label">Phone No</label>
                 <input type="text" class="form-control" id="hospital_phone" value="<?= esc($hospital_phone ?? '') ?>" placeholder="Enter hospital phone">
+            </div>
+            <div class="col-md-6">
+                <label class="form-label fw-semibold">HMS Local Language (Prescriptions, Advice & Discharge)</label>
+                <select class="form-select" id="hms_local_language">
+                    <?php
+                    $langOptions = is_array($supported_local_languages ?? null) && !empty($supported_local_languages)
+                        ? $supported_local_languages
+                        : [
+                            'hi' => 'Hindi (हिन्दी)',
+                            'mr' => 'Marathi (मराठी)',
+                            'gu' => 'Gujarati (गुजराती / ગુજરાતી)',
+                            'pa' => 'Punjabi (पंजाबी / ਪੰਜਾਬੀ)',
+                            'bn' => 'Bengali (बंगाली / বাংলা)',
+                            'ta' => 'Tamil (तमिल / தமிழ்)',
+                            'te' => 'Telugu (तेलुगू / తెలుగు)',
+                            'kn' => 'Kannada (कन्नड़ / ಕನ್ನಡ)',
+                            'ml' => 'Malayalam (मलयालम / മലയാളം)',
+                            'or' => 'Odia (ओड़िया / ଓଡ଼ିଆ)',
+                            'as' => 'Assamese (असमिया / অসমীয়া)',
+                            'ur' => 'Urdu (उर्दू / اردو)',
+                            'en' => 'English Only (Do Not Print Local Language)',
+                        ];
+                    $selectedLang = strtolower(trim((string) ($hms_local_language ?? 'hi')));
+                    foreach ($langOptions as $code => $label):
+                    ?>
+                        <option value="<?= esc((string) $code) ?>" <?= $selectedLang === (string) $code ? 'selected' : '' ?>><?= esc((string) $label) ?></option>
+                    <?php endforeach; ?>
+                </select>
+                <div class="form-text">Defines the local language used across OPD Prescriptions, IPD Discharge Summaries, and Advice Master.</div>
             </div>
             <div class="col-12">
                 <label class="form-label">Address <span class="text-danger">*</span></label>
@@ -48,6 +81,14 @@
                     <label class="form-check-label" for="allow_image_preupload_edit">Allow rotate/crop before image upload</label>
                 </div>
                 <div class="form-text">Global master switch. User must also be granted permission <strong>media.image.preupload-edit</strong> from User Management → Give Permissions.</div>
+            </div>
+            <div class="col-md-6">
+                <label class="form-label d-block">Print Local Language on Prescriptions &amp; Discharge</label>
+                <div class="form-check form-switch mt-2">
+                    <input class="form-check-input" type="checkbox" id="hms_print_local_language" <?= ($hms_print_local_language ?? '1') !== '0' ? 'checked' : '' ?>>
+                    <label class="form-check-label" for="hms_print_local_language">Show local language medicine directions &amp; advice below English</label>
+                </div>
+                <div class="form-text">Applies to OPD Prescription PDFs, Custom Templates, and IPD Discharge Summaries.</div>
             </div>
 
             <div class="col-md-7">
@@ -198,6 +239,9 @@
         var csrf = getCsrfPair();
         var fd = new window.FormData();
         fd.append('hospital_name', name);
+        fd.append('hospital_name_hindi', ($('#hospital_name_hindi').val() || '').trim());
+        fd.append('hms_local_language', ($('#hms_local_language').val() || 'hi').trim());
+        fd.append('hms_print_local_language', $('#hms_print_local_language').is(':checked') ? '1' : '0');
         fd.append('hospital_address_1', address);
         fd.append('hospital_address_2', ($('#hospital_address_2').val() || '').trim());
         fd.append('hospital_phone', ($('#hospital_phone').val() || '').trim());
@@ -347,6 +391,9 @@
             }
 
             $('#hospital_name').val('');
+            $('#hospital_name_hindi').val('');
+            $('#hms_local_language').val('hi');
+            $('#hms_print_local_language').prop('checked', true);
             $('#hospital_address_1').val('');
             $('#hospital_address_2').val('');
             $('#hospital_phone').val('');

@@ -427,7 +427,11 @@ $toLocalText = static function (string $input): string {
                     }
                 }
                 $directionsText = !empty($dirParts) ? implode(' | ', $dirParts) : '-';
-                $localDirectionsText = !empty($dirLocalParts) ? implode(' | ', array_values(array_unique($dirLocalParts))) : '';
+                $hmsLocalEnabled = function_exists('hms_is_local_language_enabled') ? hms_is_local_language_enabled() : true;
+                $hmsLocalLangCode = function_exists('hms_local_language_code') ? hms_local_language_code() : 'hi';
+                $localDirectionsText = ($hmsLocalEnabled && !empty($dirLocalParts))
+                    ? implode(' | ', array_values(array_unique($dirLocalParts)))
+                    : '';
                 ?>
                 <tr style="border-bottom:1px solid #e2e8f0;">
                     <td style="padding:<?= $cellPadding ?>;vertical-align:middle;"><?= esc((string) ($idx + 1)) ?></td>
@@ -440,7 +444,7 @@ $toLocalText = static function (string $input): string {
                     <td style="padding:<?= $cellPadding ?>;vertical-align:middle;">
                         <div><?= esc($directionsText) ?></div>
                         <?php if ($localDirectionsText !== '') : ?>
-                            <div style="font-size:<?= $localFontSize ?>;color:#444;line-height:<?= $localLineHeight ?>;margin-top:1px;" lang="hi"><?= esc($localDirectionsText) ?></div>
+                            <div style="font-size:<?= $localFontSize ?>;color:#444;line-height:<?= $localLineHeight ?>;margin-top:1px;" lang="<?= esc($hmsLocalLangCode) ?>"><?= esc($localDirectionsText) ?></div>
                         <?php endif; ?>
                     </td>
                 </tr>
@@ -452,6 +456,9 @@ $toLocalText = static function (string $input): string {
     <?php endif; ?>
 
     <?php
+    $hmsLocalEnabled = function_exists('hms_is_local_language_enabled') ? hms_is_local_language_enabled() : true;
+    $hmsLocalLangCode = function_exists('hms_local_language_code') ? hms_local_language_code() : 'hi';
+    $hmsAdviceHeading = function_exists('hms_local_advice_heading') ? hms_local_advice_heading($hmsLocalLangCode) : 'सलाह';
     $investigationList = [];
     foreach (($rx_investigations ?? []) as $inv) {
         $name = trim((string) ($inv['investigation_name'] ?? ''));
@@ -480,33 +487,41 @@ $toLocalText = static function (string $input): string {
                 }
                 $adviceLine[] = $t;
 
-                $localStored = trim((string) ($adv['advice_hindi'] ?? ($adv['advice_txt_hindi'] ?? '')));
-                if ($localStored !== '') {
-                    $adviceLocalLine[] = $localStored;
-                } else {
-                    $fallbackLocal = $toLocalText($t);
-                    if ($fallbackLocal !== '' && strtolower($fallbackLocal) !== strtolower($t)) {
-                        $adviceLocalLine[] = $fallbackLocal;
+                if ($hmsLocalEnabled) {
+                    $localStored = trim((string) ($adv['advice_hindi'] ?? ($adv['advice_txt_hindi'] ?? '')));
+                    if ($localStored !== '') {
+                        $adviceLocalLine[] = function_exists('hms_convert_hindi_medical_to_lang')
+                            ? hms_convert_hindi_medical_to_lang($localStored, $hmsLocalLangCode)
+                            : $localStored;
+                    } else {
+                        $fallbackLocal = $toLocalText($t);
+                        if ($fallbackLocal !== '' && strtolower($fallbackLocal) !== strtolower($t)) {
+                            $adviceLocalLine[] = $fallbackLocal;
+                        }
                     }
                 }
             }
         ?>
         <?php if (!empty($adviceLine)) : ?>
             <?php $adviceEng = implode(' | ', $adviceLine); ?>
-            <?php if (!empty($adviceLocalLine)) : ?>
-                <div class="section-line" lang="hi"><span class="label">सलाह :</span> <?= esc(implode(' | ', $adviceLocalLine)) ?></div>
+            <?php if ($hmsLocalEnabled && !empty($adviceLocalLine)) : ?>
+                <div class="section-line" lang="<?= esc($hmsLocalLangCode) ?>"><span class="label"><?= esc($hmsAdviceHeading) ?> :</span> <?= esc(implode(' | ', $adviceLocalLine)) ?></div>
                 <div style="font-size:9.5px; color:#666; margin-top:1px;">(Advice: <?= esc($adviceEng) ?>)</div>
+            <?php elseif ($hmsLocalEnabled) : ?>
+                <div class="section-line"><span class="label"><?= esc($hmsAdviceHeading) ?> (Advice) :</span> <?= esc($adviceEng) ?></div>
             <?php else : ?>
-                <div class="section-line"><span class="label">सलाह (Advice) :</span> <?= esc($adviceEng) ?></div>
+                <div class="section-line"><span class="label">Advice :</span> <?= esc($adviceEng) ?></div>
             <?php endif; ?>
         <?php endif; ?>
     <?php elseif (!empty($rx['advice'] ?? '')) : ?>
-        <?php $adviceEng = (string) ($rx['advice'] ?? ''); $adviceLocal = $toLocalText($adviceEng); ?>
-        <?php if ($adviceLocal !== '' && strtolower($adviceLocal) !== strtolower(trim($adviceEng))) : ?>
-            <div class="section-line" lang="hi"><span class="label">सलाह :</span> <?= nl2br(esc($adviceLocal)) ?></div>
+        <?php $adviceEng = (string) ($rx['advice'] ?? ''); $adviceLocal = $hmsLocalEnabled ? $toLocalText($adviceEng) : ''; ?>
+        <?php if ($hmsLocalEnabled && $adviceLocal !== '' && strtolower($adviceLocal) !== strtolower(trim($adviceEng))) : ?>
+            <div class="section-line" lang="<?= esc($hmsLocalLangCode) ?>"><span class="label"><?= esc($hmsAdviceHeading) ?> :</span> <?= nl2br(esc($adviceLocal)) ?></div>
             <div style="font-size:9.5px; color:#666; margin-top:1px;">(Advice: <?= nl2br(esc($adviceEng)) ?>)</div>
+        <?php elseif ($hmsLocalEnabled) : ?>
+            <div class="section-line"><span class="label"><?= esc($hmsAdviceHeading) ?> (Advice) :</span> <?= nl2br(esc($adviceEng)) ?></div>
         <?php else : ?>
-            <div class="section-line"><span class="label">सलाह (Advice) :</span> <?= nl2br(esc($adviceEng)) ?></div>
+            <div class="section-line"><span class="label">Advice :</span> <?= nl2br(esc($adviceEng)) ?></div>
         <?php endif; ?>
     <?php endif; ?>
 

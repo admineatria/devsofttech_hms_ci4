@@ -4833,6 +4833,14 @@ class Opd_prescription extends BaseController
 
         $this->lastAiProvider = 'none';
         $translatedText = $this->translateAdviceWithAiServer($sourceText, $targetLang);
+        $provider = 'ai-server';
+        if ($translatedText === '' && function_exists('hms_to_local_text')) {
+            $localFallback = trim(hms_to_local_text($sourceText, $targetLang));
+            if ($localFallback !== '' && mb_strtolower($localFallback) !== mb_strtolower($sourceText)) {
+                $translatedText = $localFallback;
+                $provider = 'hms-local-dictionary';
+            }
+        }
         if ($translatedText === '') {
             return $this->response->setJSON([
                 'update' => 0,
@@ -4844,7 +4852,7 @@ class Opd_prescription extends BaseController
 
         return $this->response->setJSON([
             'update' => 1,
-            'provider' => 'ai-server',
+            'provider' => $provider,
             'target_lang' => $targetLang,
             'target_language_name' => $targetLanguageName,
             'translated_text' => $translatedText,

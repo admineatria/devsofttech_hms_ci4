@@ -256,7 +256,13 @@
                     <?php foreach (($rx_advices ?? []) as $adv) : ?>
                         <tr>
                             <td>
-                                <?php $advLocal = trim((string) ($adv['advice_hindi'] ?? ($adv['advice_txt_hindi'] ?? ''))); ?>
+                                <?php
+                                $hmsLocalEnabled = function_exists('hms_is_local_language_enabled') ? hms_is_local_language_enabled() : true;
+                                $advLocal = $hmsLocalEnabled ? trim((string) ($adv['advice_hindi'] ?? ($adv['advice_txt_hindi'] ?? ''))) : '';
+                                if ($advLocal !== '' && function_exists('hms_convert_hindi_medical_to_lang')) {
+                                    $advLocal = hms_convert_hindi_medical_to_lang($advLocal);
+                                }
+                                ?>
                                 <?= esc($advLocal !== '' ? $advLocal : (string) ($adv['advice_txt'] ?? ($adv['advice'] ?? ''))) ?>
                             </td>
                         </tr>

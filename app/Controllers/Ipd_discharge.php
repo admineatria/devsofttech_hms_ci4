@@ -2462,7 +2462,9 @@ class Ipd_discharge extends BaseController
             }
 
             $directionsText = !empty($dirParts) ? implode(' | ', $dirParts) : '-';
-            $localText      = !empty($dirLocalParts)
+            $hmsLocalEnabled = function_exists('hms_is_local_language_enabled') ? hms_is_local_language_enabled() : true;
+            $hmsLocalLangCode = function_exists('hms_local_language_code') ? hms_local_language_code() : 'hi';
+            $localText      = ($hmsLocalEnabled && !empty($dirLocalParts))
                 ? implode(' | ', array_values(array_unique($dirLocalParts)))
                 : '';
 
@@ -2471,7 +2473,7 @@ class Ipd_discharge extends BaseController
                    . '<td style="padding:6px 8px;vertical-align:middle;text-align:left;border-right:1px solid #e0e0e0;color:#000000;">' . $nameHtml . '</td>'
                    . '<td style="padding:6px 8px;vertical-align:middle;text-align:left;color:#000000;">'
                    . '<div>' . esc($directionsText) . '</div>'
-                   . ($localText !== '' ? '<div style="font-size:11px;color:#333333;line-height:1.4;margin-top:2px;" lang="hi">' . esc($localText) . '</div>' : '')
+                   . ($localText !== '' ? '<div style="font-size:11px;color:#333333;line-height:1.4;margin-top:2px;" lang="' . esc($hmsLocalLangCode) . '">' . esc($localText) . '</div>' : '')
                    . '</td>'
                    . '</tr>';
         }
@@ -9343,14 +9345,16 @@ class Ipd_discharge extends BaseController
         } elseif (is_string($whenVal) && trim($whenVal) !== '' && trim($whenVal) !== '0') {
             $whenText = trim($whenVal);
         }
+        $doseLocal = '';
+        if ($doseText !== '') {
+            $doseLocal = function_exists('hms_to_local_dose') ? hms_to_local_dose($doseText) : '';
+        }
+
         if ($whenText !== '') {
-            $upperWhen = strtoupper($whenText);
-            if (isset($whenCodeDescMap[$upperWhen])) {
-                $whenText = $whenCodeDescMap[$upperWhen];
-            }
-            if ($whenHindi === '' && isset($whenHindiMap[$upperWhen])) {
-                $whenHindi = $whenHindiMap[$upperWhen];
-            }
+            $whenText = function_exists('hms_normalize_when_label') ? hms_normalize_when_label($whenText) : ($whenCodeDescMap[strtoupper($whenText)] ?? $whenText);
+            $whenHindi = function_exists('hms_to_local_when')
+                ? hms_to_local_when($whenText, $whenHindi)
+                : ($whenHindi !== '' ? $whenHindi : ($whenHindiMap[strtoupper($whenText)] ?? ''));
         }
 
         $freqText = '';
@@ -9362,20 +9366,18 @@ class Ipd_discharge extends BaseController
             $freqText = trim($freqVal);
         }
         if ($freqText !== '') {
-            $upperFreq = strtoupper($freqText);
-            if ($freqHindi === '' && isset($freqHindiMap[$upperFreq])) {
-                $freqHindi = $freqHindiMap[$upperFreq];
-            }
+            $freqHindi = function_exists('hms_to_local_freq')
+                ? hms_to_local_freq($freqText, $freqHindi)
+                : ($freqHindi !== '' ? $freqHindi : ($freqHindiMap[strtoupper($freqText)] ?? ''));
         }
 
         $cleanRemark = (string) preg_replace('/^(edit\s*remove|remove\s*edit|edit|remove|delete)\s*$/i', '', trim($remark));
         $cleanRemark = trim($cleanRemark);
         $remarkHindi = '';
         if ($cleanRemark !== '') {
-            $upperRemark = strtoupper($cleanRemark);
-            if (isset($remarkHindiMap[$upperRemark])) {
-                $remarkHindi = $remarkHindiMap[$upperRemark];
-            }
+            $remarkHindi = function_exists('hms_to_local_remark')
+                ? hms_to_local_remark($cleanRemark)
+                : ($remarkHindiMap[strtoupper($cleanRemark)] ?? '');
         }
 
         $dirParts = [];
@@ -9390,6 +9392,9 @@ class Ipd_discharge extends BaseController
 
         if ($doseText !== '') {
             $dirParts[] = $doseText;
+        }
+        if ($doseLocal !== '') {
+            $dirLocalParts[] = $doseLocal;
         }
 
         if ($freqText !== '') {
@@ -9410,8 +9415,11 @@ class Ipd_discharge extends BaseController
         if ($daysClean !== '' && $daysClean !== '0') {
             $daysNum = is_numeric($daysClean) ? (int) $daysClean : 0;
             $dirParts[] = $daysNum > 0 ? ('for ' . $daysNum . ' days') : ('for ' . $daysClean);
-            if ($daysNum > 0) {
-                $dirLocalParts[] = $daysNum . ' दिन';
+            $daysLocal = function_exists('hms_to_local_days')
+                ? hms_to_local_days($daysNum > 0 ? (string) $daysNum : $daysClean)
+                : ($daysNum > 0 ? ($daysNum . ' दिन') : '');
+            if ($daysLocal !== '') {
+                $dirLocalParts[] = $daysLocal;
             }
         }
 

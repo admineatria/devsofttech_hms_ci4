@@ -43,19 +43,20 @@
                         <div class="d-flex justify-content-between align-items-center gap-2 mb-1">
                             <label class="form-label mb-0" for="advice_target_lang">Advice (Local Language)</label>
                             <div class="d-flex gap-2">
+                                <?php $defaultAdviceLang = function_exists('hms_local_language_code') ? hms_local_language_code() : 'hi'; if ($defaultAdviceLang === 'en') { $defaultAdviceLang = 'hi'; } ?>
                                 <select id="advice_target_lang" class="form-select form-select-sm" style="min-width: 170px;">
-                                    <option value="hi" selected>Hindi</option>
-                                    <option value="bn">Bengali</option>
-                                    <option value="mr">Marathi</option>
-                                    <option value="ta">Tamil</option>
-                                    <option value="te">Telugu</option>
-                                    <option value="gu">Gujarati</option>
-                                    <option value="kn">Kannada</option>
-                                    <option value="ml">Malayalam</option>
-                                    <option value="pa">Punjabi</option>
-                                    <option value="or">Odia</option>
-                                    <option value="as">Assamese</option>
-                                    <option value="ur">Urdu</option>
+                                    <option value="hi" <?= $defaultAdviceLang === 'hi' ? 'selected' : '' ?>>Hindi</option>
+                                    <option value="bn" <?= $defaultAdviceLang === 'bn' ? 'selected' : '' ?>>Bengali</option>
+                                    <option value="mr" <?= $defaultAdviceLang === 'mr' ? 'selected' : '' ?>>Marathi</option>
+                                    <option value="ta" <?= $defaultAdviceLang === 'ta' ? 'selected' : '' ?>>Tamil</option>
+                                    <option value="te" <?= $defaultAdviceLang === 'te' ? 'selected' : '' ?>>Telugu</option>
+                                    <option value="gu" <?= $defaultAdviceLang === 'gu' ? 'selected' : '' ?>>Gujarati</option>
+                                    <option value="kn" <?= $defaultAdviceLang === 'kn' ? 'selected' : '' ?>>Kannada</option>
+                                    <option value="ml" <?= $defaultAdviceLang === 'ml' ? 'selected' : '' ?>>Malayalam</option>
+                                    <option value="pa" <?= $defaultAdviceLang === 'pa' ? 'selected' : '' ?>>Punjabi</option>
+                                    <option value="or" <?= $defaultAdviceLang === 'or' ? 'selected' : '' ?>>Odia</option>
+                                    <option value="as" <?= $defaultAdviceLang === 'as' ? 'selected' : '' ?>>Assamese</option>
+                                    <option value="ur" <?= $defaultAdviceLang === 'ur' ? 'selected' : '' ?>>Urdu</option>
                                 </select>
                                 <button type="button" class="btn btn-outline-primary btn-sm" id="btn_advice_translate">Translate</button>
                             </div>

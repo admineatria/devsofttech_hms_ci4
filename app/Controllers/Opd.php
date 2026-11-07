@@ -2940,14 +2940,18 @@ class Opd extends BaseController
                 }
 
                 $directionsText = !empty($dirParts) ? implode(' | ', $dirParts) : '-';
-                $localDirectionsText = !empty($dirLocalParts) ? implode(' | ', array_values(array_unique($dirLocalParts))) : '';
+                $hmsLocalEnabled = function_exists('hms_is_local_language_enabled') ? hms_is_local_language_enabled() : true;
+                $hmsLocalLangCode = function_exists('hms_local_language_code') ? hms_local_language_code() : 'hi';
+                $localDirectionsText = ($hmsLocalEnabled && !empty($dirLocalParts))
+                    ? implode(' | ', array_values(array_unique($dirLocalParts)))
+                    : '';
 
                 $medicalHtml .= '<tr style="border-bottom:1px solid #e2e8f0;">'
                     . '<td style="padding:' . $cellPadding . ';vertical-align:middle;text-align:left;">' . $i . '</td>'
                     . '<td style="padding:' . $cellPadding . ';vertical-align:middle;text-align:left;">' . $nameHtml . '</td>'
                     . '<td style="padding:' . $cellPadding . ';vertical-align:middle;text-align:left;">'
                     . '<div>' . esc($directionsText) . '</div>'
-                    . ($localDirectionsText !== '' ? ('<div style="font-size:' . $localFontSize . ';color:#444;line-height:' . $localLineHeight . ';margin-top:1px;" lang="hi">' . esc($localDirectionsText) . '</div>') : '')
+                    . ($localDirectionsText !== '' ? ('<div style="font-size:' . $localFontSize . ';color:#444;line-height:' . $localLineHeight . ';margin-top:1px;" lang="' . esc($hmsLocalLangCode) . '">' . esc($localDirectionsText) . '</div>') : '')
                     . '</td>'
                     . '</tr>';
             }
@@ -3006,6 +3010,8 @@ class Opd extends BaseController
 
         $rxAdvice = $rxRead($rx, ['advice', 'Advice', 'prescription_advice', 'advice_notes', 'advice_note']);
         $rxAdviceLocal = '';
+        $hmsLocalEnabled = function_exists('hms_is_local_language_enabled') ? hms_is_local_language_enabled() : true;
+        $hmsLocalLangCode = function_exists('hms_local_language_code') ? hms_local_language_code() : 'hi';
         if (!empty($data['rx_advices']) && is_array($data['rx_advices'])) {
             $parts = [];
             $partsLocal = [];
@@ -3016,13 +3022,19 @@ class Opd extends BaseController
                     $parts[] = $txt;
                 }
 
-                $localRaw = (string) ($adv['advice_hindi'] ?? ($adv['advice_txt_hindi'] ?? ''));
-                $localTxt = trim((string) preg_replace('/\r\n|\r|\n/', "\n", str_replace(['<br/>', '<br />', '<br>'], "\n", strip_tags($localRaw))));
-                if ($localTxt !== '') {
-                    $partsLocal[] = $localTxt;
+                $localTxt = '';
+                if ($hmsLocalEnabled) {
+                    $localRaw = (string) ($adv['advice_hindi'] ?? ($adv['advice_txt_hindi'] ?? ''));
+                    $localTxt = trim((string) preg_replace('/\r\n|\r|\n/', "\n", str_replace(['<br/>', '<br />', '<br>'], "\n", strip_tags($localRaw))));
+                    if ($localTxt !== '' && function_exists('hms_convert_hindi_medical_to_lang')) {
+                        $localTxt = hms_convert_hindi_medical_to_lang($localTxt, $hmsLocalLangCode);
+                    }
+                    if ($localTxt !== '') {
+                        $partsLocal[] = $localTxt;
+                    }
                 }
 
-                $preferredTxt = $localTxt !== '' ? $localTxt : $txt;
+                $preferredTxt = ($hmsLocalEnabled && $localTxt !== '') ? $localTxt : $txt;
                 if ($preferredTxt !== '') {
                     $partsPreferred[] = $preferredTxt;
                 }
@@ -3403,9 +3415,17 @@ class Opd extends BaseController
 
     private function translateToLocalPatientText(string $input): string
     {
+        if (function_exists('hms_is_local_language_enabled') && ! hms_is_local_language_enabled()) {
+            return '';
+        }
+
         $text = trim($input);
         if ($text === '') {
             return '';
+        }
+
+        if (function_exists('hms_to_local_text')) {
+            return hms_to_local_text($text);
         }
 
         $map = [
@@ -4470,8 +4490,10 @@ class Opd extends BaseController
 
         $adviceLocal = trim((string) ($tokens['advice_local'] ?? ''));
         $adviceMain = trim((string) ($tokens['advice'] ?? ''));
-        $tokens['advice_local_line'] = ($adviceMain === '' && $adviceLocal !== '')
-            ? ('<br><strong>सलाह:</strong> ' . $adviceLocal)
+        $hmsLocalEnabled = function_exists('hms_is_local_language_enabled') ? hms_is_local_language_enabled() : true;
+        $hmsAdviceHeading = function_exists('hms_local_advice_heading') ? hms_local_advice_heading() : 'सलाह';
+        $tokens['advice_local_line'] = ($hmsLocalEnabled && $adviceMain === '' && $adviceLocal !== '')
+            ? ('<br><strong>' . esc($hmsAdviceHeading) . ':</strong> ' . $adviceLocal)
             : '';
 
         $tokens['doctor_title']          = esc($docTitle);

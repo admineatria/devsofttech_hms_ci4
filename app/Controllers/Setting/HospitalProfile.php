@@ -20,11 +20,19 @@ class HospitalProfile extends BaseController
 
         return view('Setting/Admin/hospital_profile', [
             'hospital_name' => $this->readSettingValue('H_Name'),
+            'hospital_name_hindi' => $this->readSettingValue('H_Name_Hindi'),
             'hospital_address_1' => $this->readSettingValue('H_address_1'),
             'hospital_address_2' => $this->readSettingValue('H_address_2'),
             'hospital_phone' => $this->readSettingValue('H_phone_No'),
             'hospital_email' => $this->readSettingValue('H_Email'),
             'hospital_hfr_id' => $this->readSettingValue('H_HFR_ID'),
+            'hms_local_language' => $this->readSettingValue('HMS_LOCAL_LANGUAGE') !== ''
+                ? strtolower(trim($this->readSettingValue('HMS_LOCAL_LANGUAGE')))
+                : 'hi',
+            'hms_print_local_language' => $this->readSettingValue('HMS_PRINT_LOCAL_LANGUAGE') === '0' ? '0' : '1',
+            'supported_local_languages' => function_exists('hms_supported_local_languages')
+                ? hms_supported_local_languages()
+                : ['hi' => 'Hindi (हिन्दी)', 'en' => 'English Only'],
             'footer_version' => $this->readSettingValue('HMS_UPDATE_ID') !== ''
                 ? $this->readSettingValue('HMS_UPDATE_ID')
                 : hms_default_version_id(),
@@ -59,13 +67,22 @@ class HospitalProfile extends BaseController
             return $this->response->setJSON(['update' => 0, 'error_text' => 'hospital_setting table not found']);
         }
 
+        helper('common');
         $name = trim((string) $this->request->getPost('hospital_name'));
+        $nameHindi = trim((string) $this->request->getPost('hospital_name_hindi'));
         $address = trim((string) $this->request->getPost('hospital_address_1'));
         $address2 = trim((string) $this->request->getPost('hospital_address_2'));
         $phone = trim((string) $this->request->getPost('hospital_phone'));
         $email = trim((string) $this->request->getPost('hospital_email'));
         $hfrId = strtoupper(trim((string) $this->request->getPost('hospital_hfr_id')));
         $footerVersion = trim((string) $this->request->getPost('footer_version'));
+        $localLanguageRaw = strtolower(trim((string) $this->request->getPost('hms_local_language')));
+        $supportedLangs = function_exists('hms_supported_local_languages') ? hms_supported_local_languages() : ['hi' => 'Hindi'];
+        $localLanguage = isset($supportedLangs[$localLanguageRaw]) ? $localLanguageRaw : 'hi';
+        $printLocalLanguage = $this->request->getPost('hms_print_local_language') === '0' ? '0' : '1';
+        if ($localLanguage === 'en') {
+            $printLocalLanguage = '0';
+        }
 
         $pharmacyName = trim((string) $this->request->getPost('pharmacy_name'));
         $pharmacyAddress = trim((string) $this->request->getPost('pharmacy_address'));
@@ -104,6 +121,15 @@ class HospitalProfile extends BaseController
 
         $savedCount = 0;
         if ($this->upsertSettingValue('H_Name', $name)) {
+            $savedCount++;
+        }
+        if ($this->upsertSettingValue('H_Name_Hindi', $nameHindi)) {
+            $savedCount++;
+        }
+        if ($this->upsertSettingValue('HMS_LOCAL_LANGUAGE', $localLanguage)) {
+            $savedCount++;
+        }
+        if ($this->upsertSettingValue('HMS_PRINT_LOCAL_LANGUAGE', $printLocalLanguage)) {
             $savedCount++;
         }
         if ($this->upsertSettingValue('H_address_1', $address)) {
@@ -393,6 +419,9 @@ class HospitalProfile extends BaseController
         $wallpaper = $this->readSettingValue('H_login_wallpaper');
         $this->db->table('hospital_setting')->whereIn('s_name', [
             'H_Name',
+            'H_Name_Hindi',
+            'HMS_LOCAL_LANGUAGE',
+            'HMS_PRINT_LOCAL_LANGUAGE',
             'H_address_1',
             'H_address_2',
             'H_phone_No',
