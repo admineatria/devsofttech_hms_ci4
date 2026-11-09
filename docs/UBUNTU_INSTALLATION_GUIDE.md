@@ -207,6 +207,17 @@ The starter database ([`database/hms_starter_schema_and_masters.sql`](file:///d:
 
 ## 5. Configuring Apache & SSL
 
+### Automated Wildcard SSL Synchronization (`*.e-atria.net`)
+For all `*.e-atria.net` hospital subdomains, the repository includes [`scripts/fetch_ssl.sh`](file:///d:/Workplace/HMS_CI4_OLD/scripts/fetch_ssl.sh) to pull the latest Let's Encrypt certificate and private key from `https://ssl.e-atria.net`, verify their X.509 integrity, install them into `/etc/letsencrypt/live/e-atria.net/`, and gracefully reload Apache:
+
+```bash
+# Install the SSL sync script globally and fetch certificates immediately
+sudo cp /var/www/html/eatria_client/johrihospital/scripts/fetch_ssl.sh /usr/local/bin/fetch_ssl.sh
+sudo chmod +x /usr/local/bin/fetch_ssl.sh
+sudo /usr/local/bin/fetch_ssl.sh
+```
+
+### Apache VirtualHost Configuration
 Create `/etc/apache2/sites-available/johrihospital.conf`:
 
 ```apache
@@ -302,6 +313,9 @@ To ensure seamless ABDM synchronization, SMS notifications, and background log p
 
 # Prune old ABDM logs daily at 02:00 AM
 0 2 * * * cd /var/www/html/eatria_client/johrihospital && php spark abdm:prune-logs > /dev/null 2>&1
+
+# Sync latest *.e-atria.net SSL certificate daily at 04:00 AM
+0 4 * * * /usr/local/bin/fetch_ssl.sh >> /var/log/eatria_ssl_sync.log 2>&1
 ```
 
 ---

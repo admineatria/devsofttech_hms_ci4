@@ -241,9 +241,22 @@ php spark hms:install \
 # ------------------------------------------------------------------------------
 # Step 5: Configure Apache VirtualHost & SSL
 # ------------------------------------------------------------------------------
-echo -e "${CYAN}--> Step 5: Setting up Apache VirtualHost for ${DOMAIN}...${NC}"
+echo -e "${CYAN}--> Step 5: Setting up Apache VirtualHost & SSL for ${DOMAIN}...${NC}"
 
 VHOST_FILE="/etc/apache2/sites-available/${DOMAIN}.conf"
+
+# Install and run SSL fetch script if certificates are not yet present
+if [ -f "${INSTALL_DIR}/scripts/fetch_ssl.sh" ]; then
+    cp "${INSTALL_DIR}/scripts/fetch_ssl.sh" /usr/local/bin/fetch_ssl.sh
+    chmod +x /usr/local/bin/fetch_ssl.sh
+fi
+
+if [ ! -f "$SSL_CERT" ] || [ ! -f "$SSL_KEY" ]; then
+    if [ -x "/usr/local/bin/fetch_ssl.sh" ]; then
+        echo -e "${YELLOW}Fetching wildcard SSL certificate from https://ssl.e-atria.net...${NC}"
+        /usr/local/bin/fetch_ssl.sh || true
+    fi
+fi
 
 # Check if SSL certificates exist
 HAS_SSL=false

@@ -84,3 +84,4 @@ class AbdmClearAbha extends BaseCommand
         CLI::write("Successfully cleared ABHA ID and ABHA Address for {$affected} patient(s). No patient records were deleted.", 'green');
     }
 }
+
