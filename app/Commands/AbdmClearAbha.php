@@ -81,6 +81,20 @@ class AbdmClearAbha extends BaseCommand
         $builder->update($updateData);
         $affected = $db->affectedRows();
 
+        // Also clear sandbox @sbx addresses from abdm_link_transactions so old @sbx addresses do not reappear in Find ABHA via Mobile
+        if ($db->tableExists('abdm_link_transactions')) {
+            $ltFields = $db->getFieldNames('abdm_link_transactions') ?? [];
+            if (in_array('abha_address', $ltFields, true)) {
+                $ltBuilder = $db->table('abdm_link_transactions');
+                if ($sandboxOnly) {
+                    $ltBuilder->like('abha_address', '@sbx', 'before');
+                } else {
+                    $ltBuilder->where("abha_address IS NOT NULL AND abha_address != ''", null, false);
+                }
+                $ltBuilder->update(['abha_address' => '']);
+            }
+        }
+
         CLI::write("Successfully cleared ABHA ID and ABHA Address for {$affected} patient(s). No patient records were deleted.", 'green');
     }
 }

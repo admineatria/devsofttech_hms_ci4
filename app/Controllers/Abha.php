@@ -839,11 +839,16 @@ class Abha extends BaseController
                 ]);
             }
 
-            // 4. Fallback: If ABDM Sandbox returns no external profiles, check if HMS patient_master has records with this mobile
-            if (! empty($localPatients)) {
+            // 4. Fallback: If ABDM returns no external profiles, only return HMS patient_master records that actually have an ABHA ID or ABHA address
+            $localAbhaPatients = array_values(array_filter($localPatients, static function (array $p): bool {
+                $abhaId = preg_replace('/\D/', '', (string) ($p['abha_id'] ?? ''));
+                $abhaAddr = trim((string) ($p['abha_address'] ?? ''));
+                return strlen($abhaId) === 14 || $abhaAddr !== '';
+            }));
+            if (! empty($localAbhaPatients)) {
                 $profiles = [];
                 $idx = 1;
-                foreach ($localPatients as $p) {
+                foreach ($localAbhaPatients as $p) {
                     $pName = trim((string)($p['p_fname'] ?? ''));
                     if ($pName === '') {
                         $pName = 'Patient ' . ($p['p_code'] ?? '');
