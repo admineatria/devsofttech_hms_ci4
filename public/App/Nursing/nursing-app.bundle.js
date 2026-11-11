@@ -794,37 +794,39 @@ function NursingApp() {
     let streetAddress = '';
     let cityTitle = '';
 
-    // 1. Primary Client-Side Street-Level Reverse Geocode: OpenStreetMap Nominatim (zoom=18 gives road/building)
+    // 1. Primary Client-Side Street-Level Reverse Geocode: Esri ArcGIS World Geocoder (gives exact road/colony like "Awas Vikas Road, Main Town")
     if (hasLiveCoords) {
       try {
-        const nomRes = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(useLat)}&lon=${encodeURIComponent(useLng)}&zoom=18&addressdetails=1`);
-        if (nomRes.ok) {
-          const nom = await nomRes.json();
-          if (nom && nom.address) {
-            const a = nom.address;
-            const cCity = a.city || a.town || a.municipality || a.village || a.suburb || a.county || a.state_district || '';
-            const cState = a.state || '';
-            const cCountry = a.country || 'India';
+        const arcRes = await fetch(`https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/reverseGeocode?location=${encodeURIComponent(useLng)},${encodeURIComponent(useLat)}&f=json&langCode=EN`);
+        if (arcRes.ok) {
+          const arcJson = await arcRes.json();
+          const a = arcJson && arcJson.address ? arcJson.address : null;
+          if (a) {
+            const cCity = a.City || a.Subregion || a.District || '';
+            const cState = a.Region || '';
+            const cCountry = a.CntryName || 'India';
             if (cCity || cState) {
               cityTitle = [cCity, cState, cCountry].filter(Boolean).join(', ');
             }
-            const roadPart = a.road || a.street || a.pedestrian || a.neighbourhood || a.suburb || a.residential || a.hamlet || '';
-            const poiPart = a.amenity || a.building || a.hospital || a.shop || a.office || a.Saved || '';
-            const statePin = [cState, a.postcode].filter(Boolean).join(' ');
-            const cleanParts = [poiPart, roadPart, cCity, statePin, cCountry]
-              .filter(Boolean)
-              .filter((v, i, arr) => arr.indexOf(v) === i);
+            const street = a.Address || '';
+            const area = a.Neighborhood || a.Block || a.Sector || a.District || '';
+            const statePin = [cState, a.Postal].filter(Boolean).join(' ');
+            const cleanParts = [
+              street,
+              area && area !== cCity ? area : '',
+              cCity,
+              statePin,
+              cCountry
+            ].filter(Boolean).filter((v, i, arr) => arr.indexOf(v) === i);
             if (cleanParts.length >= 2) {
               streetAddress = cleanParts.join(', ');
-            } else if (nom.display_name) {
-              streetAddress = nom.display_name;
             }
           }
         }
       } catch (e) {}
     }
 
-    // 2. Backend Reverse Geocode (Nominatim + Photon street-level) + Satellite Map Tile base64
+    // 2. Backend Reverse Geocode (Esri ArcGIS + Nominatim + Photon street-level) + Satellite Map Tile base64
     try {
       const q = hasLiveCoords ? `?lat=${encodeURIComponent(useLat)}&lng=${encodeURIComponent(useLng)}` : '';
       const res = await fetch(`/api/v1/nursing/geo/reverse${q}`);
@@ -834,7 +836,7 @@ function NursingApp() {
         const finalLat = hasLiveCoords ? String(useLat) : String(json.lat || '');
         const finalLng = hasLiveCoords ? String(useLng) : String(json.lng || '');
         const finalCity = cityTitle || json.city_title || 'India';
-        const finalLiveAddr = streetAddress || json.live_address || json.full_address || '';
+        const finalLiveAddr = json.live_address || streetAddress || json.full_address || '';
         const updatedGps = {
           is_live_gps: hasLiveCoords,
           lat: finalLat,

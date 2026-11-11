@@ -1023,32 +1023,65 @@ class NursingApi extends BaseController
             } catch (\Throwable $e) {}
         }
 
-        // 1. Reverse Geocode Live Mobile Coordinates (Primary: Nominatim OSM, Fallback 1: Photon OSM, Fallback 2: BigDataCloud)
+        // 1. Primary Street-Level Reverse Geocode: Esri ArcGIS World Geocoder (accurate Indian street/colony names like "Awas Vikas Road")
         try {
-            $nomUrl = 'https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=' . urlencode((string) $lat) . '&lon=' . urlencode((string) $lng) . '&zoom=18&addressdetails=1';
-            $nomRaw = $httpFetch($nomUrl, 3.5);
-            if ($nomRaw !== '') {
-                $nomJson = json_decode($nomRaw, true);
-                if (is_array($nomJson)) {
-                    $addr = $nomJson['address'] ?? [];
-                    $city = $addr['city'] ?? $addr['town'] ?? $addr['municipality'] ?? $addr['village'] ?? $addr['suburb'] ?? $addr['county'] ?? $addr['state_district'] ?? '';
-                    $state = $addr['state'] ?? '';
-                    $country = $addr['country'] ?? 'India';
+            $arcUrl = 'https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/reverseGeocode?location=' . urlencode($lng . ',' . $lat) . '&f=json&langCode=EN';
+            $arcRaw = $httpFetch($arcUrl, 3.5);
+            if ($arcRaw !== '') {
+                $arcJson = json_decode($arcRaw, true);
+                $arcAddr = $arcJson['address'] ?? null;
+                if (is_array($arcAddr)) {
+                    $city = $arcAddr['City'] ?? $arcAddr['Subregion'] ?? $arcAddr['District'] ?? '';
+                    $state = $arcAddr['Region'] ?? '';
+                    $country = $arcAddr['CntryName'] ?? 'India';
                     if ($city !== '' || $state !== '') {
                         $cityTitle = implode(', ', array_filter([$city, $state, $country]));
                     }
-                    $poi = $addr['amenity'] ?? $addr['building'] ?? $addr['hospital'] ?? $addr['shop'] ?? $addr['office'] ?? '';
-                    $road = $addr['road'] ?? $addr['street'] ?? $addr['pedestrian'] ?? $addr['neighbourhood'] ?? $addr['suburb'] ?? $addr['residential'] ?? $addr['hamlet'] ?? '';
-                    $statePin = trim(($state !== '' ? $state : '') . ' ' . ($addr['postcode'] ?? ''));
-                    $cleanStreetParts = array_values(array_unique(array_filter([$poi, $road, $city, $statePin, $country])));
-                    if (count($cleanStreetParts) >= 2) {
-                        $liveAddress = implode(', ', $cleanStreetParts);
-                    } elseif (! empty($nomJson['display_name'])) {
-                        $liveAddress = (string) $nomJson['display_name'];
+                    $street = $arcAddr['Address'] ?? '';
+                    $area = $arcAddr['Neighborhood'] ?? $arcAddr['Block'] ?? $arcAddr['Sector'] ?? $arcAddr['District'] ?? '';
+                    $statePin = trim(($state !== '' ? $state : '') . ' ' . ($arcAddr['Postal'] ?? ''));
+                    $parts = array_values(array_unique(array_filter([
+                        $street,
+                        ($area !== '' && $area !== $city) ? $area : '',
+                        $city,
+                        $statePin,
+                        $country,
+                    ])));
+                    if (count($parts) >= 2) {
+                        $liveAddress = implode(', ', $parts);
                     }
                 }
             }
         } catch (\Throwable $e) {}
+
+        // Fallback 1: OpenStreetMap Nominatim (zoom=18)
+        if ($liveAddress === '') {
+            try {
+                $nomUrl = 'https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=' . urlencode((string) $lat) . '&lon=' . urlencode((string) $lng) . '&zoom=18&addressdetails=1';
+                $nomRaw = $httpFetch($nomUrl, 3.5);
+                if ($nomRaw !== '') {
+                    $nomJson = json_decode($nomRaw, true);
+                    if (is_array($nomJson)) {
+                        $addr = $nomJson['address'] ?? [];
+                        $city = $addr['city'] ?? $addr['town'] ?? $addr['municipality'] ?? $addr['village'] ?? $addr['suburb'] ?? $addr['county'] ?? $addr['state_district'] ?? '';
+                        $state = $addr['state'] ?? '';
+                        $country = $addr['country'] ?? 'India';
+                        if ($cityTitle === '' && ($city !== '' || $state !== '')) {
+                            $cityTitle = implode(', ', array_filter([$city, $state, $country]));
+                        }
+                        $poi = $addr['amenity'] ?? $addr['building'] ?? $addr['hospital'] ?? $addr['shop'] ?? $addr['office'] ?? '';
+                        $road = $addr['road'] ?? $addr['street'] ?? $addr['pedestrian'] ?? $addr['neighbourhood'] ?? $addr['suburb'] ?? $addr['residential'] ?? $addr['hamlet'] ?? '';
+                        $statePin = trim(($state !== '' ? $state : '') . ' ' . ($addr['postcode'] ?? ''));
+                        $cleanStreetParts = array_values(array_unique(array_filter([$poi, $road, $city, $statePin, $country])));
+                        if (count($cleanStreetParts) >= 2) {
+                            $liveAddress = implode(', ', $cleanStreetParts);
+                        } elseif (! empty($nomJson['display_name'])) {
+                            $liveAddress = (string) $nomJson['display_name'];
+                        }
+                    }
+                }
+            } catch (\Throwable $e) {}
+        }
 
         // Fallback 1: Photon Komoot (OpenStreetMap based, cloud-friendly)
         if ($liveAddress === '') {
