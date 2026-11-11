@@ -4,6 +4,29 @@ const {
 } = React;
 const DEVICE_AUTH_KEY = 'nursing_pwa_device_auth_v1';
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
+(function () {
+  const origFetch = window.fetch.bind(window);
+  window.fetch = function (input, init) {
+    try {
+      const urlStr = typeof input === 'string' ? input : (input && input.url ? input.url : '');
+      if (urlStr.indexOf('/api/v1/') !== -1) {
+        const pairedRaw = localStorage.getItem('nursing_pwa_paired_nurse_v1');
+        if (pairedRaw) {
+          const paired = JSON.parse(pairedRaw);
+          if (paired && paired.device_token) {
+            init = Object.assign({}, init || {});
+            const headers = new Headers(init.headers || {});
+            if (!headers.has('X-Device-Token')) {
+              headers.set('X-Device-Token', paired.device_token);
+            }
+            init.headers = headers;
+          }
+        }
+      }
+    } catch (e) {}
+    return origFetch(input, init);
+  };
+})();
 const MobileAppsModal = ({
   show,
   onClose,
@@ -461,6 +484,7 @@ function NursingApp() {
         setPinInput('');
         setDeviceCodeInput('');
         fetchBeds();
+        fetchDoctors();
         fetchOpdAppointments(opdDateMode, selectedDoctorId, vitalsFilter);
       } else if (json.status === 2) {
         setIsSettingNewPin(true);
