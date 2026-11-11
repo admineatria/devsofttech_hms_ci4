@@ -262,10 +262,14 @@ function NursingApp() {
   const [gpsLoading, setGpsLoading] = useState(false);
   const [gpsStatusMsg, setGpsStatusMsg] = useState('');
   const [gpsData, setGpsData] = useState({
-    lat: '29.222323',
-    lng: '78.966190',
-    city_title: 'Kashipur, Uttarakhand, India',
-    full_address: 'Ramnagar Rd, Kashipur, Uttarakhand 244713, India',
+    is_live_gps: false,
+    lat: '',
+    lng: '',
+    accuracy: null,
+    city_title: 'Acquiring Mobile GPS...',
+    full_address: 'Waiting for Mobile GPS location...',
+    hospital_name: '',
+    hospital_location: '',
     captured_at: '',
     map_tile_base64: ''
   });
@@ -273,6 +277,7 @@ function NursingApp() {
   const [facingMode, setFacingMode] = useState('environment');
   const videoRef = React.useRef(null);
   const liveStreamRef = React.useRef(null);
+  const gpsWatchIdRef = React.useRef(null);
 
   // ABDM M2 & Patient Search / Barcode Scanner State
   const [showPatientSearchModal, setShowPatientSearchModal] = useState(false);
@@ -684,61 +689,175 @@ function NursingApp() {
     return `${dd}/${mm}/${yy} ${hh}:${min} ${ampm} GMT +05:30`;
   };
 
-  // Fetch Device GPS Coordinates + Server Reverse Geocode & Map Tile
+  // Stop active GPS watch
+  const stopGpsWatch = () => {
+    if (gpsWatchIdRef.current !== null && navigator.geolocation) {
+      try {
+        navigator.geolocation.clearWatch(gpsWatchIdRef.current);
+      } catch (e) {}
+      gpsWatchIdRef.current = null;
+    }
+  };
+
+  // Fetch Device Mobile GPS Coordinates First + Hospital Location Also
   const fetchCurrentGeoLocation = async () => {
     setGpsLoading(true);
-    setGpsStatusMsg('Acquiring GPS Satellite / Network Location...');
+    setGpsStatusMsg('Acquiring Live Mobile GPS Location...');
 
-    const resolveFromBackend = async (latVal, lngVal, sourceLabel) => {
+    const resolveFromBackend = async (latVal, lngVal, accuracyMeters, sourceLabel) => {
+      const hasLiveCoords = latVal !== null && lngVal !== null && latVal !== '' && lngVal !== '';
+      let clientCityTitle = '';
+      let clientLiveAddress = '';
+
+      // 1. Direct client-side reverse geocode from mobile IP (fast & never datacenter-blocked)
+      if (hasLiveCoords) {
+        try {
+          const bdcRes = await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${encodeURIComponent(latVal)}&longitude=${encodeURIComponent(lngVal)}&localityLanguage=en`);
+          if (bdcRes.ok) {
+            const bdc = await bdcRes.json();
+            const cCity = bdc.city || bdc.locality || '';
+            const cState = bdc.principalSubdivision || '';
+            const cCountry = bdc.countryName || 'India';
+            if (cCity || cState) {
+              clientCityTitle = [cCity, cState, cCountry].filter(Boolean).join(', ');
+            }
+            const adminNames = (bdc.localityInfo && Array.isArray(bdc.localityInfo.administrative))
+              ? bdc.localityInfo.administrative.slice().reverse().map(x => x.name).filter(Boolean)
+              : [];
+            const addrParts = [bdc.locality, bdc.city, ...adminNames.slice(0, 3), cState, bdc.postcode, cCountry]
+              .filter(Boolean)
+              .filter((v, i, a) => a.indexOf(v) === i);
+            if (addrParts.length > 0) {
+              clientLiveAddress = addrParts.join(', ');
+            }
+          }
+        } catch (e) {}
+
+        try {
+          const nomRes = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(latVal)}&lon=${encodeURIComponent(lngVal)}&zoom=18&addressdetails=1`);
+          if (nomRes.ok) {
+            const nom = await nomRes.json();
+            if (nom && nom.display_name) {
+              clientLiveAddress = nom.display_name;
+            }
+            if (nom && nom.address) {
+              const a = nom.address;
+              const cCity = a.city || a.town || a.municipality || a.village || a.suburb || a.county || a.state_district || '';
+              const cState = a.state || '';
+              const cCountry = a.country || 'India';
+              if (cCity || cState) {
+                clientCityTitle = [cCity, cState, cCountry].filter(Boolean).join(', ');
+              }
+            }
+          }
+        } catch (e) {}
+      }
+
+      // 2. Backend reverse geocode + Hospital Location from hospital_setting + Map Tile base64
       try {
-        const q = latVal && lngVal ? `?lat=${encodeURIComponent(latVal)}&lng=${encodeURIComponent(lngVal)}` : '';
+        const q = hasLiveCoords ? `?lat=${encodeURIComponent(latVal)}&lng=${encodeURIComponent(lngVal)}` : '';
         const res = await fetch(`/api/v1/nursing/geo/reverse${q}`);
         const json = await res.json();
         if (json.status === 1) {
+          const finalLiveAddr = clientLiveAddress || json.live_address || json.full_address || '';
+          const finalCity = clientCityTitle || json.city_title || 'Uttarakhand, India';
           const updatedGps = {
-            lat: String(json.lat || latVal || '29.222323'),
-            lng: String(json.lng || lngVal || '78.966190'),
-            city_title: json.city_title || 'Kashipur, Uttarakhand, India',
-            full_address: json.full_address || 'Ramnagar Rd, Kashipur, Uttarakhand 244713, India',
+            is_live_gps: hasLiveCoords,
+            lat: String(hasLiveCoords ? latVal : (json.lat || '29.222323')),
+            lng: String(hasLiveCoords ? lngVal : (json.lng || '78.966190')),
+            accuracy: accuracyMeters || null,
+            city_title: finalCity,
+            full_address: finalLiveAddr,
+            hospital_name: json.hospital_name || '',
+            hospital_location: json.hospital_location || (json.hospital_name ? `${json.hospital_name}, ${json.hospital_address || ''}` : ''),
             captured_at: formatCurrentGpsTimestamp(),
             map_tile_base64: json.map_tile_base64 || ''
           };
           setGpsData(updatedGps);
-          setGpsStatusMsg(sourceLabel || 'GPS Location Verified');
+          setGpsStatusMsg(sourceLabel || (hasLiveCoords ? '🟢 Live Mobile GPS Locked' : '⚠️ Mobile GPS Unavailable - Showing Hospital Location'));
           return updatedGps;
         }
       } catch (e) {
         console.warn('Geo reverse error', e);
       }
+
       const fallback = {
         ...gpsData,
+        is_live_gps: hasLiveCoords,
         lat: String(latVal || gpsData.lat || '29.222323'),
         lng: String(lngVal || gpsData.lng || '78.966190'),
+        accuracy: accuracyMeters || null,
+        city_title: clientCityTitle || gpsData.city_title || 'Uttarakhand, India',
+        full_address: clientLiveAddress || (hasLiveCoords ? `Lat ${latVal}°, Long ${lngVal}°` : gpsData.full_address),
         captured_at: formatCurrentGpsTimestamp()
       };
       setGpsData(fallback);
-      setGpsStatusMsg(sourceLabel || 'Using Hospital Geo-Coordinates');
+      setGpsStatusMsg(sourceLabel || 'GPS Coordinates Updated');
       return fallback;
     };
 
-    if (navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(
-        async pos => {
-          const lat = pos.coords.latitude.toFixed(6);
-          const lng = pos.coords.longitude.toFixed(6);
-          await resolveFromBackend(lat, lng, `Live GPS Locked (±${Math.round(pos.coords.accuracy || 10)}m)`);
-          setGpsLoading(false);
-        },
-        async err => {
-          await resolveFromBackend(null, null, 'Using Hospital Location (Browser GPS permission/HTTPS fallback)');
-          setGpsLoading(false);
-        },
-        { enableHighAccuracy: true, timeout: 7000, maximumAge: 30000 }
-      );
-    } else {
-      await resolveFromBackend(null, null, 'Using Hospital Default Geo-Location');
+    if (!navigator.geolocation) {
+      await resolveFromBackend(null, null, null, '⚠️ Browser Geolocation Not Supported — Showing Hospital Location');
       setGpsLoading(false);
+      return;
     }
+
+    stopGpsWatch();
+    let hasResolvedOnce = false;
+
+    const onGpsSuccess = async (pos, modeLabel) => {
+      const lat = pos.coords.latitude.toFixed(6);
+      const lng = pos.coords.longitude.toFixed(6);
+      const acc = Math.round(pos.coords.accuracy || 10);
+      hasResolvedOnce = true;
+      await resolveFromBackend(lat, lng, acc, `🟢 Live Mobile GPS Locked (${modeLabel} ±${acc}m)`);
+      setGpsLoading(false);
+    };
+
+    // Stage 1: Fast Mobile Network / Wi-Fi / Cell Location (resolves indoors in <1 sec)
+    navigator.geolocation.getCurrentPosition(
+      pos => {
+        onGpsSuccess(pos, 'Mobile/Wi-Fi');
+      },
+      () => {},
+      { enableHighAccuracy: false, timeout: 6000, maximumAge: 60000 }
+    );
+
+    // Stage 2: High-Accuracy Satellite GPS Fix + Continuous Watch while Modal is Open
+    navigator.geolocation.getCurrentPosition(
+      pos => {
+        onGpsSuccess(pos, 'High-Accuracy GPS');
+      },
+      async err => {
+        if (!hasResolvedOnce) {
+          // Retry with network location if high-accuracy timed out indoors
+          navigator.geolocation.getCurrentPosition(
+            pos2 => {
+              onGpsSuccess(pos2, 'Mobile Network');
+            },
+            async err2 => {
+              const reason = err2 && err2.code === 1
+                ? '⚠️ Location Permission Denied on Mobile Browser — Please tap Lock icon in URL bar -> Allow Location'
+                : '⚠️ Mobile GPS Signal Weak — Showing Hospital Fallback';
+              await resolveFromBackend(null, null, null, reason);
+              setGpsLoading(false);
+            },
+            { enableHighAccuracy: false, timeout: 8000, maximumAge: 120000 }
+          );
+        }
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+    );
+
+    try {
+      gpsWatchIdRef.current = navigator.geolocation.watchPosition(
+        pos => {
+          onGpsSuccess(pos, 'Live GPS');
+        },
+        () => {},
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 5000 }
+      );
+    } catch (e) {}
   };
 
   // Stop Live WebRTC Camera Stream
@@ -828,7 +947,7 @@ function NursingApp() {
         const h = canvas.height;
         const scale = Math.max(0.55, Math.min(1.6, w / 1000));
         const pad = Math.round(24 * scale);
-        const cardH = Math.round(215 * scale);
+        const cardH = Math.round(242 * scale);
         const mapW = cardH;
         const gap = Math.round(14 * scale);
         const cardY = h - cardH - pad;
@@ -856,7 +975,7 @@ function NursingApp() {
           // 2. Right Dark Translucent Info Box
           ctx.save();
           drawRoundedRect(ctx, rightCardX, cardY, rightCardW, cardH, Math.round(16 * scale));
-          ctx.fillStyle = 'rgba(24, 28, 36, 0.82)';
+          ctx.fillStyle = 'rgba(24, 28, 36, 0.84)';
           ctx.fill();
           ctx.lineWidth = Math.max(1, Math.round(1.5 * scale));
           ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
@@ -864,19 +983,20 @@ function NursingApp() {
 
           const textX = rightCardX + Math.round(18 * scale);
           const maxTextW = rightCardW - Math.round(32 * scale);
-          let curY = cardY + Math.round(36 * scale);
+          let curY = cardY + Math.round(34 * scale);
 
-          // City, State, Country Title
+          // Line 1: City, State, Country Title (from Mobile Live GPS)
           ctx.fillStyle = '#ffffff';
-          ctx.font = `bold ${Math.round(26 * scale)}px Inter, Arial, sans-serif`;
-          const titleStr = (geo.city_title || 'Kashipur, Uttarakhand, India') + ' 🇮🇳';
+          ctx.font = `bold ${Math.round(25 * scale)}px Inter, Arial, sans-serif`;
+          const titleStr = (geo.city_title || 'Uttarakhand, India') + ' 🇮🇳';
           ctx.fillText(titleStr, textX, curY, maxTextW);
 
-          // Wrap Full Address (up to 2 lines)
-          curY += Math.round(28 * scale);
-          ctx.font = `${Math.round(17 * scale)}px Inter, Arial, sans-serif`;
-          ctx.fillStyle = '#f1f5f9';
-          const addrWords = (geo.full_address || 'Ramnagar Rd, Kashipur, Uttarakhand 244713, India').split(' ');
+          // Line 2-3: Live Mobile GPS Location Address (First)
+          curY += Math.round(26 * scale);
+          ctx.font = `600 ${Math.round(16.5 * scale)}px Inter, Arial, sans-serif`;
+          ctx.fillStyle = '#38bdf8';
+          const gpsAddrStr = '📍 GPS: ' + (geo.full_address || 'Live Mobile Coordinates');
+          const addrWords = gpsAddrStr.split(' ');
           let line1 = '';
           let line2 = '';
           for (let i = 0; i < addrWords.length; i++) {
@@ -890,14 +1010,24 @@ function NursingApp() {
           }
           ctx.fillText(line1, textX, curY, maxTextW);
           if (line2) {
-            curY += Math.round(22 * scale);
+            curY += Math.round(21 * scale);
+            ctx.fillStyle = '#f1f5f9';
+            ctx.font = `${Math.round(16 * scale)}px Inter, Arial, sans-serif`;
             ctx.fillText(line2, textX, curY, maxTextW);
           }
 
-          // Patient & IPD / Bed Tag if available
+          // Line 4: Hospital Location (Shown Also)
+          if (geo.hospital_location) {
+            curY += Math.round(23 * scale);
+            ctx.font = `600 ${Math.round(15.5 * scale)}px Inter, Arial, sans-serif`;
+            ctx.fillStyle = '#86efac';
+            ctx.fillText(`🏥 Hospital: ${geo.hospital_location}`, textX, curY, maxTextW);
+          }
+
+          // Line 5: Patient & IPD / Bed Tag if available
           if (targetObj && (targetObj.patient_name || targetObj.patient_display_name)) {
-            curY += Math.round(24 * scale);
-            ctx.font = `bold ${Math.round(16 * scale)}px Inter, Arial, sans-serif`;
+            curY += Math.round(23 * scale);
+            ctx.font = `bold ${Math.round(15.5 * scale)}px Inter, Arial, sans-serif`;
             ctx.fillStyle = '#fde047';
             const pName = targetObj.patient_name || targetObj.patient_display_name || '';
             const ipdInfo = targetObj.ipd_code ? ` | IPD: ${targetObj.ipd_code}` : '';
@@ -906,15 +1036,16 @@ function NursingApp() {
             ctx.fillText(`Patient: ${pName}${uhidInfo}${ipdInfo}${bedInfo}`, textX, curY, maxTextW);
           }
 
-          // Lat & Long
-          curY += Math.round(25 * scale);
-          ctx.font = `600 ${Math.round(18 * scale)}px Inter, Arial, sans-serif`;
-          ctx.fillStyle = '#ffffff';
-          ctx.fillText(`Lat ${geo.lat || '29.222323'}° Long ${geo.lng || '78.966190'}°`, textX, curY, maxTextW);
-
-          // Date & Time
+          // Line 6: Mobile Live Lat & Long
           curY += Math.round(24 * scale);
-          ctx.font = `${Math.round(17 * scale)}px Inter, Arial, sans-serif`;
+          ctx.font = `bold ${Math.round(17.5 * scale)}px Inter, Arial, sans-serif`;
+          ctx.fillStyle = '#ffffff';
+          const accBadge = geo.accuracy ? ` (±${geo.accuracy}m)` : '';
+          ctx.fillText(`Lat ${geo.lat || '29.222323'}° Long ${geo.lng || '78.966190'}°${accBadge}`, textX, curY, maxTextW);
+
+          // Line 7: Date & Time
+          curY += Math.round(22 * scale);
+          ctx.font = `${Math.round(16 * scale)}px Inter, Arial, sans-serif`;
           ctx.fillStyle = '#e2e8f0';
           ctx.fillText(geo.captured_at || formatCurrentGpsTimestamp(), textX, curY, maxTextW);
           ctx.restore();
@@ -1043,6 +1174,7 @@ function NursingApp() {
 
   const closeScanModal = () => {
     stopLiveCamera();
+    stopGpsWatch();
     setScanTarget(null);
     setRawCroppedBase64('');
     setScanImageBase64('');
@@ -1056,6 +1188,9 @@ function NursingApp() {
     const file = e.target.files[0];
     if (!file) return;
     stopLiveCamera();
+    if (!gpsData.is_live_gps) {
+      fetchCurrentGeoLocation();
+    }
     const reader = new FileReader();
     reader.onload = event => {
       setCropSrc(event.target.result);
@@ -1124,7 +1259,7 @@ function NursingApp() {
         image_base64: scanImageBase64,
         latitude: gpsData.lat,
         longitude: gpsData.lng,
-        gps_address: `${gpsData.city_title} - ${gpsData.full_address}`,
+        gps_address: `GPS: ${gpsData.full_address}${gpsData.hospital_location ? ' | Hospital: ' + gpsData.hospital_location : ''}`,
         captured_at: gpsData.captured_at || formatCurrentGpsTimestamp()
       };
       const url = scanType === 'opd' ? `/api/v1/nursing/opd/scan/save/${scanTarget.opd_id}` : `/api/v1/nursing/ipd/scan/save/${scanTarget.ipd_id || scanTarget.id}`;
@@ -2948,7 +3083,7 @@ function NursingApp() {
     className: "fw-bold text-warning"
   }, /*#__PURE__*/React.createElement("i", {
     className: "bi bi-geo-alt-fill me-1"
-  }), " GPS Map Camera Overlay Preview ", gpsLoading ? '(Acquiring GPS...)' : ''), /*#__PURE__*/React.createElement("button", {
+  }), " GPS Map Camera Overlay Preview ", gpsLoading ? '(Acquiring Mobile GPS...)' : ''), /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn btn-xs btn-outline-light py-0 px-2 fw-bold",
     style: {
@@ -2958,13 +3093,13 @@ function NursingApp() {
     disabled: gpsLoading
   }, /*#__PURE__*/React.createElement("i", {
     className: "bi bi-arrow-clockwise me-1"
-  }), " Refresh GPS")), /*#__PURE__*/React.createElement("div", {
+  }), " Refresh Mobile GPS")), /*#__PURE__*/React.createElement("div", {
     className: "d-flex gap-2 align-items-center"
   }, gpsData.map_tile_base64 && /*#__PURE__*/React.createElement("div", {
     className: "position-relative flex-shrink-0 rounded overflow-hidden border border-secondary",
     style: {
-      width: '74px',
-      height: '74px'
+      width: '80px',
+      height: '80px'
     }
   }, /*#__PURE__*/React.createElement("img", {
     src: gpsData.map_tile_base64,
@@ -2989,33 +3124,53 @@ function NursingApp() {
     style: {
       fontSize: '13px'
     }
-  }, gpsData.city_title || 'Kashipur, Uttarakhand, India', " \uD83C\uDDEE\uD83C\uDDF3"), /*#__PURE__*/React.createElement("div", {
-    className: "text-light opacity-90"
-  }, gpsData.full_address), /*#__PURE__*/React.createElement("div", {
-    className: "text-info fw-semibold mt-1"
-  }, "Lat ", Number(gpsData.lat || 29.222323).toFixed(6), "\xB0 Long ", Number(gpsData.lng || 78.966190).toFixed(6), "\xB0 \u2022 ", gpsData.captured_at || formatCurrentGpsTimestamp()), gpsStatusMsg && /*#__PURE__*/React.createElement("div", {
-    className: "text-warning mt-0.5",
+  }, gpsData.city_title || 'Uttarakhand, India', " \uD83C\uDDEE\uD83C\uDDF3"), /*#__PURE__*/React.createElement("div", {
+    className: "text-info fw-semibold"
+  }, "\uD83D\uDCCD GPS: ", gpsData.full_address), gpsData.hospital_location && /*#__PURE__*/React.createElement("div", {
+    className: "text-success-emphasis fw-semibold mt-0.5",
     style: {
-      fontSize: '10.5px'
+      color: '#86efac'
+    }
+  }, "\uD83C\uDFE5 Hospital: ", gpsData.hospital_location), /*#__PURE__*/React.createElement("div", {
+    className: "text-white fw-semibold mt-1"
+  }, "Lat ", gpsData.lat ? Number(gpsData.lat).toFixed(6) : '...', "\xB0 Long ", gpsData.lng ? Number(gpsData.lng).toFixed(6) : '...', "\xB0 \u2022 ", gpsData.captured_at || formatCurrentGpsTimestamp()), gpsStatusMsg && /*#__PURE__*/React.createElement("div", {
+    className: gpsData.is_live_gps ? "text-warning mt-0.5 fw-bold" : "text-danger-emphasis mt-0.5 fw-bold",
+    style: {
+      fontSize: '10.5px',
+      color: gpsData.is_live_gps ? '#fde047' : '#fca5a5'
     }
   }, gpsStatusMsg))), /*#__PURE__*/React.createElement("div", {
     className: "row g-1 mt-2 pt-2 border-top border-secondary"
   }, /*#__PURE__*/React.createElement("div", {
-    className: "col-12 col-md-6"
+    className: "col-12 col-md-5"
   }, /*#__PURE__*/React.createElement("input", {
     type: "text",
     className: "form-control form-control-sm bg-dark text-white border-secondary",
     style: {
       fontSize: '11px'
     },
-    placeholder: "Location Address on Stamp",
+    placeholder: "Mobile GPS Live Address",
     value: gpsData.full_address || '',
     onChange: e => setGpsData(prev => ({
       ...prev,
       full_address: e.target.value
     }))
   })), /*#__PURE__*/React.createElement("div", {
-    className: "col-6 col-md-3"
+    className: "col-12 col-md-3"
+  }, /*#__PURE__*/React.createElement("input", {
+    type: "text",
+    className: "form-control form-control-sm bg-dark text-white border-secondary",
+    style: {
+      fontSize: '11px'
+    },
+    placeholder: "Hospital Location",
+    value: gpsData.hospital_location || '',
+    onChange: e => setGpsData(prev => ({
+      ...prev,
+      hospital_location: e.target.value
+    }))
+  })), /*#__PURE__*/React.createElement("div", {
+    className: "col-6 col-md-2"
   }, /*#__PURE__*/React.createElement("input", {
     type: "number",
     step: "0.000001",
@@ -3030,7 +3185,7 @@ function NursingApp() {
       lat: parseFloat(e.target.value) || 0
     }))
   })), /*#__PURE__*/React.createElement("div", {
-    className: "col-6 col-md-3"
+    className: "col-6 col-md-2"
   }, /*#__PURE__*/React.createElement("input", {
     type: "number",
     step: "0.000001",

@@ -11,7 +11,7 @@
     <link rel="icon" href="/assets/img/logo.png" type="image/png">
     <link rel="apple-touch-icon" href="/assets/img/logo.png">
     
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; connect-src 'self' blob: data:; object-src 'none';">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: https://*.openstreetmap.org; connect-src 'self' blob: data: https://nominatim.openstreetmap.org https://api.bigdatacloud.net https://photon.komoot.io; object-src 'none';">
 
     <!-- Bootstrap 5 CSS & Icons -->
     <link rel="stylesheet" href="/assets/vendor/bootstrap/css/bootstrap.min.css">
@@ -329,6 +329,6 @@
 <body>
     <div id="root"></div>
 
-    <script src="/App/Nursing/nursing-app.bundle.js?v=20261111b"></script>
+    <script src="/App/Nursing/nursing-app.bundle.js?v=20261111c"></script>
 </body>
 </html>

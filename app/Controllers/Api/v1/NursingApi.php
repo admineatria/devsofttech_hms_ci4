@@ -965,44 +965,137 @@ class NursingApi extends BaseController
             } catch (\Throwable $e) {}
         }
 
-        $lat = ($latInput !== null && $latInput !== '' && is_numeric($latInput)) ? (float) $latInput : 29.222323;
-        $lng = ($lngInput !== null && $lngInput !== '' && is_numeric($lngInput)) ? (float) $lngInput : 78.966190;
+        $hasCoords = ($latInput !== null && $latInput !== '' && is_numeric($latInput) && $lngInput !== null && $lngInput !== '' && is_numeric($lngInput));
+        $lat = $hasCoords ? (float) $latInput : 29.222323;
+        $lng = $hasCoords ? (float) $lngInput : 78.966190;
 
+        $hospitalLocation = trim($hospitalName . ', ' . $hospitalAddr, ', ');
         $cityTitle = $defaultCityTitle;
-        $fullAddress = $hospitalName . ', ' . $hospitalAddr;
+        $liveAddress = '';
         $mapTileBase64 = '';
 
-        // 1. Reverse Geocode via OpenStreetMap Nominatim (with short timeout)
-        if ($latInput !== null && $lngInput !== null && is_numeric($latInput) && is_numeric($lngInput)) {
-            try {
-                $ctx = stream_context_create([
-                    'http' => [
-                        'method' => 'GET',
-                        'header' => "User-Agent: EAtriaHMS-NursingGeoCamera/1.0\r\nAccept-Language: en\r\n",
-                        'timeout' => 2.5,
-                    ],
-                    'ssl' => [
-                        'verify_peer' => false,
-                        'verify_peer_name' => false,
-                    ],
+        $httpFetch = static function (string $url, float $timeoutSec = 3.5): string {
+            if (function_exists('curl_init')) {
+                $ch = curl_init($url);
+                curl_setopt_array($ch, [
+                    CURLOPT_RETURNTRANSFER => true,
+                    CURLOPT_FOLLOWLOCATION => true,
+                    CURLOPT_TIMEOUT        => (int) ceil($timeoutSec),
+                    CURLOPT_CONNECTTIMEOUT => 2,
+                    CURLOPT_SSL_VERIFYPEER => false,
+                    CURLOPT_SSL_VERIFYHOST => 0,
+                    CURLOPT_USERAGENT      => 'Mozilla/5.0 (Linux; Android 14) EAtriaHMS-NursingGeoCamera/1.1',
+                    CURLOPT_HTTPHEADER     => ['Accept-Language: en-IN,en;q=0.9'],
                 ]);
-                $nomUrl = 'https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=' . urlencode((string) $lat) . '&lon=' . urlencode((string) $lng) . '&zoom=18&addressdetails=1';
-                $nomRaw = @file_get_contents($nomUrl, false, $ctx);
-                if (is_string($nomRaw) && $nomRaw !== '') {
-                    $nomJson = json_decode($nomRaw, true);
-                    if (is_array($nomJson)) {
-                        $addr = $nomJson['address'] ?? [];
-                        $city = $addr['city'] ?? $addr['town'] ?? $addr['municipality'] ?? $addr['county'] ?? $addr['state_district'] ?? 'Kashipur';
-                        $state = $addr['state'] ?? 'Uttarakhand';
-                        $country = $addr['country'] ?? 'India';
-                        $cityTitle = implode(', ', array_filter([$city, $state, $country]));
+                $res = curl_exec($ch);
+                $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+                curl_close($ch);
+                if (is_string($res) && $res !== '' && $code >= 200 && $code < 300) {
+                    return $res;
+                }
+            }
+            $ctx = stream_context_create([
+                'http' => [
+                    'method'  => 'GET',
+                    'header'  => "User-Agent: Mozilla/5.0 EAtriaHMS-NursingGeoCamera/1.1\r\nAccept-Language: en\r\n",
+                    'timeout' => $timeoutSec,
+                ],
+                'ssl' => [
+                    'verify_peer'      => false,
+                    'verify_peer_name' => false,
+                ],
+            ]);
+            $raw = @file_get_contents($url, false, $ctx);
+            return is_string($raw) ? $raw : '';
+        };
 
-                        if (! empty($nomJson['display_name'])) {
-                            $fullAddress = (string) $nomJson['display_name'];
+        // 1. Reverse Geocode Live Mobile Coordinates (Primary: Nominatim OSM, Fallback 1: Photon OSM, Fallback 2: BigDataCloud)
+        try {
+            $nomUrl = 'https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=' . urlencode((string) $lat) . '&lon=' . urlencode((string) $lng) . '&zoom=18&addressdetails=1';
+            $nomRaw = $httpFetch($nomUrl, 3.5);
+            if ($nomRaw !== '') {
+                $nomJson = json_decode($nomRaw, true);
+                if (is_array($nomJson)) {
+                    $addr = $nomJson['address'] ?? [];
+                    $city = $addr['city'] ?? $addr['town'] ?? $addr['municipality'] ?? $addr['village'] ?? $addr['suburb'] ?? $addr['county'] ?? $addr['state_district'] ?? '';
+                    $state = $addr['state'] ?? '';
+                    $country = $addr['country'] ?? 'India';
+                    if ($city !== '' || $state !== '') {
+                        $cityTitle = implode(', ', array_filter([$city, $state, $country]));
+                    }
+                    if (! empty($nomJson['display_name'])) {
+                        $liveAddress = (string) $nomJson['display_name'];
+                    }
+                }
+            }
+        } catch (\Throwable $e) {}
+
+        // Fallback 1: Photon Komoot (OpenStreetMap based, cloud-friendly)
+        if ($liveAddress === '') {
+            try {
+                $photonUrl = 'https://photon.komoot.io/reverse?lat=' . urlencode((string) $lat) . '&lon=' . urlencode((string) $lng);
+                $photonRaw = $httpFetch($photonUrl, 3.0);
+                if ($photonRaw !== '') {
+                    $photonJson = json_decode($photonRaw, true);
+                    $props = $photonJson['features'][0]['properties'] ?? null;
+                    if (is_array($props)) {
+                        $city = $props['city'] ?? $props['town'] ?? $props['locality'] ?? $props['district'] ?? $props['county'] ?? '';
+                        $state = $props['state'] ?? '';
+                        $country = $props['country'] ?? 'India';
+                        if ($city !== '' || $state !== '') {
+                            $cityTitle = implode(', ', array_filter([$city, $state, $country]));
+                        }
+                        $parts = array_unique(array_filter([
+                            $props['name'] ?? '',
+                            $props['street'] ?? '',
+                            $props['locality'] ?? '',
+                            $props['district'] ?? '',
+                            $city,
+                            $state,
+                            $props['postcode'] ?? '',
+                            $country,
+                        ]));
+                        if (! empty($parts)) {
+                            $liveAddress = implode(', ', $parts);
                         }
                     }
                 }
             } catch (\Throwable $e) {}
+        }
+
+        // Fallback 2: BigDataCloud Free Client Reverse Geocode
+        if ($liveAddress === '') {
+            try {
+                $bdcUrl = 'https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=' . urlencode((string) $lat) . '&longitude=' . urlencode((string) $lng) . '&localityLanguage=en';
+                $bdcRaw = $httpFetch($bdcUrl, 3.0);
+                if ($bdcRaw !== '') {
+                    $bdcJson = json_decode($bdcRaw, true);
+                    if (is_array($bdcJson)) {
+                        $city = $bdcJson['city'] ?? $bdcJson['locality'] ?? '';
+                        $state = $bdcJson['principalSubdivision'] ?? '';
+                        $country = $bdcJson['countryName'] ?? 'India';
+                        if ($city !== '' || $state !== '') {
+                            $cityTitle = implode(', ', array_filter([$city, $state, $country]));
+                        }
+                        $parts = array_unique(array_filter([
+                            $bdcJson['locality'] ?? '',
+                            $bdcJson['city'] ?? '',
+                            $state,
+                            $bdcJson['postcode'] ?? '',
+                            $country,
+                        ]));
+                        if (! empty($parts)) {
+                            $liveAddress = implode(', ', $parts);
+                        }
+                    }
+                }
+            } catch (\Throwable $e) {}
+        }
+
+        if ($liveAddress === '') {
+            $liveAddress = $hasCoords
+                ? ('GPS Coordinates: Lat ' . round($lat, 6) . '°, Long ' . round($lng, 6) . '° (' . $cityTitle . ')')
+                : $hospitalLocation;
         }
 
         // 2. Fetch OpenStreetMap Tile for (lat, lng, zoom 16) as base64 data URI for Canvas stamp
@@ -1013,31 +1106,24 @@ class NursingApi extends BaseController
             $latRad = deg2rad($lat);
             $ytile = (int) floor((1.0 - log(tan($latRad) + 1.0 / cos($latRad)) / M_PI) / 2.0 * $n);
 
-            $tileCtx = stream_context_create([
-                'http' => [
-                    'method' => 'GET',
-                    'header' => "User-Agent: EAtriaHMS-NursingGeoCamera/1.0\r\n",
-                    'timeout' => 2.5,
-                ],
-                'ssl' => [
-                    'verify_peer' => false,
-                    'verify_peer_name' => false,
-                ],
-            ]);
             $tileUrl = "https://tile.openstreetmap.org/{$zoom}/{$xtile}/{$ytile}.png";
-            $tileBytes = @file_get_contents($tileUrl, false, $tileCtx);
-            if (is_string($tileBytes) && strlen($tileBytes) > 100) {
+            $tileBytes = $httpFetch($tileUrl, 3.0);
+            if ($tileBytes !== '' && strlen($tileBytes) > 100) {
                 $mapTileBase64 = 'data:image/png;base64,' . base64_encode($tileBytes);
             }
         } catch (\Throwable $e) {}
 
         return $this->response->setJSON([
             'status' => 1,
+            'is_live_gps' => $hasCoords,
             'lat' => round($lat, 6),
             'lng' => round($lng, 6),
             'city_title' => $cityTitle,
-            'full_address' => $fullAddress,
+            'full_address' => $liveAddress,
+            'live_address' => $liveAddress,
             'hospital_name' => $hospitalName,
+            'hospital_address' => $hospitalAddr,
+            'hospital_location' => $hospitalLocation,
             'captured_at' => date('d/m/y h:i A') . ' GMT +05:30',
             'map_tile_base64' => $mapTileBase64,
         ]);
