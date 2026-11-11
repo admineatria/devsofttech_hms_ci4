@@ -38,8 +38,8 @@ class SecureHeadersFilter implements FilterInterface
         // Enforce HTTPS
         'Strict-Transport-Security'         => 'max-age=31536000; includeSubDomains; preload',
 
-        // Restrict unnecessary browser device capabilities (allow same-origin camera & microphone for HMS scan/speech)
-        'Permissions-Policy'                => 'camera=(self), microphone=(self), geolocation=(), payment=()',
+        // Restrict unnecessary browser device capabilities (allow same-origin camera, microphone & geolocation for HMS scan/speech/GPS photo)
+        'Permissions-Policy'                => 'camera=(self), microphone=(self), geolocation=(self), payment=()',
 
         // Cross-Origin isolation protections
         'Cross-Origin-Opener-Policy'        => 'same-origin-allow-popups',
@@ -51,8 +51,8 @@ class SecureHeadersFilter implements FilterInterface
                                                "script-src 'self' 'unsafe-inline' data: blob: https://cdn.jsdelivr.net https://code.jquery.com https://cdn.datatables.net https://cdnjs.cloudflare.com; " .
                                                "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdn.datatables.net https://fonts.googleapis.com https://cdnjs.cloudflare.com; " .
                                                "font-src 'self' data: https://cdn.jsdelivr.net https://fonts.gstatic.com; " .
-                                               "img-src 'self' data: blob: https://api.qrserver.com; " .
-                                               "connect-src 'self' blob: data:; " .
+                                               "img-src 'self' data: blob: https://api.qrserver.com https://*.openstreetmap.org; " .
+                                               "connect-src 'self' blob: data: https://nominatim.openstreetmap.org https://api.bigdatacloud.net https://photon.komoot.io; " .
                                                "frame-src 'self' data: blob:; " .
                                                "media-src 'self' data: blob:; " .
                                                "object-src 'none'; " .

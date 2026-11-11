@@ -57,8 +57,8 @@ ServerSignature Off
     Header always set Referrer-Policy "strict-origin-when-cross-origin"
 
     <FilesMatch "\.(html|htm)$">
-        Header set Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob: https://cdn.jsdelivr.net https://code.jquery.com https://cdn.datatables.net https://oss.maxcdn.com https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdn.datatables.net https://fonts.googleapis.com https://cdnjs.cloudflare.com; font-src 'self' data: https://cdn.jsdelivr.net https://fonts.gstatic.com; img-src 'self' data: blob: https://api.qrserver.com; connect-src 'self' blob: data:; frame-src 'self' data: blob:; media-src 'self' data: blob:; object-src 'none'; worker-src 'self' blob:; manifest-src 'self'; form-action 'self'; base-uri 'self'; frame-ancestors 'self';"
-        Header set Permissions-Policy "camera=(self), microphone=(self), geolocation=(), payment=()"
+        Header set Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob: https://cdn.jsdelivr.net https://code.jquery.com https://cdn.datatables.net https://oss.maxcdn.com https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdn.datatables.net https://fonts.googleapis.com https://cdnjs.cloudflare.com; font-src 'self' data: https://cdn.jsdelivr.net https://fonts.gstatic.com; img-src 'self' data: blob: https://api.qrserver.com https://*.openstreetmap.org; connect-src 'self' blob: data: https://nominatim.openstreetmap.org https://api.bigdatacloud.net https://photon.komoot.io; frame-src 'self' data: blob:; media-src 'self' data: blob:; object-src 'none'; worker-src 'self' blob:; manifest-src 'self'; form-action 'self'; base-uri 'self'; frame-ancestors 'self';"
+        Header set Permissions-Policy "camera=(self), microphone=(self), geolocation=(self), payment=()"
     </FilesMatch>
     <FilesMatch "^(robots\.txt|sitemap\.xml)$">
         Header set Cache-Control "public, max-age=86400, must-revalidate"
