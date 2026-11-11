@@ -705,36 +705,46 @@ function NursingApp() {
     setGpsStatusMsg('Acquiring Live Mobile GPS Location...');
 
     const resolveFromBackend = async (latVal, lngVal, accuracyMeters, sourceLabel) => {
-      const hasLiveCoords = latVal !== null && lngVal !== null && latVal !== '' && lngVal !== '';
+      let useLat = latVal;
+      let useLng = lngVal;
+      let hasLiveCoords = useLat !== null && useLng !== null && useLat !== '' && useLng !== '';
       let clientCityTitle = '';
       let clientLiveAddress = '';
 
-      // 1. Direct client-side reverse geocode from mobile IP (fast & never datacenter-blocked)
+      // 1. Direct client-side reverse geocode (or IP-based real coordinate lookup if browser GPS was blocked)
+      try {
+        const bdcUrl = hasLiveCoords
+          ? `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${encodeURIComponent(useLat)}&longitude=${encodeURIComponent(useLng)}&localityLanguage=en`
+          : `https://api.bigdatacloud.net/data/reverse-geocode-client?localityLanguage=en`;
+        const bdcRes = await fetch(bdcUrl);
+        if (bdcRes.ok) {
+          const bdc = await bdcRes.json();
+          if (!hasLiveCoords && bdc.latitude && bdc.longitude) {
+            useLat = Number(bdc.latitude).toFixed(6);
+            useLng = Number(bdc.longitude).toFixed(6);
+            hasLiveCoords = true;
+          }
+          const cCity = bdc.city || bdc.locality || '';
+          const cState = bdc.principalSubdivision || '';
+          const cCountry = bdc.countryName || 'India';
+          if (cCity || cState) {
+            clientCityTitle = [cCity, cState, cCountry].filter(Boolean).join(', ');
+          }
+          const adminNames = (bdc.localityInfo && Array.isArray(bdc.localityInfo.administrative))
+            ? bdc.localityInfo.administrative.slice().reverse().map(x => x.name).filter(Boolean)
+            : [];
+          const addrParts = [bdc.locality, bdc.city, ...adminNames.slice(0, 3), cState, bdc.postcode, cCountry]
+            .filter(Boolean)
+            .filter((v, i, a) => a.indexOf(v) === i);
+          if (addrParts.length > 0) {
+            clientLiveAddress = addrParts.join(', ');
+          }
+        }
+      } catch (e) {}
+
       if (hasLiveCoords) {
         try {
-          const bdcRes = await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${encodeURIComponent(latVal)}&longitude=${encodeURIComponent(lngVal)}&localityLanguage=en`);
-          if (bdcRes.ok) {
-            const bdc = await bdcRes.json();
-            const cCity = bdc.city || bdc.locality || '';
-            const cState = bdc.principalSubdivision || '';
-            const cCountry = bdc.countryName || 'India';
-            if (cCity || cState) {
-              clientCityTitle = [cCity, cState, cCountry].filter(Boolean).join(', ');
-            }
-            const adminNames = (bdc.localityInfo && Array.isArray(bdc.localityInfo.administrative))
-              ? bdc.localityInfo.administrative.slice().reverse().map(x => x.name).filter(Boolean)
-              : [];
-            const addrParts = [bdc.locality, bdc.city, ...adminNames.slice(0, 3), cState, bdc.postcode, cCountry]
-              .filter(Boolean)
-              .filter((v, i, a) => a.indexOf(v) === i);
-            if (addrParts.length > 0) {
-              clientLiveAddress = addrParts.join(', ');
-            }
-          }
-        } catch (e) {}
-
-        try {
-          const nomRes = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(latVal)}&lon=${encodeURIComponent(lngVal)}&zoom=18&addressdetails=1`);
+          const nomRes = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(useLat)}&lon=${encodeURIComponent(useLng)}&zoom=18&addressdetails=1`);
           if (nomRes.ok) {
             const nom = await nomRes.json();
             if (nom && nom.display_name) {
@@ -753,28 +763,28 @@ function NursingApp() {
         } catch (e) {}
       }
 
-      // 2. Backend reverse geocode + Hospital Location from hospital_setting + Map Tile base64
+      // 2. Backend reverse geocode + Satellite Map Tile base64
       try {
-        const q = hasLiveCoords ? `?lat=${encodeURIComponent(latVal)}&lng=${encodeURIComponent(lngVal)}` : '';
+        const q = hasLiveCoords ? `?lat=${encodeURIComponent(useLat)}&lng=${encodeURIComponent(useLng)}` : '';
         const res = await fetch(`/api/v1/nursing/geo/reverse${q}`);
         const json = await res.json();
         if (json.status === 1) {
           const finalLiveAddr = clientLiveAddress || json.live_address || json.full_address || '';
-          const finalCity = clientCityTitle || json.city_title || 'Uttarakhand, India';
+          const finalCity = clientCityTitle || json.city_title || 'India';
           const updatedGps = {
             is_live_gps: hasLiveCoords,
-            lat: String(hasLiveCoords ? latVal : (json.lat || '29.222323')),
-            lng: String(hasLiveCoords ? lngVal : (json.lng || '78.966190')),
+            lat: String(hasLiveCoords ? useLat : (json.lat || '')),
+            lng: String(hasLiveCoords ? useLng : (json.lng || '')),
             accuracy: accuracyMeters || null,
             city_title: finalCity,
             full_address: finalLiveAddr,
             hospital_name: json.hospital_name || '',
-            hospital_location: json.hospital_location || (json.hospital_name ? `${json.hospital_name}, ${json.hospital_address || ''}` : ''),
+            hospital_location: json.hospital_location || '',
             captured_at: formatCurrentGpsTimestamp(),
             map_tile_base64: json.map_tile_base64 || ''
           };
           setGpsData(updatedGps);
-          setGpsStatusMsg(sourceLabel || (hasLiveCoords ? '🟢 Live Mobile GPS Locked' : '⚠️ Mobile GPS Unavailable - Showing Hospital Location'));
+          setGpsStatusMsg(sourceLabel || (hasLiveCoords ? '🟢 Live GPS Locked' : '⚠️ Please Allow Browser Location Permission'));
           return updatedGps;
         }
       } catch (e) {
@@ -784,11 +794,11 @@ function NursingApp() {
       const fallback = {
         ...gpsData,
         is_live_gps: hasLiveCoords,
-        lat: String(latVal || gpsData.lat || '29.222323'),
-        lng: String(lngVal || gpsData.lng || '78.966190'),
+        lat: String(useLat || gpsData.lat || ''),
+        lng: String(useLng || gpsData.lng || ''),
         accuracy: accuracyMeters || null,
-        city_title: clientCityTitle || gpsData.city_title || 'Uttarakhand, India',
-        full_address: clientLiveAddress || (hasLiveCoords ? `Lat ${latVal}°, Long ${lngVal}°` : gpsData.full_address),
+        city_title: clientCityTitle || gpsData.city_title || 'India',
+        full_address: clientLiveAddress || (hasLiveCoords ? `Lat ${useLat}°, Long ${useLng}°` : gpsData.full_address),
         captured_at: formatCurrentGpsTimestamp()
       };
       setGpsData(fallback);
@@ -1023,7 +1033,7 @@ function NursingApp() {
           // Line 1: City, State, Country Title + Indian Flag
           ctx.fillStyle = '#ffffff';
           ctx.font = `500 ${Math.round(30 * scale)}px Inter, Arial, sans-serif`;
-          const titleStr = (geo.city_title || 'Kashipur, Uttarakhand, India') + ' 🇮🇳';
+          const titleStr = (geo.city_title || 'India') + ' 🇮🇳';
           ctx.fillText(titleStr, textX, curY, maxTextW);
 
           // Line 2-3: Plus Code + Street Address (wrapped cleanly up to 2 lines, no Hospital/Patient text)
@@ -1059,7 +1069,7 @@ function NursingApp() {
           curY += Math.round(28 * scale);
           ctx.font = `400 ${Math.round(19.5 * scale)}px Inter, Arial, sans-serif`;
           ctx.fillStyle = '#ffffff';
-          ctx.fillText(`Lat ${geo.lat || '29.222323'}° Long ${geo.lng || '78.96619'}°`, textX, curY, maxTextW);
+          ctx.fillText(`Lat ${geo.lat || ''}° Long ${geo.lng || ''}°`, textX, curY, maxTextW);
 
           // Line 5: Date & Time (DD/MM/YY hh:mm AM/PM GMT +05:30)
           curY += Math.round(27 * scale);

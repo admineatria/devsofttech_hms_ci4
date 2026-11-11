@@ -938,10 +938,9 @@ class NursingApi extends BaseController
         $latInput = $this->request->getGet('lat');
         $lngInput = $this->request->getGet('lng');
 
-        // Default hospital settings fallback
-        $hospitalName = 'Hospital IPD Ward';
-        $hospitalAddr = 'Kashipur, Uttarakhand 244713, India';
-        $defaultCityTitle = 'Kashipur, Uttarakhand, India';
+        // Hospital settings (optional metadata)
+        $hospitalName = '';
+        $hospitalAddr = '';
 
         if ($db->tableExists('hospital_setting')) {
             try {
@@ -965,15 +964,6 @@ class NursingApi extends BaseController
             } catch (\Throwable $e) {}
         }
 
-        $hasCoords = ($latInput !== null && $latInput !== '' && is_numeric($latInput) && $lngInput !== null && $lngInput !== '' && is_numeric($lngInput));
-        $lat = $hasCoords ? (float) $latInput : 29.222323;
-        $lng = $hasCoords ? (float) $lngInput : 78.966190;
-
-        $hospitalLocation = trim($hospitalName . ', ' . $hospitalAddr, ', ');
-        $cityTitle = $defaultCityTitle;
-        $liveAddress = '';
-        $mapTileBase64 = '';
-
         $httpFetch = static function (string $url, float $timeoutSec = 3.5): string {
             if (function_exists('curl_init')) {
                 $ch = curl_init($url);
@@ -984,7 +974,7 @@ class NursingApi extends BaseController
                     CURLOPT_CONNECTTIMEOUT => 2,
                     CURLOPT_SSL_VERIFYPEER => false,
                     CURLOPT_SSL_VERIFYHOST => 0,
-                    CURLOPT_USERAGENT      => 'Mozilla/5.0 (Linux; Android 14) EAtriaHMS-NursingGeoCamera/1.1',
+                    CURLOPT_USERAGENT      => 'Mozilla/5.0 (Linux; Android 14) EAtriaHMS-NursingGeoCamera/1.2',
                     CURLOPT_HTTPHEADER     => ['Accept-Language: en-IN,en;q=0.9'],
                 ]);
                 $res = curl_exec($ch);
@@ -997,7 +987,7 @@ class NursingApi extends BaseController
             $ctx = stream_context_create([
                 'http' => [
                     'method'  => 'GET',
-                    'header'  => "User-Agent: Mozilla/5.0 EAtriaHMS-NursingGeoCamera/1.1\r\nAccept-Language: en\r\n",
+                    'header'  => "User-Agent: Mozilla/5.0 EAtriaHMS-NursingGeoCamera/1.2\r\nAccept-Language: en\r\n",
                     'timeout' => $timeoutSec,
                 ],
                 'ssl' => [
@@ -1008,6 +998,39 @@ class NursingApi extends BaseController
             $raw = @file_get_contents($url, false, $ctx);
             return is_string($raw) ? $raw : '';
         };
+
+        $hasCoords = ($latInput !== null && $latInput !== '' && is_numeric($latInput) && $lngInput !== null && $lngInput !== '' && is_numeric($lngInput));
+        $lat = $hasCoords ? (float) $latInput : 0.0;
+        $lng = $hasCoords ? (float) $lngInput : 0.0;
+
+        $hospitalLocation = trim($hospitalName . ', ' . $hospitalAddr, ', ');
+        $cityTitle = '';
+        $liveAddress = '';
+        $mapTileBase64 = '';
+
+        // If device did not send GPS coordinates, detect real coordinates from client's live IP
+        if (! $hasCoords) {
+            try {
+                $clientIp = (string) $this->request->getIPAddress();
+                $ipQuery = (! in_array($clientIp, ['127.0.0.1', '::1', 'localhost'], true) && filter_var($clientIp, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE))
+                    ? $clientIp
+                    : '';
+                $ipRaw = $httpFetch('http://ip-api.com/json/' . urlencode($ipQuery), 2.5);
+                if ($ipRaw !== '') {
+                    $ipJson = json_decode($ipRaw, true);
+                    if (is_array($ipJson) && ($ipJson['status'] ?? '') === 'success' && isset($ipJson['lat'], $ipJson['lon'])) {
+                        $lat = (float) $ipJson['lat'];
+                        $lng = (float) $ipJson['lon'];
+                        $hasCoords = true;
+                        $cityTitle = implode(', ', array_filter([
+                            $ipJson['city'] ?? '',
+                            $ipJson['regionName'] ?? '',
+                            $ipJson['country'] ?? 'India',
+                        ]));
+                    }
+                }
+            } catch (\Throwable $e) {}
+        }
 
         // 1. Reverse Geocode Live Mobile Coordinates (Primary: Nominatim OSM, Fallback 1: Photon OSM, Fallback 2: BigDataCloud)
         try {
