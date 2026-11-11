@@ -757,10 +757,42 @@ class Ipd extends BaseController
         }
 
         if ($tab === 'documents') {
+            $uploadedIpdDocs = [];
+            if ($this->db->tableExists('file_upload_data')) {
+                $fFields = $this->db->getFieldNames('file_upload_data') ?? [];
+                $b = $this->db->table('file_upload_data')->where('ipd_id', $ipdId);
+                if (in_array('isdelete', $fFields, true)) {
+                    $b->where('isdelete', 0);
+                }
+                foreach ($b->orderBy('id', 'DESC')->get()->getResultArray() as $fRow) {
+                    $rawPath = str_replace('\\', '/', (string) ($fRow['full_path'] ?? ''));
+                    $pubPath = trim((string) ($fRow['public_path'] ?? ''));
+                    if ($pubPath === '') {
+                        $pos = strpos($rawPath, '/uploads/');
+                        $pubPath = $pos !== false ? substr($rawPath, $pos) : ('/uploads/nursing_scans/' . ($fRow['file_name'] ?? ''));
+                    }
+                    if (strpos($pubPath, '/uploads/') !== 0 && stripos($pubPath, 'uploads/') === 0) {
+                        $pubPath = '/' . ltrim($pubPath, '/');
+                    }
+                    $uploadedIpdDocs[] = [
+                        'id' => (int) ($fRow['id'] ?? 0),
+                        'document_type' => (string) ($fRow['document_type'] ?? 'IPD Photo / Document'),
+                        'content_description' => (string) ($fRow['content_description'] ?? ''),
+                        'path' => $pubPath,
+                        'file_name' => (string) ($fRow['file_name'] ?? ''),
+                        'upload_by' => (string) ($fRow['upload_by'] ?? 'Staff'),
+                        'insert_date' => (string) ($fRow['insert_date'] ?? ''),
+                        'gps_lat' => $fRow['gps_lat'] ?? null,
+                        'gps_lng' => $fRow['gps_lng'] ?? null,
+                        'gps_address' => (string) ($fRow['gps_address'] ?? ''),
+                    ];
+                }
+            }
             return view('billing/ipd/panel_documents', [
                 'ipd_id' => $ipdId,
                 'ipd_info' => $panelData['ipd_info'] ?? null,
                 'documents' => $this->getAvailableIpdDocuments(),
+                'uploaded_ipd_docs' => $uploadedIpdDocs,
             ]);
         }
 

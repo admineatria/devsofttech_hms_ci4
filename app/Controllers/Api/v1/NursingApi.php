@@ -426,12 +426,99 @@ class NursingApi extends BaseController
     public function workspace(int $ipdId)
     {
         $entries = $this->ipdNursingEntryModel->getByIpd($ipdId);
+        $documents = $this->getIpdDocumentsList($ipdId);
 
         return $this->response->setJSON([
             'status' => 1,
             'ipd_id' => $ipdId,
             'entries' => $entries,
+            'documents' => $documents,
         ]);
+    }
+
+    /**
+     * GET api/v1/nursing/ipd/documents/(:num)
+     */
+    public function ipdDocuments(int $ipdId)
+    {
+        return $this->response->setJSON([
+            'status' => 1,
+            'ipd_id' => $ipdId,
+            'documents' => $this->getIpdDocumentsList($ipdId),
+        ]);
+    }
+
+    protected function getIpdDocumentsList(int $ipdId): array
+    {
+        if ($ipdId <= 0) {
+            return [];
+        }
+        $db = db_connect();
+        if (! $db->tableExists('file_upload_data')) {
+            return [];
+        }
+
+        $this->ensureFileUploadGpsColumns();
+        $fields = $db->getFieldNames('file_upload_data') ?? [];
+
+        $builder = $db->table('file_upload_data')
+            ->where('ipd_id', $ipdId);
+
+        if (in_array('isdelete', $fields, true)) {
+            $builder->where('isdelete', 0);
+        }
+
+        $rows = $builder->orderBy('id', 'DESC')->get()->getResultArray();
+        $docs = [];
+        foreach ($rows as $row) {
+            $rawPath = str_replace('\\', '/', (string) ($row['full_path'] ?? ''));
+            $publicPath = trim((string) ($row['public_path'] ?? ''));
+            if ($publicPath === '') {
+                $pos = strpos($rawPath, '/uploads/');
+                $publicPath = $pos !== false ? substr($rawPath, $pos) : ('/uploads/nursing_scans/' . ($row['file_name'] ?? ''));
+            }
+            if (strpos($publicPath, '/uploads/') !== 0 && stripos($publicPath, 'uploads/') === 0) {
+                $publicPath = '/' . ltrim($publicPath, '/');
+            }
+
+            $docs[] = [
+                'id' => (int) ($row['id'] ?? 0),
+                'document_type' => (string) ($row['document_type'] ?? 'IPD Document'),
+                'content_description' => (string) ($row['content_description'] ?? ''),
+                'image_url' => $publicPath,
+                'file_name' => (string) ($row['file_name'] ?? ''),
+                'upload_by' => (string) ($row['upload_by'] ?? 'Nursing Staff'),
+                'insert_date' => (string) ($row['insert_date'] ?? ''),
+                'gps_lat' => $row['gps_lat'] ?? null,
+                'gps_lng' => $row['gps_lng'] ?? null,
+                'gps_address' => (string) ($row['gps_address'] ?? ''),
+                'gps_captured_at' => (string) ($row['gps_captured_at'] ?? ''),
+            ];
+        }
+
+        return $docs;
+    }
+
+    protected function ensureFileUploadGpsColumns(): void
+    {
+        $db = db_connect();
+        if (! $db->tableExists('file_upload_data')) {
+            return;
+        }
+        $fields = $db->getFieldNames('file_upload_data') ?? [];
+        $alterSqls = [
+            'gps_lat' => 'ALTER TABLE `file_upload_data` ADD COLUMN `gps_lat` DECIMAL(11,7) NULL DEFAULT NULL',
+            'gps_lng' => 'ALTER TABLE `file_upload_data` ADD COLUMN `gps_lng` DECIMAL(11,7) NULL DEFAULT NULL',
+            'gps_address' => 'ALTER TABLE `file_upload_data` ADD COLUMN `gps_address` VARCHAR(500) NULL DEFAULT NULL',
+            'gps_captured_at' => 'ALTER TABLE `file_upload_data` ADD COLUMN `gps_captured_at` VARCHAR(100) NULL DEFAULT NULL',
+        ];
+        foreach ($alterSqls as $col => $sql) {
+            if (! in_array($col, $fields, true)) {
+                try {
+                    $db->query($sql);
+                } catch (\Throwable $e) {}
+            }
+        }
     }
 
     /**
@@ -742,9 +829,17 @@ class NursingApi extends BaseController
             return $this->response->setStatusCode(422)->setJSON(['status' => 0, 'message' => 'Scan photo required']);
         }
 
-        $docType = trim((string) ($dataInput['document_type'] ?? 'Paper Document'));
+        $docType = trim((string) ($dataInput['document_type'] ?? 'IPD Patient Photo (Geo-Tagged)'));
         $nurseId = (int) ($dataInput['nurse_id'] ?? 0);
         $nurseName = trim((string) ($dataInput['nurse_name'] ?? 'Nursing Staff'));
+        $remarks = trim((string) ($dataInput['remarks'] ?? ''));
+
+        $latRaw = $dataInput['latitude'] ?? $dataInput['gps_lat'] ?? null;
+        $lngRaw = $dataInput['longitude'] ?? $dataInput['gps_lng'] ?? null;
+        $gpsLat = ($latRaw !== null && $latRaw !== '' && is_numeric($latRaw)) ? round((float) $latRaw, 7) : null;
+        $gpsLng = ($lngRaw !== null && $lngRaw !== '' && is_numeric($lngRaw)) ? round((float) $lngRaw, 7) : null;
+        $gpsAddress = trim((string) ($dataInput['gps_address'] ?? ''));
+        $gpsCapturedAt = trim((string) ($dataInput['captured_at'] ?? date('d/m/y h:i A') . ' GMT +05:30'));
 
         $imgData = $imageBase64;
         $ext = 'jpg';
@@ -768,7 +863,15 @@ class NursingApi extends BaseController
         file_put_contents($uploadDir . $filename, $binary);
         $imageUrl = '/uploads/nursing_scans/' . $filename;
 
-        $fullNoteText = '[Nursing Scanned Document: ' . $docType . '] [IMAGE_ATTACHMENT:' . $imageUrl . ']';
+        $gpsBadgeText = '';
+        if ($gpsLat !== null && $gpsLng !== null) {
+            $gpsBadgeText = ' | 📍 Lat ' . $gpsLat . '° Long ' . $gpsLng . '°';
+        }
+        if ($gpsAddress !== '') {
+            $gpsBadgeText .= ' (' . $gpsAddress . ')';
+        }
+
+        $fullNoteText = '[Nursing IPD Photo/Doc: ' . $docType . ($remarks !== '' ? ' - ' . $remarks : '') . $gpsBadgeText . '] [IMAGE_ATTACHMENT:' . $imageUrl . ']';
 
         $ipdRow = $db->table('ipd_master')->where('id', $ipdId)->get()->getRowArray();
         $pId = (int) ($ipdRow['p_id'] ?? 0);
@@ -778,7 +881,7 @@ class NursingApi extends BaseController
             'entry_type' => 'treatment',
             'recorded_at' => date('Y-m-d H:i:s'),
             'treatment_text' => $fullNoteText,
-            'general_note' => 'Scanned Document: ' . $docType . ' (' . $imageUrl . ')',
+            'general_note' => ($remarks !== '' ? $remarks . ' | ' : '') . 'IPD Photo/Doc: ' . $docType . $gpsBadgeText . ' (' . $imageUrl . ')',
             'recorded_by' => '[Nurse] ' . $nurseName,
             'recorded_by_id' => $nurseId,
             'created_at' => date('Y-m-d H:i:s'),
@@ -787,21 +890,156 @@ class NursingApi extends BaseController
 
         $this->ipdNursingEntryModel->insert($data);
 
-        // Register in file_upload_data for HMS Scan Doc List popup
-        $this->registerFileUploadData([
+        $contentDesc = 'Scanned via Nursing App (' . $docType . ')';
+        if ($remarks !== '') {
+            $contentDesc .= ' - ' . $remarks;
+        }
+        if ($gpsLat !== null && $gpsLng !== null) {
+            $contentDesc .= ' | GPS: Lat ' . $gpsLat . ', Long ' . $gpsLng;
+        }
+        if ($gpsAddress !== '') {
+            $contentDesc .= ' | ' . $gpsAddress;
+        }
+
+        // Register in file_upload_data for IPD Documents & HMS Scan Doc List popup
+        $fileUploadId = $this->registerFileUploadData([
             'filename' => $filename,
             'public_path' => $imageUrl,
             'ipd_id' => $ipdId,
             'p_id' => $pId,
             'upload_by' => $nurseName,
             'doc_type' => $docType,
+            'content_description' => $contentDesc,
             'file_size_kb' => round(strlen($binary) / 1024, 2),
+            'gps_lat' => $gpsLat,
+            'gps_lng' => $gpsLng,
+            'gps_address' => $gpsAddress,
+            'gps_captured_at' => $gpsCapturedAt,
         ]);
 
         return $this->response->setJSON([
             'status' => 1,
-            'message' => 'IPD Scanned Document uploaded successfully to Patient Chart',
+            'message' => 'IPD Photo / Document with Geo-Location saved to IPD Documents & Patient Chart',
             'image_url' => $imageUrl,
+            'file_upload_id' => $fileUploadId,
+            'gps_lat' => $gpsLat,
+            'gps_lng' => $gpsLng,
+            'gps_address' => $gpsAddress,
+        ]);
+    }
+
+    /**
+     * GET api/v1/nursing/geo/reverse?lat=...&lng=...
+     * Resolves reverse geocoded address and map tile thumbnail for GPS Map Camera stamp.
+     */
+    public function geoReverse()
+    {
+        $db = db_connect();
+        $latInput = $this->request->getGet('lat');
+        $lngInput = $this->request->getGet('lng');
+
+        // Default hospital settings fallback
+        $hospitalName = 'Hospital IPD Ward';
+        $hospitalAddr = 'Kashipur, Uttarakhand 244713, India';
+        $defaultCityTitle = 'Kashipur, Uttarakhand, India';
+
+        if ($db->tableExists('hospital_setting')) {
+            try {
+                $rows = $db->table('hospital_setting')
+                    ->whereIn('s_name', ['H_Name', 'H_name', 'H_Address_1', 'H_address_1', 'H_Address_2', 'H_address_2'])
+                    ->get()->getResultArray();
+                $settingsMap = [];
+                foreach ($rows as $r) {
+                    $settingsMap[strtolower((string) ($r['s_name'] ?? ''))] = trim((string) ($r['s_value'] ?? ''));
+                }
+                if (! empty($settingsMap['h_name'])) {
+                    $hospitalName = $settingsMap['h_name'];
+                }
+                $addrParts = array_filter([
+                    $settingsMap['h_address_1'] ?? '',
+                    $settingsMap['h_address_2'] ?? '',
+                ]);
+                if (! empty($addrParts)) {
+                    $hospitalAddr = implode(', ', $addrParts);
+                }
+            } catch (\Throwable $e) {}
+        }
+
+        $lat = ($latInput !== null && $latInput !== '' && is_numeric($latInput)) ? (float) $latInput : 29.222323;
+        $lng = ($lngInput !== null && $lngInput !== '' && is_numeric($lngInput)) ? (float) $lngInput : 78.966190;
+
+        $cityTitle = $defaultCityTitle;
+        $fullAddress = $hospitalName . ', ' . $hospitalAddr;
+        $mapTileBase64 = '';
+
+        // 1. Reverse Geocode via OpenStreetMap Nominatim (with short timeout)
+        if ($latInput !== null && $lngInput !== null && is_numeric($latInput) && is_numeric($lngInput)) {
+            try {
+                $ctx = stream_context_create([
+                    'http' => [
+                        'method' => 'GET',
+                        'header' => "User-Agent: EAtriaHMS-NursingGeoCamera/1.0\r\nAccept-Language: en\r\n",
+                        'timeout' => 2.5,
+                    ],
+                    'ssl' => [
+                        'verify_peer' => false,
+                        'verify_peer_name' => false,
+                    ],
+                ]);
+                $nomUrl = 'https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=' . urlencode((string) $lat) . '&lon=' . urlencode((string) $lng) . '&zoom=18&addressdetails=1';
+                $nomRaw = @file_get_contents($nomUrl, false, $ctx);
+                if (is_string($nomRaw) && $nomRaw !== '') {
+                    $nomJson = json_decode($nomRaw, true);
+                    if (is_array($nomJson)) {
+                        $addr = $nomJson['address'] ?? [];
+                        $city = $addr['city'] ?? $addr['town'] ?? $addr['municipality'] ?? $addr['county'] ?? $addr['state_district'] ?? 'Kashipur';
+                        $state = $addr['state'] ?? 'Uttarakhand';
+                        $country = $addr['country'] ?? 'India';
+                        $cityTitle = implode(', ', array_filter([$city, $state, $country]));
+
+                        if (! empty($nomJson['display_name'])) {
+                            $fullAddress = (string) $nomJson['display_name'];
+                        }
+                    }
+                }
+            } catch (\Throwable $e) {}
+        }
+
+        // 2. Fetch OpenStreetMap Tile for (lat, lng, zoom 16) as base64 data URI for Canvas stamp
+        try {
+            $zoom = 16;
+            $n = pow(2, $zoom);
+            $xtile = (int) floor((($lng + 180.0) / 360.0) * $n);
+            $latRad = deg2rad($lat);
+            $ytile = (int) floor((1.0 - log(tan($latRad) + 1.0 / cos($latRad)) / M_PI) / 2.0 * $n);
+
+            $tileCtx = stream_context_create([
+                'http' => [
+                    'method' => 'GET',
+                    'header' => "User-Agent: EAtriaHMS-NursingGeoCamera/1.0\r\n",
+                    'timeout' => 2.5,
+                ],
+                'ssl' => [
+                    'verify_peer' => false,
+                    'verify_peer_name' => false,
+                ],
+            ]);
+            $tileUrl = "https://tile.openstreetmap.org/{$zoom}/{$xtile}/{$ytile}.png";
+            $tileBytes = @file_get_contents($tileUrl, false, $tileCtx);
+            if (is_string($tileBytes) && strlen($tileBytes) > 100) {
+                $mapTileBase64 = 'data:image/png;base64,' . base64_encode($tileBytes);
+            }
+        } catch (\Throwable $e) {}
+
+        return $this->response->setJSON([
+            'status' => 1,
+            'lat' => round($lat, 6),
+            'lng' => round($lng, 6),
+            'city_title' => $cityTitle,
+            'full_address' => $fullAddress,
+            'hospital_name' => $hospitalName,
+            'captured_at' => date('d/m/y h:i A') . ' GMT +05:30',
+            'map_tile_base64' => $mapTileBase64,
         ]);
     }
 
@@ -809,8 +1047,11 @@ class NursingApi extends BaseController
     {
         $db = db_connect();
         if (! $db->tableExists('file_upload_data')) {
-            return;
+            return 0;
         }
+
+        $this->ensureFileUploadGpsColumns();
+        $fields = $db->getFieldNames('file_upload_data') ?? [];
 
         $filename = $info['filename'];
         $publicPath = $info['public_path'];
@@ -820,10 +1061,11 @@ class NursingApi extends BaseController
         $pId = (int) ($info['p_id'] ?? 0);
         $uploadBy = $info['upload_by'] ?? 'App User';
         $docCategory = $info['doc_type'] ?? 'Scanned Document';
+        $contentDesc = $info['content_description'] ?? ('Scanned via Mobile PWA App (' . $docCategory . ')');
         $binarySizeKb = (float) ($info['file_size_kb'] ?? 0);
         $ext = pathinfo($filename, PATHINFO_EXTENSION);
 
-        $db->table('file_upload_data')->insert([
+        $insertData = [
             'file_name' => $filename,
             'file_type' => 'image/' . ($ext === 'jpg' ? 'jpeg' : $ext),
             'file_path' => str_replace('\\', '/', dirname($fullPath)) . '/',
@@ -844,10 +1086,28 @@ class NursingApi extends BaseController
             'show_type' => 0,
             'isdelete' => 0,
             'document_type' => $docCategory,
-            'content_description' => 'Scanned via Mobile PWA App (' . $docCategory . ')',
+            'content_description' => $contentDesc,
             'ai_status' => 'pending',
             'ai_alert_flag' => 0,
-        ]);
+        ];
+
+        if (in_array('public_path', $fields, true)) {
+            $insertData['public_path'] = $publicPath;
+        }
+        if (in_array('gps_lat', $fields, true) && isset($info['gps_lat'])) {
+            $insertData['gps_lat'] = $info['gps_lat'];
+        }
+        if (in_array('gps_lng', $fields, true) && isset($info['gps_lng'])) {
+            $insertData['gps_lng'] = $info['gps_lng'];
+        }
+        if (in_array('gps_address', $fields, true) && isset($info['gps_address'])) {
+            $insertData['gps_address'] = $info['gps_address'];
+        }
+        if (in_array('gps_captured_at', $fields, true) && isset($info['gps_captured_at'])) {
+            $insertData['gps_captured_at'] = $info['gps_captured_at'];
+        }
+
+        $db->table('file_upload_data')->insert($insertData);
 
         return (int) $db->insertID();
     }

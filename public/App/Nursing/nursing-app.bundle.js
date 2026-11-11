@@ -194,6 +194,7 @@ function NursingApp() {
   const [activeBed, setActiveBed] = useState(null);
   const [activeTab, setActiveTab] = useState('vitals');
   const [workspaceData, setWorkspaceData] = useState([]);
+  const [workspaceDocs, setWorkspaceDocs] = useState([]);
   const [nurses, setNurses] = useState([]);
 
   // OPD Patients State
@@ -227,9 +228,28 @@ function NursingApp() {
   });
   const [scanTarget, setScanTarget] = useState(null); // OPD or IPD object
   const [scanType, setScanType] = useState('opd'); // 'opd' or 'ipd'
-  const [scanDocCategory, setScanDocCategory] = useState('Paper Document');
+  const [scanDocCategory, setScanDocCategory] = useState('IPD Patient Photo (Geo-Tagged)');
+  const [scanRemarks, setScanRemarks] = useState('');
   const [scanImageBase64, setScanImageBase64] = useState('');
   const [scanImagePreview, setScanImagePreview] = useState('');
+  const [rawCroppedBase64, setRawCroppedBase64] = useState('');
+
+  // GPS Geo-Location & Live Camera State for IPD Patient Photos
+  const [enableGpsWatermark, setEnableGpsWatermark] = useState(true);
+  const [gpsLoading, setGpsLoading] = useState(false);
+  const [gpsStatusMsg, setGpsStatusMsg] = useState('');
+  const [gpsData, setGpsData] = useState({
+    lat: '29.222323',
+    lng: '78.966190',
+    city_title: 'Kashipur, Uttarakhand, India',
+    full_address: 'Ramnagar Rd, Kashipur, Uttarakhand 244713, India',
+    captured_at: '',
+    map_tile_base64: ''
+  });
+  const [liveCameraActive, setLiveCameraActive] = useState(false);
+  const [facingMode, setFacingMode] = useState('environment');
+  const videoRef = React.useRef(null);
+  const liveStreamRef = React.useRef(null);
 
   // ABDM M2 & Patient Search / Barcode Scanner State
   const [showPatientSearchModal, setShowPatientSearchModal] = useState(false);
@@ -519,6 +539,7 @@ function NursingApp() {
       const json = await res.json();
       if (json.status === 1) {
         setWorkspaceData(json.entries || []);
+        setWorkspaceDocs(json.documents || []);
       }
     } catch (err) {
       console.error('Failed to load workspace', err);
@@ -618,20 +639,392 @@ function NursingApp() {
     }
   };
 
-  // Open Document Scan Modal (OPD / IPD)
-  const openScanModal = (targetObj, targetType) => {
+  // Format current timestamp like "11/11/26 04:30 PM GMT +05:30"
+  const formatCurrentGpsTimestamp = () => {
+    const now = new Date();
+    const dd = String(now.getDate()).padStart(2, '0');
+    const mm = String(now.getMonth() + 1).padStart(2, '0');
+    const yy = String(now.getFullYear()).slice(-2);
+    let hours = now.getHours();
+    const ampm = hours >= 12 ? 'PM' : 'AM';
+    hours = hours % 12 || 12;
+    const hh = String(hours).padStart(2, '0');
+    const min = String(now.getMinutes()).padStart(2, '0');
+    return `${dd}/${mm}/${yy} ${hh}:${min} ${ampm} GMT +05:30`;
+  };
+
+  // Fetch Device GPS Coordinates + Server Reverse Geocode & Map Tile
+  const fetchCurrentGeoLocation = async () => {
+    setGpsLoading(true);
+    setGpsStatusMsg('Acquiring GPS Satellite / Network Location...');
+
+    const resolveFromBackend = async (latVal, lngVal, sourceLabel) => {
+      try {
+        const q = latVal && lngVal ? `?lat=${encodeURIComponent(latVal)}&lng=${encodeURIComponent(lngVal)}` : '';
+        const res = await fetch(`/api/v1/nursing/geo/reverse${q}`);
+        const json = await res.json();
+        if (json.status === 1) {
+          const updatedGps = {
+            lat: String(json.lat || latVal || '29.222323'),
+            lng: String(json.lng || lngVal || '78.966190'),
+            city_title: json.city_title || 'Kashipur, Uttarakhand, India',
+            full_address: json.full_address || 'Ramnagar Rd, Kashipur, Uttarakhand 244713, India',
+            captured_at: formatCurrentGpsTimestamp(),
+            map_tile_base64: json.map_tile_base64 || ''
+          };
+          setGpsData(updatedGps);
+          setGpsStatusMsg(sourceLabel || 'GPS Location Verified');
+          return updatedGps;
+        }
+      } catch (e) {
+        console.warn('Geo reverse error', e);
+      }
+      const fallback = {
+        ...gpsData,
+        lat: String(latVal || gpsData.lat || '29.222323'),
+        lng: String(lngVal || gpsData.lng || '78.966190'),
+        captured_at: formatCurrentGpsTimestamp()
+      };
+      setGpsData(fallback);
+      setGpsStatusMsg(sourceLabel || 'Using Hospital Geo-Coordinates');
+      return fallback;
+    };
+
+    if (navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(
+        async pos => {
+          const lat = pos.coords.latitude.toFixed(6);
+          const lng = pos.coords.longitude.toFixed(6);
+          await resolveFromBackend(lat, lng, `Live GPS Locked (±${Math.round(pos.coords.accuracy || 10)}m)`);
+          setGpsLoading(false);
+        },
+        async err => {
+          await resolveFromBackend(null, null, 'Using Hospital Location (Browser GPS permission/HTTPS fallback)');
+          setGpsLoading(false);
+        },
+        { enableHighAccuracy: true, timeout: 7000, maximumAge: 30000 }
+      );
+    } else {
+      await resolveFromBackend(null, null, 'Using Hospital Default Geo-Location');
+      setGpsLoading(false);
+    }
+  };
+
+  // Stop Live WebRTC Camera Stream
+  const stopLiveCamera = () => {
+    if (liveStreamRef.current) {
+      liveStreamRef.current.getTracks().forEach(t => t.stop());
+      liveStreamRef.current = null;
+    }
+    setLiveCameraActive(false);
+  };
+
+  // Start Live WebRTC Camera Stream
+  const startLiveCamera = async (modeOverride) => {
+    const modeToUse = modeOverride || facingMode;
+    stopLiveCamera();
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      alert('Live camera preview requires HTTPS or localhost. Please use the "Take Photo / Camera App" button below.');
+      return;
+    }
+    try {
+      setLiveCameraActive(true);
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: { ideal: modeToUse },
+          width: { ideal: 1280 },
+          height: { ideal: 960 }
+        },
+        audio: false
+      });
+      liveStreamRef.current = stream;
+      setTimeout(() => {
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          videoRef.current.play().catch(() => {});
+        }
+      }, 100);
+    } catch (err) {
+      setLiveCameraActive(false);
+      alert('Unable to access live camera stream (' + (err.message || 'Permission denied') + '). Please use the "Take Photo / Choose File" button.');
+    }
+  };
+
+  const captureFromLiveCamera = () => {
+    if (!videoRef.current) return;
+    const video = videoRef.current;
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth || 1280;
+    canvas.height = video.videoHeight || 960;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.92);
+    stopLiveCamera();
+    setCropSrc(dataUrl);
+  };
+
+  // Draw rounded rectangle helper on 2D canvas
+  const drawRoundedRect = (ctx, x, y, width, height, radius) => {
+    ctx.beginPath();
+    ctx.moveTo(x + radius, y);
+    ctx.lineTo(x + width - radius, y);
+    ctx.quadraticCurveTo(x + width, y, x + width, y + radius);
+    ctx.lineTo(x + width, y + height - radius);
+    ctx.quadraticCurveTo(x + width, y + height, x + width - radius, y + height);
+    ctx.lineTo(x + radius, y + height);
+    ctx.quadraticCurveTo(x, y + height, x, y + height - radius);
+    ctx.lineTo(x, y + radius);
+    ctx.quadraticCurveTo(x, y, x + radius, y);
+    ctx.closePath();
+  };
+
+  // Burn "GPS Map Camera" Geo-Location Stamp onto Photo Canvas
+  const stampGpsWatermarkOnImage = (sourceBase64, geo, targetObj, shouldStamp) => {
+    return new Promise(resolve => {
+      if (!shouldStamp || !sourceBase64) {
+        resolve(sourceBase64);
+        return;
+      }
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = img.width;
+        canvas.height = img.height;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0);
+
+        const w = canvas.width;
+        const h = canvas.height;
+        const scale = Math.max(0.55, Math.min(1.6, w / 1000));
+        const pad = Math.round(24 * scale);
+        const cardH = Math.round(215 * scale);
+        const mapW = cardH;
+        const gap = Math.round(14 * scale);
+        const cardY = h - cardH - pad;
+        const rightCardX = pad + mapW + gap;
+        const rightCardW = w - rightCardX - pad;
+
+        const finishDrawingText = () => {
+          // 1. Top-right "GPS Map Camera" pill badge above the dark box
+          const badgeW = Math.round(210 * scale);
+          const badgeH = Math.round(34 * scale);
+          const badgeX = rightCardX + rightCardW - badgeW - Math.round(12 * scale);
+          const badgeY = cardY - badgeH - Math.round(4 * scale);
+
+          ctx.save();
+          drawRoundedRect(ctx, badgeX, badgeY, badgeW, badgeH, Math.round(8 * scale));
+          ctx.fillStyle = 'rgba(24, 28, 36, 0.85)';
+          ctx.fill();
+          ctx.font = `bold ${Math.round(15 * scale)}px Inter, Arial, sans-serif`;
+          ctx.fillStyle = '#38bdf8';
+          ctx.fillText('📍', badgeX + Math.round(10 * scale), badgeY + Math.round(23 * scale));
+          ctx.fillStyle = '#ffffff';
+          ctx.fillText('GPS Map Camera', badgeX + Math.round(34 * scale), badgeY + Math.round(23 * scale));
+          ctx.restore();
+
+          // 2. Right Dark Translucent Info Box
+          ctx.save();
+          drawRoundedRect(ctx, rightCardX, cardY, rightCardW, cardH, Math.round(16 * scale));
+          ctx.fillStyle = 'rgba(24, 28, 36, 0.82)';
+          ctx.fill();
+          ctx.lineWidth = Math.max(1, Math.round(1.5 * scale));
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
+          ctx.stroke();
+
+          const textX = rightCardX + Math.round(18 * scale);
+          const maxTextW = rightCardW - Math.round(32 * scale);
+          let curY = cardY + Math.round(36 * scale);
+
+          // City, State, Country Title
+          ctx.fillStyle = '#ffffff';
+          ctx.font = `bold ${Math.round(26 * scale)}px Inter, Arial, sans-serif`;
+          const titleStr = (geo.city_title || 'Kashipur, Uttarakhand, India') + ' 🇮🇳';
+          ctx.fillText(titleStr, textX, curY, maxTextW);
+
+          // Wrap Full Address (up to 2 lines)
+          curY += Math.round(28 * scale);
+          ctx.font = `${Math.round(17 * scale)}px Inter, Arial, sans-serif`;
+          ctx.fillStyle = '#f1f5f9';
+          const addrWords = (geo.full_address || 'Ramnagar Rd, Kashipur, Uttarakhand 244713, India').split(' ');
+          let line1 = '';
+          let line2 = '';
+          for (let i = 0; i < addrWords.length; i++) {
+            const testLine = line1 ? line1 + ' ' + addrWords[i] : addrWords[i];
+            if (ctx.measureText(testLine).width > maxTextW && line1 !== '') {
+              line2 = addrWords.slice(i).join(' ');
+              break;
+            } else {
+              line1 = testLine;
+            }
+          }
+          ctx.fillText(line1, textX, curY, maxTextW);
+          if (line2) {
+            curY += Math.round(22 * scale);
+            ctx.fillText(line2, textX, curY, maxTextW);
+          }
+
+          // Patient & IPD / Bed Tag if available
+          if (targetObj && (targetObj.patient_name || targetObj.patient_display_name)) {
+            curY += Math.round(24 * scale);
+            ctx.font = `bold ${Math.round(16 * scale)}px Inter, Arial, sans-serif`;
+            ctx.fillStyle = '#fde047';
+            const pName = targetObj.patient_name || targetObj.patient_display_name || '';
+            const ipdInfo = targetObj.ipd_code ? ` | IPD: ${targetObj.ipd_code}` : '';
+            const bedInfo = targetObj.bed_number ? ` (Bed ${targetObj.bed_number})` : '';
+            const uhidInfo = targetObj.uhid ? ` | UHID: ${targetObj.uhid}` : '';
+            ctx.fillText(`Patient: ${pName}${uhidInfo}${ipdInfo}${bedInfo}`, textX, curY, maxTextW);
+          }
+
+          // Lat & Long
+          curY += Math.round(25 * scale);
+          ctx.font = `600 ${Math.round(18 * scale)}px Inter, Arial, sans-serif`;
+          ctx.fillStyle = '#ffffff';
+          ctx.fillText(`Lat ${geo.lat || '29.222323'}° Long ${geo.lng || '78.966190'}°`, textX, curY, maxTextW);
+
+          // Date & Time
+          curY += Math.round(24 * scale);
+          ctx.font = `${Math.round(17 * scale)}px Inter, Arial, sans-serif`;
+          ctx.fillStyle = '#e2e8f0';
+          ctx.fillText(geo.captured_at || formatCurrentGpsTimestamp(), textX, curY, maxTextW);
+          ctx.restore();
+
+          resolve(canvas.toDataURL('image/jpeg', 0.90));
+        };
+
+        // Draw Left Map Box
+        const drawPinAndMapLabel = () => {
+          const centerX = pad + mapW / 2;
+          const centerY = cardY + mapW / 2;
+
+          // Red Location Pin
+          ctx.save();
+          ctx.fillStyle = '#ef4444';
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = Math.max(1.5, 2 * scale);
+          ctx.beginPath();
+          ctx.arc(centerX, centerY - Math.round(10 * scale), Math.round(11 * scale), 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.beginPath();
+          ctx.moveTo(centerX - Math.round(8 * scale), centerY - Math.round(4 * scale));
+          ctx.lineTo(centerX, centerY + Math.round(12 * scale));
+          ctx.lineTo(centerX + Math.round(8 * scale), centerY - Math.round(4 * scale));
+          ctx.closePath();
+          ctx.fill();
+
+          ctx.fillStyle = '#7f1d1d';
+          ctx.beginPath();
+          ctx.arc(centerX, centerY - Math.round(10 * scale), Math.round(4 * scale), 0, Math.PI * 2);
+          ctx.fill();
+
+          // Bottom "Google / GPS Map" label on map box
+          ctx.font = `bold ${Math.round(22 * scale)}px Inter, Arial, sans-serif`;
+          ctx.fillStyle = 'rgba(0,0,0,0.65)';
+          ctx.fillText('GPS Map', pad + Math.round(14 * scale) + 1, cardY + mapW - Math.round(14 * scale) + 1);
+          ctx.fillStyle = '#ffffff';
+          ctx.fillText('GPS Map', pad + Math.round(14 * scale), cardY + mapW - Math.round(14 * scale));
+          ctx.restore();
+        };
+
+        const drawFallbackMapGrid = () => {
+          ctx.save();
+          drawRoundedRect(ctx, pad, cardY, mapW, cardH, Math.round(16 * scale));
+          ctx.clip();
+          // Stylized satellite/terrain map background
+          const grad = ctx.createLinearGradient(pad, cardY, pad + mapW, cardY + cardH);
+          grad.addColorStop(0, '#c8d6b9');
+          grad.addColorStop(0.5, '#dfd8c8');
+          grad.addColorStop(1, '#bfd3c1');
+          ctx.fillStyle = grad;
+          ctx.fillRect(pad, cardY, mapW, cardH);
+
+          // Draw road grid lines
+          ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+          ctx.lineWidth = Math.max(2, Math.round(4 * scale));
+          ctx.beginPath();
+          ctx.moveTo(pad, cardY + cardH * 0.35);
+          ctx.lineTo(pad + mapW, cardY + cardH * 0.65);
+          ctx.moveTo(pad + mapW * 0.3, cardY);
+          ctx.lineTo(pad + mapW * 0.7, cardY + cardH);
+          ctx.stroke();
+
+          ctx.strokeStyle = '#f59e0b';
+          ctx.lineWidth = Math.max(2, Math.round(3 * scale));
+          ctx.beginPath();
+          ctx.moveTo(pad, cardY + cardH * 0.7);
+          ctx.lineTo(pad + mapW, cardY + cardH * 0.25);
+          ctx.stroke();
+          ctx.restore();
+
+          drawPinAndMapLabel();
+          finishDrawingText();
+        };
+
+        if (geo.map_tile_base64) {
+          const tileImg = new Image();
+          tileImg.onload = () => {
+            ctx.save();
+            drawRoundedRect(ctx, pad, cardY, mapW, cardH, Math.round(16 * scale));
+            ctx.clip();
+            ctx.drawImage(tileImg, pad, cardY, mapW, cardH);
+            ctx.restore();
+            drawPinAndMapLabel();
+            finishDrawingText();
+          };
+          tileImg.onerror = () => {
+            drawFallbackMapGrid();
+          };
+          tileImg.src = geo.map_tile_base64;
+        } else {
+          drawFallbackMapGrid();
+        }
+      };
+      img.onerror = () => resolve(sourceBase64);
+      img.src = sourceBase64;
+    });
+  };
+
+  // Re-apply watermark when GPS data or toggle changes
+  useEffect(() => {
+    if (rawCroppedBase64 && scanTarget) {
+      stampGpsWatermarkOnImage(rawCroppedBase64, gpsData, scanTarget, enableGpsWatermark).then(stamped => {
+        setScanImageBase64(stamped);
+        setScanImagePreview(stamped);
+      });
+    }
+  }, [rawCroppedBase64, gpsData, enableGpsWatermark]);
+
+  // Open Document / Geo-Photo Modal (OPD / IPD)
+  const openScanModal = (targetObj, targetType, defaultCategory) => {
+    stopLiveCamera();
     setScanTarget(targetObj);
     setScanType(targetType);
-    setScanDocCategory('Paper Document');
+    const defaultCat = defaultCategory || (targetType === 'ipd' ? 'IPD Patient Photo (Geo-Tagged)' : 'Paper Document');
+    setScanDocCategory(defaultCat);
+    setScanRemarks('');
+    setRawCroppedBase64('');
+    setScanImageBase64('');
+    setScanImagePreview('');
+    setEnableGpsWatermark(true);
+    fetchCurrentGeoLocation();
+  };
+
+  const closeScanModal = () => {
+    stopLiveCamera();
+    setScanTarget(null);
+    setRawCroppedBase64('');
     setScanImageBase64('');
     setScanImagePreview('');
   };
+
   const [cropSrc, setCropSrc] = useState('');
   const [cropper, setCropper] = useState(null);
   const imageRef = React.useRef(null);
   const handleScanImageCapture = e => {
     const file = e.target.files[0];
     if (!file) return;
+    stopLiveCamera();
     const reader = new FileReader();
     reader.onload = event => {
       setCropSrc(event.target.result);
@@ -646,7 +1039,7 @@ function NursingApp() {
       }
       const newCropper = new Cropper(imageRef.current, {
         viewMode: 1,
-        autoCropArea: 0.9,
+        autoCropArea: 0.95,
         responsive: true,
         restore: false,
         guides: true,
@@ -659,7 +1052,7 @@ function NursingApp() {
       setCropper(newCropper);
     }
   }, [cropSrc]);
-  const applyCrop = () => {
+  const applyCrop = async () => {
     if (cropper) {
       const croppedCanvas = cropper.getCroppedCanvas({
         maxWidth: 1600,
@@ -668,9 +1061,11 @@ function NursingApp() {
         imageSmoothingQuality: 'high'
       });
       if (croppedCanvas) {
-        const croppedBase64 = croppedCanvas.toDataURL('image/jpeg', 0.85);
-        setScanImageBase64(croppedBase64);
-        setScanImagePreview(croppedBase64);
+        const croppedBase64 = croppedCanvas.toDataURL('image/jpeg', 0.90);
+        setRawCroppedBase64(croppedBase64);
+        const stamped = await stampGpsWatermarkOnImage(croppedBase64, gpsData, scanTarget, enableGpsWatermark);
+        setScanImageBase64(stamped);
+        setScanImagePreview(stamped);
       }
       cropper.destroy();
       setCropper(null);
@@ -686,7 +1081,7 @@ function NursingApp() {
   };
   const handleSaveScanDocument = async () => {
     if (!scanTarget || !scanImageBase64) {
-      alert('Please capture or select a document photo.');
+      alert('Please capture or select a photo first.');
       return;
     }
     try {
@@ -694,7 +1089,12 @@ function NursingApp() {
         nurse_id: authenticatedNurse ? authenticatedNurse.id : 0,
         nurse_name: authenticatedNurse ? authenticatedNurse.name : 'Nurse',
         document_type: scanDocCategory,
-        image_base64: scanImageBase64
+        remarks: scanRemarks,
+        image_base64: scanImageBase64,
+        latitude: gpsData.lat,
+        longitude: gpsData.lng,
+        gps_address: `${gpsData.city_title} - ${gpsData.full_address}`,
+        captured_at: gpsData.captured_at || formatCurrentGpsTimestamp()
       };
       const url = scanType === 'opd' ? `/api/v1/nursing/opd/scan/save/${scanTarget.opd_id}` : `/api/v1/nursing/ipd/scan/save/${scanTarget.ipd_id || scanTarget.id}`;
       const res = await fetch(url, {
@@ -706,8 +1106,8 @@ function NursingApp() {
       });
       const json = await res.json();
       if (json.status === 1) {
-        alert(json.message || 'Scanned Document uploaded successfully!');
-        setScanTarget(null);
+        alert('✅ ' + (json.message || 'Photo with Geo-Location saved to IPD Documents!'));
+        closeScanModal();
         if (scanType === 'opd') fetchOpdAppointments(opdDateMode);
         if (scanType === 'ipd' && activeBed) openWorkspace(activeBed);
       } else {
@@ -1485,15 +1885,27 @@ function NursingApp() {
   }), " ", bed.doctor_name || 'Dr. Assigned')) : /*#__PURE__*/React.createElement("div", {
     className: "text-success small fw-semibold py-2"
   }, "Available for Admission"), /*#__PURE__*/React.createElement("div", {
-    className: "mt-3 pt-2 border-top d-flex gap-1"
+    className: "mt-3 pt-2 border-top d-flex gap-2"
   }, /*#__PURE__*/React.createElement("button", {
-    className: "btn btn-sm btn-primary w-100 py-2 fw-bold rounded-3 shadow-sm",
+    className: "btn btn-sm btn-primary flex-grow-1 py-2 fw-bold rounded-3 shadow-sm",
     style: {
       fontSize: '12px'
     }
   }, /*#__PURE__*/React.createElement("i", {
     className: "bi bi-heart-pulse me-1"
-  }), " Open Bedside Workspace"))))))) :
+  }), " Bedside Workspace"), /*#__PURE__*/React.createElement("button", {
+    className: "btn btn-sm btn-danger py-2 px-3 fw-bold rounded-3 shadow-sm",
+    style: {
+      fontSize: '12px'
+    },
+    title: "Take IPD Patient Photo with GPS Geo-Location Tag",
+    onClick: e => {
+      e.stopPropagation();
+      openScanModal(bed, 'ipd', 'IPD Patient Photo (Geo-Tagged)');
+    }
+  }, /*#__PURE__*/React.createElement("i", {
+    className: "bi bi-geo-alt-fill me-1"
+  }), " GPS Photo"))))))) :
   /*#__PURE__*/
   /* -------------------------------------------------------------
      OPD PATIENTS TAB (VITALS & DOCUMENT SCANNING)
@@ -1668,12 +2080,19 @@ function NursingApp() {
     onClick: () => setActiveBed(null)
   }, /*#__PURE__*/React.createElement("i", {
     className: "bi bi-arrow-left me-1"
-  }), " Back to Bed List"), /*#__PURE__*/React.createElement("button", {
+  }), " Back to Bed List"), /*#__PURE__*/React.createElement("div", {
+    className: "d-flex gap-2"
+  }, /*#__PURE__*/React.createElement("button", {
+    className: "btn btn-sm btn-danger fw-bold rounded-pill px-3 shadow-sm",
+    onClick: () => openScanModal(activeBed, 'ipd', 'IPD Patient Photo (Geo-Tagged)')
+  }, /*#__PURE__*/React.createElement("i", {
+    className: "bi bi-geo-alt-fill me-1"
+  }), " GPS Patient Photo"), /*#__PURE__*/React.createElement("button", {
     className: "btn btn-sm btn-outline-primary fw-bold rounded-pill px-3",
-    onClick: () => openScanModal(activeBed, 'ipd')
+    onClick: () => openScanModal(activeBed, 'ipd', 'Paper Document')
   }, /*#__PURE__*/React.createElement("i", {
     className: "bi bi-camera me-1"
-  }), " Scan Paper Doc")), /*#__PURE__*/React.createElement("div", {
+  }), " Scan Doc"))), /*#__PURE__*/React.createElement("div", {
     className: "card shadow-sm mb-3 border-0 bg-primary text-white rounded-4",
     style: {
       background: 'linear-gradient(135deg, #0f172a 0%, #1e293b 100%)'
@@ -1713,7 +2132,14 @@ function NursingApp() {
     onClick: () => setActiveTab('treatment')
   }, /*#__PURE__*/React.createElement("i", {
     className: "bi bi-clipboard2-pulse me-1"
-  }), " Treatment & Orders (", workspaceData.filter(e => e.entry_type === 'treatment').length, ")"))), activeTab === 'vitals' && /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+  }), " Treatment (", workspaceData.filter(e => e.entry_type === 'treatment').length, ")")), /*#__PURE__*/React.createElement("li", {
+    className: "nav-item flex-fill text-center"
+  }, /*#__PURE__*/React.createElement("button", {
+    className: `nav-link w-100 fw-bold ${activeTab === 'docs' ? 'active' : ''}`,
+    onClick: () => setActiveTab('docs')
+  }, /*#__PURE__*/React.createElement("i", {
+    className: "bi bi-geo-alt-fill me-1 text-danger"
+  }), " IPD Photos & Docs (", workspaceDocs.length, ")"))), activeTab === 'vitals' && /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
     className: "card p-3 shadow-sm border-0 mb-3 rounded-4"
   }, /*#__PURE__*/React.createElement("h6", {
     className: "fw-bold mb-3 text-dark"
@@ -2204,7 +2630,99 @@ function NursingApp() {
     }, tr.general_note || '-')), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("span", {
       className: "badge bg-secondary-subtle text-secondary border"
     }, tr.recorded_by || 'Staff Nurse')))))))));
-  })()), activeOpdForVitals && /*#__PURE__*/React.createElement("div", {
+  })(), activeTab === 'docs' && /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+    className: "card p-3 shadow-sm border-0 mb-3 rounded-4 bg-white"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3 pb-2 border-bottom"
+  }, /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("h6", {
+    className: "fw-bold mb-0 text-dark"
+  }, /*#__PURE__*/React.createElement("i", {
+    className: "bi bi-geo-alt-fill text-danger me-1"
+  }), " IPD Geo-Location Patient Photos & Documents"), /*#__PURE__*/React.createElement("small", {
+    className: "text-muted"
+  }, "All photos & documents stored in HMS IPD Documents (with GPS location tag)")), /*#__PURE__*/React.createElement("div", {
+    className: "d-flex gap-2"
+  }, /*#__PURE__*/React.createElement("button", {
+    className: "btn btn-sm btn-danger fw-bold rounded-pill px-3 shadow-sm",
+    onClick: () => openScanModal(activeBed, 'ipd', 'IPD Patient Photo (Geo-Tagged)')
+  }, /*#__PURE__*/React.createElement("i", {
+    className: "bi bi-camera-fill me-1"
+  }), " + Take GPS Patient Photo"))), workspaceDocs.length === 0 ? /*#__PURE__*/React.createElement("div", {
+    className: "text-center text-muted py-4 border rounded-3 bg-light"
+  }, /*#__PURE__*/React.createElement("i", {
+    className: "bi bi-images fs-2 d-block mb-2 text-secondary opacity-50"
+  }), "No IPD patient photos or documents uploaded yet for this admission.", /*#__PURE__*/React.createElement("div", {
+    className: "mt-2"
+  }, /*#__PURE__*/React.createElement("button", {
+    className: "btn btn-sm btn-danger fw-bold rounded-pill px-3",
+    onClick: () => openScanModal(activeBed, 'ipd', 'IPD Patient Photo (Geo-Tagged)')
+  }, /*#__PURE__*/React.createElement("i", {
+    className: "bi bi-geo-alt-fill me-1"
+  }), " Capture First GPS Patient Photo"))) : /*#__PURE__*/React.createElement("div", {
+    className: "row g-3"
+  }, workspaceDocs.map(doc => /*#__PURE__*/React.createElement("div", {
+    key: doc.id,
+    className: "col-12 col-md-6"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "card h-100 border rounded-3 shadow-sm overflow-hidden"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "bg-dark text-center position-relative",
+    style: {
+      height: '190px'
+    }
+  }, /*#__PURE__*/React.createElement("img", {
+    src: doc.file_url,
+    alt: doc.document_type,
+    style: {
+      maxHeight: '190px',
+      width: '100%',
+      objectFit: 'contain'
+    }
+  }), (doc.gps_lat || doc.gps_address) && /*#__PURE__*/React.createElement("span", {
+    className: "badge bg-danger position-absolute top-0 end-0 m-2 shadow-sm"
+  }, /*#__PURE__*/React.createElement("i", {
+    className: "bi bi-geo-alt-fill me-1"
+  }), " GPS Tagged")), /*#__PURE__*/React.createElement("div", {
+    className: "card-body p-2.5 small"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "d-flex justify-content-between align-items-start mb-1"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "badge bg-primary-subtle text-primary border border-primary-subtle"
+  }, doc.document_type || 'IPD Photo'), /*#__PURE__*/React.createElement("a", {
+    href: doc.file_url,
+    target: "_blank",
+    rel: "noreferrer",
+    className: "btn btn-xs btn-outline-primary py-0 px-2 fw-bold",
+    style: {
+      fontSize: '11px'
+    }
+  }, /*#__PURE__*/React.createElement("i", {
+    className: "bi bi-box-arrow-up-right me-1"
+  }), " Full View")), doc.file_desc && /*#__PURE__*/React.createElement("div", {
+    className: "fw-semibold text-dark mb-1",
+    style: {
+      fontSize: '12px'
+    }
+  }, doc.file_desc), (doc.gps_lat || doc.gps_lng) && /*#__PURE__*/React.createElement("div", {
+    className: "text-success fw-bold mb-1",
+    style: {
+      fontSize: '11px'
+    }
+  }, /*#__PURE__*/React.createElement("i", {
+    className: "bi bi-pin-map-fill me-1"
+  }), "Lat ", Number(doc.gps_lat).toFixed(6), "\xB0 Long ", Number(doc.gps_lng).toFixed(6), "\xB0"), doc.gps_address && /*#__PURE__*/React.createElement("div", {
+    className: "text-muted mb-1",
+    style: {
+      fontSize: '11px'
+    }
+  }, doc.gps_address), /*#__PURE__*/React.createElement("div", {
+    className: "text-secondary border-top pt-1 mt-1 d-flex justify-content-between",
+    style: {
+      fontSize: '11px'
+    }
+  }, /*#__PURE__*/React.createElement("span", null, /*#__PURE__*/React.createElement("i", {
+    className: "bi bi-person-check me-1"
+  }), doc.upload_by || 'Nurse'), /*#__PURE__*/React.createElement("span", null, formatDateTime(doc.gps_captured_at || doc.insert_date))))))))))), activeOpdForVitals && /*#__PURE__*/React.createElement("div", {
     className: "modal show d-block",
     style: {
       backgroundColor: 'rgba(0,0,0,0.5)'
@@ -2335,32 +2853,183 @@ function NursingApp() {
   }), " Save Vitals for Doctor"))))), scanTarget && /*#__PURE__*/React.createElement("div", {
     className: "modal show d-block",
     style: {
-      backgroundColor: 'rgba(0,0,0,0.5)'
+      backgroundColor: 'rgba(0,0,0,0.65)',
+      overflowY: 'auto'
     }
   }, /*#__PURE__*/React.createElement("div", {
-    className: "modal-dialog modal-dialog-centered"
+    className: "modal-dialog modal-dialog-centered modal-lg"
   }, /*#__PURE__*/React.createElement("div", {
     className: "modal-content rounded-4 border-0 shadow-lg"
   }, /*#__PURE__*/React.createElement("div", {
-    className: "modal-header bg-primary text-white"
+    className: "modal-header bg-dark text-white py-2.5"
   }, /*#__PURE__*/React.createElement("h6", {
-    className: "modal-title fw-bold"
+    className: "modal-title fw-bold mb-0"
   }, /*#__PURE__*/React.createElement("i", {
-    className: "bi bi-camera-fill me-2"
-  }), " Scan / Photo Paper Document"), /*#__PURE__*/React.createElement("button", {
+    className: "bi bi-geo-alt-fill text-danger me-2"
+  }), scanTargetType === 'ipd' ? 'IPD Patient Photo (GPS Map Camera) & Document Upload' : 'Scan / Photo Paper Document'), /*#__PURE__*/React.createElement("button", {
     className: "btn-close btn-close-white",
-    onClick: () => setScanTarget(null)
+    onClick: closeScanModal
   })), /*#__PURE__*/React.createElement("div", {
     className: "modal-body p-3"
   }, /*#__PURE__*/React.createElement("div", {
-    className: "mb-3"
+    className: "alert alert-light border py-2 px-3 mb-3 small d-flex justify-content-between align-items-center flex-wrap gap-2"
+  }, /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("strong", {
+    className: "text-dark fs-6"
+  }, scanTarget.patient_name || scanTarget.patient_display_name || 'Patient'), /*#__PURE__*/React.createElement("div", {
+    className: "text-muted"
+  }, "UHID: ", /*#__PURE__*/React.createElement("strong", null, scanTarget.uhid || 'N/A'), scanTarget.ipd_code ? ` | IPD: ${scanTarget.ipd_code}` : '', scanTarget.bed_number ? ` | Bed: ${scanTarget.bed_number} (${scanTarget.ward_name || ''})` : '')), /*#__PURE__*/React.createElement("div", {
+    className: "form-check form-switch mb-0"
+  }, /*#__PURE__*/React.createElement("input", {
+    className: "form-check-input",
+    type: "checkbox",
+    id: "gpsWatermarkSwitch",
+    checked: enableGpsWatermark,
+    onChange: async e => {
+      const checked = e.target.checked;
+      setEnableGpsWatermark(checked);
+      if (rawCroppedBase64) {
+        if (checked) {
+          const stamped = await stampGpsWatermarkOnImage(rawCroppedBase64, gpsData, scanTarget);
+          setScanImagePreview(stamped);
+          setScanImageBase64(stamped);
+        } else {
+          setScanImagePreview(rawCroppedBase64);
+          setScanImageBase64(rawCroppedBase64);
+        }
+      }
+    }
+  }), /*#__PURE__*/React.createElement("label", {
+    className: "form-check-label fw-bold text-danger small",
+    htmlFor: "gpsWatermarkSwitch"
+  }, /*#__PURE__*/React.createElement("i", {
+    className: "bi bi-pin-map-fill me-1"
+  }), " Stamp GPS Map Camera Tag"))), enableGpsWatermark && /*#__PURE__*/React.createElement("div", {
+    className: "card border-0 shadow-sm rounded-3 mb-3 overflow-hidden",
+    style: {
+      background: '#1e293b',
+      color: '#fff'
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "card-body p-2.5 small"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "d-flex justify-content-between align-items-center mb-2 pb-1 border-bottom border-secondary"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "fw-bold text-warning"
+  }, /*#__PURE__*/React.createElement("i", {
+    className: "bi bi-geo-alt-fill me-1"
+  }), " GPS Map Camera Overlay Preview ", gpsLoading ? '(Acquiring GPS...)' : ''), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "btn btn-xs btn-outline-light py-0 px-2 fw-bold",
+    style: {
+      fontSize: '11px'
+    },
+    onClick: () => fetchCurrentGeoLocation(),
+    disabled: gpsLoading
+  }, /*#__PURE__*/React.createElement("i", {
+    className: "bi bi-arrow-clockwise me-1"
+  }), " Refresh GPS")), /*#__PURE__*/React.createElement("div", {
+    className: "d-flex gap-2 align-items-center"
+  }, gpsData.map_tile_base64 && /*#__PURE__*/React.createElement("div", {
+    className: "position-relative flex-shrink-0 rounded overflow-hidden border border-secondary",
+    style: {
+      width: '74px',
+      height: '74px'
+    }
+  }, /*#__PURE__*/React.createElement("img", {
+    src: gpsData.map_tile_base64,
+    alt: "GPS Map",
+    style: {
+      width: '100%',
+      height: '100%',
+      objectFit: 'cover'
+    }
+  }), /*#__PURE__*/React.createElement("span", {
+    className: "position-absolute top-50 start-50 translate-middle text-danger fs-5"
+  }, /*#__PURE__*/React.createElement("i", {
+    className: "bi bi-geo-alt-fill"
+  }))), /*#__PURE__*/React.createElement("div", {
+    className: "flex-grow-1",
+    style: {
+      fontSize: '11.5px',
+      lineHeight: '1.35'
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "fw-bold text-white",
+    style: {
+      fontSize: '13px'
+    }
+  }, gpsData.city_title || 'Kashipur, Uttarakhand, India', " \uD83C\uDDEE\uD83C\uDDF3"), /*#__PURE__*/React.createElement("div", {
+    className: "text-light opacity-90"
+  }, gpsData.full_address), /*#__PURE__*/React.createElement("div", {
+    className: "text-info fw-semibold mt-1"
+  }, "Lat ", Number(gpsData.lat || 29.222323).toFixed(6), "\xB0 Long ", Number(gpsData.lng || 78.966190).toFixed(6), "\xB0 \u2022 ", gpsData.captured_at || formatCurrentGpsTimestamp()), gpsStatusMsg && /*#__PURE__*/React.createElement("div", {
+    className: "text-warning mt-0.5",
+    style: {
+      fontSize: '10.5px'
+    }
+  }, gpsStatusMsg))), /*#__PURE__*/React.createElement("div", {
+    className: "row g-1 mt-2 pt-2 border-top border-secondary"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "col-12 col-md-6"
+  }, /*#__PURE__*/React.createElement("input", {
+    type: "text",
+    className: "form-control form-control-sm bg-dark text-white border-secondary",
+    style: {
+      fontSize: '11px'
+    },
+    placeholder: "Location Address on Stamp",
+    value: gpsData.full_address || '',
+    onChange: e => setGpsData(prev => ({
+      ...prev,
+      full_address: e.target.value
+    }))
+  })), /*#__PURE__*/React.createElement("div", {
+    className: "col-6 col-md-3"
+  }, /*#__PURE__*/React.createElement("input", {
+    type: "number",
+    step: "0.000001",
+    className: "form-control form-control-sm bg-dark text-white border-secondary",
+    style: {
+      fontSize: '11px'
+    },
+    placeholder: "Latitude",
+    value: gpsData.lat || '',
+    onChange: e => setGpsData(prev => ({
+      ...prev,
+      lat: parseFloat(e.target.value) || 0
+    }))
+  })), /*#__PURE__*/React.createElement("div", {
+    className: "col-6 col-md-3"
+  }, /*#__PURE__*/React.createElement("input", {
+    type: "number",
+    step: "0.000001",
+    className: "form-control form-control-sm bg-dark text-white border-secondary",
+    style: {
+      fontSize: '11px'
+    },
+    placeholder: "Longitude",
+    value: gpsData.lng || '',
+    onChange: e => setGpsData(prev => ({
+      ...prev,
+      lng: parseFloat(e.target.value) || 0
+    }))
+  }))))), /*#__PURE__*/React.createElement("div", {
+    className: "row g-2 mb-3"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "col-12 col-md-6"
   }, /*#__PURE__*/React.createElement("label", {
-    className: "form-label small fw-bold"
-  }, "Document Type / Category"), /*#__PURE__*/React.createElement("select", {
-    className: "form-select form-select-sm",
+    className: "form-label small fw-bold mb-1"
+  }, "Photo / Document Type"), /*#__PURE__*/React.createElement("select", {
+    className: "form-select form-select-sm fw-semibold",
     value: scanDocCategory,
     onChange: e => setScanDocCategory(e.target.value)
   }, /*#__PURE__*/React.createElement("option", {
+    value: "IPD Patient Photo (Geo-Tagged)"
+  }, "\uD83D\uDCCD IPD Patient Photo (Geo-Tagged)"), /*#__PURE__*/React.createElement("option", {
+    value: "Bedside Clinical / Wound Photo (Geo-Tagged)"
+  }, "\uD83D\uDCCD Bedside Clinical / Wound Photo (Geo-Tagged)"), /*#__PURE__*/React.createElement("option", {
+    value: "TPA / Insurance Verification Photo (Geo-Tagged)"
+  }, "\uD83D\uDCCD TPA / Insurance Verification Photo (Geo-Tagged)"), /*#__PURE__*/React.createElement("option", {
     value: "Paper Document"
   }, "Paper Document (General)"), /*#__PURE__*/React.createElement("option", {
     value: "Vitals Sheet"
@@ -2371,43 +3040,109 @@ function NursingApp() {
   }, "Handwritten Doctor Note"), /*#__PURE__*/React.createElement("option", {
     value: "Consent Form"
   }, "Signed Consent Form"))), /*#__PURE__*/React.createElement("div", {
-    className: "mb-3 text-center"
+    className: "col-12 col-md-6"
   }, /*#__PURE__*/React.createElement("label", {
-    className: "btn btn-primary btn-lg w-100 py-3 fw-bold rounded-3 shadow-sm"
+    className: "form-label small fw-bold mb-1"
+  }, "Clinical Remarks / Note (Optional)"), /*#__PURE__*/React.createElement("input", {
+    type: "text",
+    className: "form-control form-control-sm",
+    placeholder: "e.g., Admission patient bed verification photo...",
+    value: scanRemarks,
+    onChange: e => setScanRemarks(e.target.value)
+  }))), liveCameraActive && /*#__PURE__*/React.createElement("div", {
+    className: "mb-3 p-2 bg-dark rounded-3 text-center position-relative"
+  }, /*#__PURE__*/React.createElement("video", {
+    ref: videoRef,
+    autoPlay: true,
+    playsInline: true,
+    muted: true,
+    className: "w-100 rounded-2",
+    style: {
+      maxHeight: '300px',
+      objectFit: 'contain',
+      background: '#000'
+    }
+  }), /*#__PURE__*/React.createElement("div", {
+    className: "d-flex justify-content-center gap-2 mt-2"
+  }, /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "btn btn-sm btn-outline-light rounded-pill px-3",
+    onClick: () => startLiveCamera(facingMode === 'environment' ? 'user' : 'environment')
+  }, /*#__PURE__*/React.createElement("i", {
+    className: "bi bi-arrow-repeat me-1"
+  }), " Flip Camera"), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "btn btn-sm btn-danger fw-bold rounded-pill px-4",
+    onClick: captureFromLiveCamera
+  }, /*#__PURE__*/React.createElement("i", {
+    className: "bi bi-camera-fill me-1"
+  }), " Snap Photo with GPS"), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "btn btn-sm btn-secondary rounded-pill px-3",
+    onClick: stopLiveCamera
+  }, "Close Camera"))), !liveCameraActive && /*#__PURE__*/React.createElement("div", {
+    className: "row g-2 mb-3"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "col-12 col-sm-6"
+  }, /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "btn btn-danger w-100 py-2.5 fw-bold rounded-3 shadow-sm",
+    onClick: () => startLiveCamera('environment')
+  }, /*#__PURE__*/React.createElement("i", {
+    className: "bi bi-camera-video-fill me-2"
+  }), " Open Live GPS Camera")), /*#__PURE__*/React.createElement("div", {
+    className: "col-12 col-sm-6"
+  }, /*#__PURE__*/React.createElement("label", {
+    className: "btn btn-primary w-100 py-2.5 fw-bold rounded-3 shadow-sm mb-0"
   }, /*#__PURE__*/React.createElement("i", {
     className: "bi bi-camera me-2"
-  }), " Take Photo / Choose File", /*#__PURE__*/React.createElement("input", {
+  }), " Phone Camera / Gallery", /*#__PURE__*/React.createElement("input", {
     type: "file",
     accept: "image/*",
     capture: "environment",
     className: "d-none",
     onChange: handleScanImageCapture
-  }))), scanImagePreview && /*#__PURE__*/React.createElement("div", {
-    className: "position-relative p-2 border rounded-3 bg-light text-center"
+  })))), scanImagePreview && /*#__PURE__*/React.createElement("div", {
+    className: "position-relative p-2 border rounded-3 bg-dark text-center"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "d-flex justify-content-between align-items-center mb-2 px-1"
   }, /*#__PURE__*/React.createElement("span", {
-    className: "badge bg-success position-absolute top-0 start-0 m-2"
+    className: "badge bg-success"
   }, /*#__PURE__*/React.createElement("i", {
     className: "bi bi-check-circle me-1"
-  }), " Document Photo Captured"), /*#__PURE__*/React.createElement("img", {
+  }), enableGpsWatermark ? 'GPS Map Camera Stamp Applied' : 'Photo Ready'), rawCroppedBase64 && enableGpsWatermark && /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "btn btn-xs btn-outline-light py-0 px-2",
+    style: {
+      fontSize: '11px'
+    },
+    onClick: async () => {
+      const restamped = await stampGpsWatermarkOnImage(rawCroppedBase64, gpsData, scanTarget);
+      setScanImagePreview(restamped);
+      setScanImageBase64(restamped);
+    }
+  }, /*#__PURE__*/React.createElement("i", {
+    className: "bi bi-arrow-repeat me-1"
+  }), " Re-Apply Edited GPS Text")), /*#__PURE__*/React.createElement("img", {
     src: scanImagePreview,
     alt: "Document Scan Preview",
-    className: "img-fluid rounded-3 border shadow-sm",
+    className: "img-fluid rounded-3 border border-secondary shadow-sm",
     style: {
-      maxHeight: '220px',
+      maxHeight: '340px',
       objectFit: 'contain'
     }
   }))), /*#__PURE__*/React.createElement("div", {
     className: "modal-footer p-2 bg-light"
   }, /*#__PURE__*/React.createElement("button", {
     className: "btn btn-secondary btn-sm",
-    onClick: () => setScanTarget(null)
+    onClick: closeScanModal
   }, "Cancel"), /*#__PURE__*/React.createElement("button", {
-    className: "btn btn-success btn-sm fw-bold px-3",
+    className: "btn btn-success btn-sm fw-bold px-4",
     onClick: handleSaveScanDocument,
     disabled: !scanImageBase64
   }, /*#__PURE__*/React.createElement("i", {
     className: "bi bi-cloud-upload-fill me-1"
-  }), " Save Document to Chart"))))), cropSrc && /*#__PURE__*/React.createElement("div", {
+  }), " Save to IPD Documents"))))), cropSrc && /*#__PURE__*/React.createElement("div", {
     className: "modal show d-block",
     style: {
       backgroundColor: 'rgba(0,0,0,0.85)',
