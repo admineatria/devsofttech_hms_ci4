@@ -377,6 +377,13 @@ function NursingApp() {
     try {
       setLoading(true);
       const res = await fetch('/api/v1/nursing/beds');
+      if (res.status === 401) {
+        if (localStorage.getItem(DEVICE_AUTH_KEY)) {
+          localStorage.removeItem(DEVICE_AUTH_KEY);
+          setAuthenticatedNurse(null);
+        }
+        return;
+      }
       const json = await res.json();
       if (json.status === 1 && json.data) {
         setBeds(json.data.beds || []);
