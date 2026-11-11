@@ -928,7 +928,45 @@ function NursingApp() {
     ctx.closePath();
   };
 
-  // Burn "GPS Map Camera" Geo-Location Stamp onto Photo Canvas
+  // Compute Google Open Location Code (Plus Code short format e.g. "6xc8+xfp") from (lat, lng)
+  const encodePlusCodeShort = (latNum, lngNum) => {
+    const lat = parseFloat(latNum);
+    const lng = parseFloat(lngNum);
+    if (isNaN(lat) || isNaN(lng)) return '';
+    const alphabet = '23456789cfghjmpqrvwx';
+    let adjLat = Math.min(89.999999, Math.max(-90, lat)) + 90;
+    let adjLng = ((lng + 180) % 360 + 360) % 360;
+    // Remove 20-deg and 1-deg blocks to get local 4+3 Plus Code
+    adjLat = adjLat - Math.floor(adjLat);
+    adjLng = adjLng - Math.floor(adjLng);
+    const d3Lat = Math.floor(adjLat * 20);
+    const d3Lng = Math.floor(adjLng * 20);
+    adjLat = (adjLat * 20) - d3Lat;
+    adjLng = (adjLng * 20) - d3Lng;
+    const d4Lat = Math.floor(adjLat * 20);
+    const d4Lng = Math.floor(adjLng * 20);
+    adjLat = (adjLat * 20) - d4Lat;
+    adjLng = (adjLng * 20) - d4Lng;
+    const d5Lat = Math.floor(adjLat * 20);
+    const d5Lng = Math.floor(adjLng * 20);
+    adjLat = (adjLat * 20) - d5Lat;
+    adjLng = (adjLng * 20) - d5Lng;
+    const gridRow = Math.min(4, Math.floor(adjLat * 5));
+    const gridCol = Math.min(3, Math.floor(adjLng * 4));
+    const d11 = gridRow * 4 + gridCol;
+    return (
+      alphabet[d3Lat] +
+      alphabet[d3Lng] +
+      alphabet[d4Lat] +
+      alphabet[d4Lng] +
+      '+' +
+      alphabet[d5Lat] +
+      alphabet[d5Lng] +
+      alphabet[d11]
+    );
+  };
+
+  // Burn "GPS Map Camera" Geo-Location Stamp onto Photo Canvas (Pure GPS Location & Coordinates Only)
   const stampGpsWatermarkOnImage = (sourceBase64, geo, targetObj, shouldStamp = true) => {
     return new Promise(resolve => {
       if (!shouldStamp || !sourceBase64) {
@@ -947,56 +985,59 @@ function NursingApp() {
         const h = canvas.height;
         const scale = Math.max(0.55, Math.min(1.6, w / 1000));
         const pad = Math.round(24 * scale);
-        const cardH = Math.round(242 * scale);
+        const cardH = Math.round(205 * scale);
         const mapW = cardH;
-        const gap = Math.round(14 * scale);
+        const gap = Math.round(16 * scale);
         const cardY = h - cardH - pad;
         const rightCardX = pad + mapW + gap;
         const rightCardW = w - rightCardX - pad;
 
         const finishDrawingText = () => {
-          // 1. Top-right "GPS Map Camera" pill badge above the dark box
-          const badgeW = Math.round(210 * scale);
-          const badgeH = Math.round(34 * scale);
-          const badgeX = rightCardX + rightCardW - badgeW - Math.round(12 * scale);
-          const badgeY = cardY - badgeH - Math.round(4 * scale);
+          // 1. Top-right "GPS Map Camera" tab attached above the dark box
+          const badgeW = Math.round(215 * scale);
+          const badgeH = Math.round(36 * scale);
+          const badgeX = rightCardX + rightCardW - badgeW;
+          const badgeY = cardY - badgeH + Math.round(4 * scale);
 
           ctx.save();
           drawRoundedRect(ctx, badgeX, badgeY, badgeW, badgeH, Math.round(8 * scale));
-          ctx.fillStyle = 'rgba(24, 28, 36, 0.85)';
+          ctx.fillStyle = 'rgba(38, 38, 42, 0.86)';
           ctx.fill();
-          ctx.font = `bold ${Math.round(15 * scale)}px Inter, Arial, sans-serif`;
+          ctx.font = `500 ${Math.round(16 * scale)}px Inter, Arial, sans-serif`;
           ctx.fillStyle = '#38bdf8';
-          ctx.fillText('📍', badgeX + Math.round(10 * scale), badgeY + Math.round(23 * scale));
+          ctx.fillText('📷', badgeX + Math.round(12 * scale), badgeY + Math.round(23 * scale));
           ctx.fillStyle = '#ffffff';
-          ctx.fillText('GPS Map Camera', badgeX + Math.round(34 * scale), badgeY + Math.round(23 * scale));
+          ctx.fillText('GPS Map Camera', badgeX + Math.round(40 * scale), badgeY + Math.round(23 * scale));
           ctx.restore();
 
           // 2. Right Dark Translucent Info Box
           ctx.save();
-          drawRoundedRect(ctx, rightCardX, cardY, rightCardW, cardH, Math.round(16 * scale));
-          ctx.fillStyle = 'rgba(24, 28, 36, 0.84)';
+          drawRoundedRect(ctx, rightCardX, cardY, rightCardW, cardH, Math.round(14 * scale));
+          ctx.fillStyle = 'rgba(38, 38, 42, 0.84)';
           ctx.fill();
-          ctx.lineWidth = Math.max(1, Math.round(1.5 * scale));
-          ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
-          ctx.stroke();
 
-          const textX = rightCardX + Math.round(18 * scale);
-          const maxTextW = rightCardW - Math.round(32 * scale);
-          let curY = cardY + Math.round(34 * scale);
+          const textX = rightCardX + Math.round(20 * scale);
+          const maxTextW = rightCardW - Math.round(36 * scale);
+          let curY = cardY + Math.round(44 * scale);
 
-          // Line 1: City, State, Country Title (from Mobile Live GPS)
+          // Line 1: City, State, Country Title + Indian Flag
           ctx.fillStyle = '#ffffff';
-          ctx.font = `bold ${Math.round(25 * scale)}px Inter, Arial, sans-serif`;
-          const titleStr = (geo.city_title || 'Uttarakhand, India') + ' 🇮🇳';
+          ctx.font = `500 ${Math.round(30 * scale)}px Inter, Arial, sans-serif`;
+          const titleStr = (geo.city_title || 'Kashipur, Uttarakhand, India') + ' 🇮🇳';
           ctx.fillText(titleStr, textX, curY, maxTextW);
 
-          // Line 2-3: Live Mobile GPS Location Address (First)
-          curY += Math.round(26 * scale);
-          ctx.font = `600 ${Math.round(16.5 * scale)}px Inter, Arial, sans-serif`;
-          ctx.fillStyle = '#38bdf8';
-          const gpsAddrStr = '📍 GPS: ' + (geo.full_address || 'Live Mobile Coordinates');
-          const addrWords = gpsAddrStr.split(' ');
+          // Line 2-3: Plus Code + Street Address (wrapped cleanly up to 2 lines, no Hospital/Patient text)
+          curY += Math.round(32 * scale);
+          ctx.font = `400 ${Math.round(19 * scale)}px Inter, Arial, sans-serif`;
+          ctx.fillStyle = '#ffffff';
+          const plusCode = encodePlusCodeShort(geo.lat, geo.lng);
+          let rawAddr = (geo.full_address || '').trim();
+          if (plusCode && rawAddr && !rawAddr.toLowerCase().startsWith(plusCode.toLowerCase())) {
+            rawAddr = `${plusCode}, ${rawAddr}`;
+          } else if (plusCode && !rawAddr) {
+            rawAddr = `${plusCode}, ${geo.city_title || 'India'}`;
+          }
+          const addrWords = rawAddr.split(' ');
           let line1 = '';
           let line2 = '';
           for (let i = 0; i < addrWords.length; i++) {
@@ -1010,59 +1051,36 @@ function NursingApp() {
           }
           ctx.fillText(line1, textX, curY, maxTextW);
           if (line2) {
-            curY += Math.round(21 * scale);
-            ctx.fillStyle = '#f1f5f9';
-            ctx.font = `${Math.round(16 * scale)}px Inter, Arial, sans-serif`;
+            curY += Math.round(25 * scale);
             ctx.fillText(line2, textX, curY, maxTextW);
           }
 
-          // Line 4: Hospital Location (Shown Also)
-          if (geo.hospital_location) {
-            curY += Math.round(23 * scale);
-            ctx.font = `600 ${Math.round(15.5 * scale)}px Inter, Arial, sans-serif`;
-            ctx.fillStyle = '#86efac';
-            ctx.fillText(`🏥 Hospital: ${geo.hospital_location}`, textX, curY, maxTextW);
-          }
-
-          // Line 5: Patient & IPD / Bed Tag if available
-          if (targetObj && (targetObj.patient_name || targetObj.patient_display_name)) {
-            curY += Math.round(23 * scale);
-            ctx.font = `bold ${Math.round(15.5 * scale)}px Inter, Arial, sans-serif`;
-            ctx.fillStyle = '#fde047';
-            const pName = targetObj.patient_name || targetObj.patient_display_name || '';
-            const ipdInfo = targetObj.ipd_code ? ` | IPD: ${targetObj.ipd_code}` : '';
-            const bedInfo = targetObj.bed_number ? ` (Bed ${targetObj.bed_number})` : '';
-            const uhidInfo = targetObj.uhid ? ` | UHID: ${targetObj.uhid}` : '';
-            ctx.fillText(`Patient: ${pName}${uhidInfo}${ipdInfo}${bedInfo}`, textX, curY, maxTextW);
-          }
-
-          // Line 6: Mobile Live Lat & Long
-          curY += Math.round(24 * scale);
-          ctx.font = `bold ${Math.round(17.5 * scale)}px Inter, Arial, sans-serif`;
+          // Line 4: Real Lat & Long Coordinates Only
+          curY += Math.round(28 * scale);
+          ctx.font = `400 ${Math.round(19.5 * scale)}px Inter, Arial, sans-serif`;
           ctx.fillStyle = '#ffffff';
-          const accBadge = geo.accuracy ? ` (±${geo.accuracy}m)` : '';
-          ctx.fillText(`Lat ${geo.lat || '29.222323'}° Long ${geo.lng || '78.966190'}°${accBadge}`, textX, curY, maxTextW);
+          ctx.fillText(`Lat ${geo.lat || '29.222323'}° Long ${geo.lng || '78.96619'}°`, textX, curY, maxTextW);
 
-          // Line 7: Date & Time
-          curY += Math.round(22 * scale);
-          ctx.font = `${Math.round(16 * scale)}px Inter, Arial, sans-serif`;
-          ctx.fillStyle = '#e2e8f0';
+          // Line 5: Date & Time (DD/MM/YY hh:mm AM/PM GMT +05:30)
+          curY += Math.round(27 * scale);
+          ctx.font = `400 ${Math.round(19.5 * scale)}px Inter, Arial, sans-serif`;
+          ctx.fillStyle = '#ffffff';
           ctx.fillText(geo.captured_at || formatCurrentGpsTimestamp(), textX, curY, maxTextW);
           ctx.restore();
 
-          resolve(canvas.toDataURL('image/jpeg', 0.90));
+          resolve(canvas.toDataURL('image/jpeg', 0.92));
         };
 
-        // Draw Left Map Box
+        // Draw Left Map Box Pin + "Google" bottom-left label
         const drawPinAndMapLabel = () => {
           const centerX = pad + mapW / 2;
           const centerY = cardY + mapW / 2;
 
-          // Red Location Pin
+          // Red Location Drop-Pin
           ctx.save();
-          ctx.fillStyle = '#ef4444';
+          ctx.fillStyle = '#ea4335';
           ctx.strokeStyle = '#ffffff';
-          ctx.lineWidth = Math.max(1.5, 2 * scale);
+          ctx.lineWidth = Math.max(1.5, 1.8 * scale);
           ctx.beginPath();
           ctx.arc(centerX, centerY - Math.round(10 * scale), Math.round(11 * scale), 0, Math.PI * 2);
           ctx.fill();
@@ -1070,22 +1088,23 @@ function NursingApp() {
 
           ctx.beginPath();
           ctx.moveTo(centerX - Math.round(8 * scale), centerY - Math.round(4 * scale));
-          ctx.lineTo(centerX, centerY + Math.round(12 * scale));
+          ctx.lineTo(centerX, centerY + Math.round(13 * scale));
           ctx.lineTo(centerX + Math.round(8 * scale), centerY - Math.round(4 * scale));
           ctx.closePath();
           ctx.fill();
 
-          ctx.fillStyle = '#7f1d1d';
+          ctx.fillStyle = '#801b14';
           ctx.beginPath();
-          ctx.arc(centerX, centerY - Math.round(10 * scale), Math.round(4 * scale), 0, Math.PI * 2);
+          ctx.arc(centerX, centerY - Math.round(10 * scale), Math.round(4.2 * scale), 0, Math.PI * 2);
           ctx.fill();
 
-          // Bottom "Google / GPS Map" label on map box
-          ctx.font = `bold ${Math.round(22 * scale)}px Inter, Arial, sans-serif`;
-          ctx.fillStyle = 'rgba(0,0,0,0.65)';
-          ctx.fillText('GPS Map', pad + Math.round(14 * scale) + 1, cardY + mapW - Math.round(14 * scale) + 1);
+          // Bottom-left "Google" label on map thumbnail matching reference photo
+          ctx.font = `bold ${Math.round(28 * scale)}px Inter, Arial, sans-serif`;
+          ctx.lineWidth = Math.max(3, Math.round(4 * scale));
+          ctx.strokeStyle = 'rgba(0,0,0,0.75)';
+          ctx.strokeText('Google', pad + Math.round(14 * scale), cardY + mapW - Math.round(14 * scale));
           ctx.fillStyle = '#ffffff';
-          ctx.fillText('GPS Map', pad + Math.round(14 * scale), cardY + mapW - Math.round(14 * scale));
+          ctx.fillText('Google', pad + Math.round(14 * scale), cardY + mapW - Math.round(14 * scale));
           ctx.restore();
         };
 
@@ -1259,7 +1278,7 @@ function NursingApp() {
         image_base64: scanImageBase64,
         latitude: gpsData.lat,
         longitude: gpsData.lng,
-        gps_address: `GPS: ${gpsData.full_address}${gpsData.hospital_location ? ' | Hospital: ' + gpsData.hospital_location : ''}`,
+        gps_address: `${gpsData.city_title} - ${gpsData.full_address}`,
         captured_at: gpsData.captured_at || formatCurrentGpsTimestamp()
       };
       const url = scanType === 'opd' ? `/api/v1/nursing/opd/scan/save/${scanTarget.opd_id}` : `/api/v1/nursing/ipd/scan/save/${scanTarget.ipd_id || scanTarget.id}`;
@@ -3122,18 +3141,15 @@ function NursingApp() {
   }, /*#__PURE__*/React.createElement("div", {
     className: "fw-bold text-white",
     style: {
-      fontSize: '13px'
+      fontSize: '13.5px'
     }
   }, gpsData.city_title || 'Uttarakhand, India', " \uD83C\uDDEE\uD83C\uDDF3"), /*#__PURE__*/React.createElement("div", {
-    className: "text-info fw-semibold"
-  }, "\uD83D\uDCCD GPS: ", gpsData.full_address), gpsData.hospital_location && /*#__PURE__*/React.createElement("div", {
-    className: "text-success-emphasis fw-semibold mt-0.5",
-    style: {
-      color: '#86efac'
-    }
-  }, "\uD83C\uDFE5 Hospital: ", gpsData.hospital_location), /*#__PURE__*/React.createElement("div", {
-    className: "text-white fw-semibold mt-1"
-  }, "Lat ", gpsData.lat ? Number(gpsData.lat).toFixed(6) : '...', "\xB0 Long ", gpsData.lng ? Number(gpsData.lng).toFixed(6) : '...', "\xB0 \u2022 ", gpsData.captured_at || formatCurrentGpsTimestamp()), gpsStatusMsg && /*#__PURE__*/React.createElement("div", {
+    className: "text-light"
+  }, encodePlusCodeShort(gpsData.lat, gpsData.lng) ? `${encodePlusCodeShort(gpsData.lat, gpsData.lng)}, ` : '', gpsData.full_address), /*#__PURE__*/React.createElement("div", {
+    className: "text-white mt-0.5"
+  }, "Lat ", gpsData.lat ? Number(gpsData.lat).toFixed(6) : '...', "\xB0 Long ", gpsData.lng ? Number(gpsData.lng).toFixed(5) : '...', "\xB0"), /*#__PURE__*/React.createElement("div", {
+    className: "text-light opacity-90"
+  }, gpsData.captured_at || formatCurrentGpsTimestamp()), gpsStatusMsg && /*#__PURE__*/React.createElement("div", {
     className: gpsData.is_live_gps ? "text-warning mt-0.5 fw-bold" : "text-danger-emphasis mt-0.5 fw-bold",
     style: {
       fontSize: '10.5px',
@@ -3142,35 +3158,21 @@ function NursingApp() {
   }, gpsStatusMsg))), /*#__PURE__*/React.createElement("div", {
     className: "row g-1 mt-2 pt-2 border-top border-secondary"
   }, /*#__PURE__*/React.createElement("div", {
-    className: "col-12 col-md-5"
+    className: "col-12 col-md-6"
   }, /*#__PURE__*/React.createElement("input", {
     type: "text",
     className: "form-control form-control-sm bg-dark text-white border-secondary",
     style: {
       fontSize: '11px'
     },
-    placeholder: "Mobile GPS Live Address",
+    placeholder: "GPS Address on Stamp",
     value: gpsData.full_address || '',
     onChange: e => setGpsData(prev => ({
       ...prev,
       full_address: e.target.value
     }))
   })), /*#__PURE__*/React.createElement("div", {
-    className: "col-12 col-md-3"
-  }, /*#__PURE__*/React.createElement("input", {
-    type: "text",
-    className: "form-control form-control-sm bg-dark text-white border-secondary",
-    style: {
-      fontSize: '11px'
-    },
-    placeholder: "Hospital Location",
-    value: gpsData.hospital_location || '',
-    onChange: e => setGpsData(prev => ({
-      ...prev,
-      hospital_location: e.target.value
-    }))
-  })), /*#__PURE__*/React.createElement("div", {
-    className: "col-6 col-md-2"
+    className: "col-6 col-md-3"
   }, /*#__PURE__*/React.createElement("input", {
     type: "number",
     step: "0.000001",
@@ -3185,7 +3187,7 @@ function NursingApp() {
       lat: parseFloat(e.target.value) || 0
     }))
   })), /*#__PURE__*/React.createElement("div", {
-    className: "col-6 col-md-2"
+    className: "col-6 col-md-3"
   }, /*#__PURE__*/React.createElement("input", {
     type: "number",
     step: "0.000001",

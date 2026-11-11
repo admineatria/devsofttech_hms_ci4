@@ -1098,18 +1098,26 @@ class NursingApi extends BaseController
                 : $hospitalLocation;
         }
 
-        // 2. Fetch OpenStreetMap Tile for (lat, lng, zoom 16) as base64 data URI for Canvas stamp
+        // 2. Fetch Satellite Imagery Tile (Esri World Imagery) with OpenStreetMap Tile Fallback for (lat, lng, zoom 17)
         try {
-            $zoom = 16;
+            $zoom = 17;
             $n = pow(2, $zoom);
             $xtile = (int) floor((($lng + 180.0) / 360.0) * $n);
             $latRad = deg2rad($lat);
             $ytile = (int) floor((1.0 - log(tan($latRad) + 1.0 / cos($latRad)) / M_PI) / 2.0 * $n);
 
-            $tileUrl = "https://tile.openstreetmap.org/{$zoom}/{$xtile}/{$ytile}.png";
-            $tileBytes = $httpFetch($tileUrl, 3.0);
-            if ($tileBytes !== '' && strlen($tileBytes) > 100) {
-                $mapTileBase64 = 'data:image/png;base64,' . base64_encode($tileBytes);
+            // Primary: Satellite Imagery (matches GPS Map Camera satellite thumbnail)
+            $satUrl = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{$zoom}/{$ytile}/{$xtile}";
+            $satBytes = $httpFetch($satUrl, 3.0);
+            if ($satBytes !== '' && strlen($satBytes) > 200) {
+                $mapTileBase64 = 'data:image/jpeg;base64,' . base64_encode($satBytes);
+            } else {
+                // Fallback: OpenStreetMap tile
+                $tileUrl = "https://tile.openstreetmap.org/{$zoom}/{$xtile}/{$ytile}.png";
+                $tileBytes = $httpFetch($tileUrl, 3.0);
+                if ($tileBytes !== '' && strlen($tileBytes) > 100) {
+                    $mapTileBase64 = 'data:image/png;base64,' . base64_encode($tileBytes);
+                }
             }
         } catch (\Throwable $e) {}
 
