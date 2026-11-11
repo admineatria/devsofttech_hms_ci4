@@ -278,6 +278,8 @@ function NursingApp() {
   const videoRef = React.useRef(null);
   const liveStreamRef = React.useRef(null);
   const gpsWatchIdRef = React.useRef(null);
+  const bestAccuracyRef = React.useRef(Infinity);
+  const geoSeqRef = React.useRef(0);
 
   // ABDM M2 & Patient Search / Barcode Scanner State
   const [showPatientSearchModal, setShowPatientSearchModal] = useState(false);
@@ -699,115 +701,184 @@ function NursingApp() {
     }
   };
 
-  // Fetch Device Mobile GPS Coordinates First + Hospital Location Also
-  const fetchCurrentGeoLocation = async () => {
-    setGpsLoading(true);
-    setGpsStatusMsg('Acquiring Live Mobile GPS Location...');
+  // Extract hardware EXIF GPS coordinates from a JPEG File (if present)
+  const extractExifGpsFromFile = file => {
+    return new Promise(resolve => {
+      if (!file || !file.type || !file.type.includes('jpeg')) {
+        resolve(null);
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = e => {
+        try {
+          const view = new DataView(e.target.result);
+          if (view.byteLength < 4 || view.getUint16(0, false) !== 0xFFD8) {
+            resolve(null);
+            return;
+          }
+          let offset = 2;
+          while (offset + 4 < view.byteLength) {
+            const marker = view.getUint16(offset, false);
+            offset += 2;
+            if (marker === 0xFFE1) {
+              const exifLength = view.getUint16(offset, false);
+              if (offset + 8 < view.byteLength && view.getUint32(offset + 2, false) === 0x45786966) {
+                const tiffStart = offset + 8;
+                const littleEndian = view.getUint16(tiffStart, false) === 0x4949;
+                const firstIfdOffset = view.getUint32(tiffStart + 4, littleEndian);
+                const ifd0Start = tiffStart + firstIfdOffset;
+                const entries = view.getUint16(ifd0Start, littleEndian);
+                let gpsIfdPointer = 0;
+                for (let i = 0; i < entries; i++) {
+                  const entryOffset = ifd0Start + 2 + i * 12;
+                  if (entryOffset + 12 <= view.byteLength && view.getUint16(entryOffset, littleEndian) === 0x8825) {
+                    gpsIfdPointer = view.getUint32(entryOffset + 8, littleEndian);
+                    break;
+                  }
+                }
+                if (gpsIfdPointer > 0 && tiffStart + gpsIfdPointer + 2 <= view.byteLength) {
+                  const gpsStart = tiffStart + gpsIfdPointer;
+                  const gpsEntries = view.getUint16(gpsStart, littleEndian);
+                  let latRef = 'N', lonRef = 'E', latVals = null, lonVals = null;
+                  const readRationals = valOffset => {
+                    const p = tiffStart + valOffset;
+                    if (p + 24 > view.byteLength) return null;
+                    const d0 = view.getUint32(p, littleEndian) / (view.getUint32(p + 4, littleEndian) || 1);
+                    const d1 = view.getUint32(p + 8, littleEndian) / (view.getUint32(p + 12, littleEndian) || 1);
+                    const d2 = view.getUint32(p + 16, littleEndian) / (view.getUint32(p + 20, littleEndian) || 1);
+                    return d0 + d1 / 60 + d2 / 3600;
+                  };
+                  for (let j = 0; j < gpsEntries; j++) {
+                    const gOff = gpsStart + 2 + j * 12;
+                    if (gOff + 12 > view.byteLength) break;
+                    const tag = view.getUint16(gOff, littleEndian);
+                    if (tag === 1) {
+                      latRef = String.fromCharCode(view.getUint8(gOff + 8));
+                    } else if (tag === 2) {
+                      latVals = readRationals(view.getUint32(gOff + 8, littleEndian));
+                    } else if (tag === 3) {
+                      lonRef = String.fromCharCode(view.getUint8(gOff + 8));
+                    } else if (tag === 4) {
+                      lonVals = readRationals(view.getUint32(gOff + 8, littleEndian));
+                    }
+                  }
+                  if (latVals && lonVals && !isNaN(latVals) && !isNaN(lonVals)) {
+                    const finalLat = (latRef === 'S' ? -latVals : latVals).toFixed(6);
+                    const finalLng = (lonRef === 'W' ? -lonVals : lonVals).toFixed(6);
+                    resolve({ lat: finalLat, lng: finalLng });
+                    return;
+                  }
+                }
+              }
+              offset += exifLength;
+            } else if ((marker & 0xFF00) !== 0xFF00) {
+              break;
+            } else {
+              offset += view.getUint16(offset, false);
+            }
+          }
+        } catch (err) {}
+        resolve(null);
+      };
+      reader.onerror = () => resolve(null);
+      reader.readAsArrayBuffer(file.slice(0, 131072));
+    });
+  };
 
-    const resolveFromBackend = async (latVal, lngVal, accuracyMeters, sourceLabel) => {
-      let useLat = latVal;
-      let useLng = lngVal;
-      let hasLiveCoords = useLat !== null && useLng !== null && useLat !== '' && useLng !== '';
-      let clientCityTitle = '';
-      let clientLiveAddress = '';
+  // Resolve street-level address & satellite map tile for given coordinates
+  const resolveGpsFromCoords = async (latVal, lngVal, accuracyMeters, sourceLabel) => {
+    const seq = ++geoSeqRef.current;
+    let useLat = latVal;
+    let useLng = lngVal;
+    let hasLiveCoords = useLat !== null && useLng !== null && useLat !== '' && useLng !== '';
+    let streetAddress = '';
+    let cityTitle = '';
 
-      // 1. Direct client-side reverse geocode (or IP-based real coordinate lookup if browser GPS was blocked)
+    // 1. Primary Client-Side Street-Level Reverse Geocode: OpenStreetMap Nominatim (zoom=18 gives road/building)
+    if (hasLiveCoords) {
       try {
-        const bdcUrl = hasLiveCoords
-          ? `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${encodeURIComponent(useLat)}&longitude=${encodeURIComponent(useLng)}&localityLanguage=en`
-          : `https://api.bigdatacloud.net/data/reverse-geocode-client?localityLanguage=en`;
-        const bdcRes = await fetch(bdcUrl);
-        if (bdcRes.ok) {
-          const bdc = await bdcRes.json();
-          if (!hasLiveCoords && bdc.latitude && bdc.longitude) {
-            useLat = Number(bdc.latitude).toFixed(6);
-            useLng = Number(bdc.longitude).toFixed(6);
-            hasLiveCoords = true;
-          }
-          const cCity = bdc.city || bdc.locality || '';
-          const cState = bdc.principalSubdivision || '';
-          const cCountry = bdc.countryName || 'India';
-          if (cCity || cState) {
-            clientCityTitle = [cCity, cState, cCountry].filter(Boolean).join(', ');
-          }
-          const adminNames = (bdc.localityInfo && Array.isArray(bdc.localityInfo.administrative))
-            ? bdc.localityInfo.administrative.slice().reverse().map(x => x.name).filter(Boolean)
-            : [];
-          const addrParts = [bdc.locality, bdc.city, ...adminNames.slice(0, 3), cState, bdc.postcode, cCountry]
-            .filter(Boolean)
-            .filter((v, i, a) => a.indexOf(v) === i);
-          if (addrParts.length > 0) {
-            clientLiveAddress = addrParts.join(', ');
+        const nomRes = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(useLat)}&lon=${encodeURIComponent(useLng)}&zoom=18&addressdetails=1`);
+        if (nomRes.ok) {
+          const nom = await nomRes.json();
+          if (nom && nom.address) {
+            const a = nom.address;
+            const cCity = a.city || a.town || a.municipality || a.village || a.suburb || a.county || a.state_district || '';
+            const cState = a.state || '';
+            const cCountry = a.country || 'India';
+            if (cCity || cState) {
+              cityTitle = [cCity, cState, cCountry].filter(Boolean).join(', ');
+            }
+            const roadPart = a.road || a.street || a.pedestrian || a.neighbourhood || a.suburb || a.residential || a.hamlet || '';
+            const poiPart = a.amenity || a.building || a.hospital || a.shop || a.office || a.Saved || '';
+            const statePin = [cState, a.postcode].filter(Boolean).join(' ');
+            const cleanParts = [poiPart, roadPart, cCity, statePin, cCountry]
+              .filter(Boolean)
+              .filter((v, i, arr) => arr.indexOf(v) === i);
+            if (cleanParts.length >= 2) {
+              streetAddress = cleanParts.join(', ');
+            } else if (nom.display_name) {
+              streetAddress = nom.display_name;
+            }
           }
         }
       } catch (e) {}
+    }
 
-      if (hasLiveCoords) {
-        try {
-          const nomRes = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(useLat)}&lon=${encodeURIComponent(useLng)}&zoom=18&addressdetails=1`);
-          if (nomRes.ok) {
-            const nom = await nomRes.json();
-            if (nom && nom.display_name) {
-              clientLiveAddress = nom.display_name;
-            }
-            if (nom && nom.address) {
-              const a = nom.address;
-              const cCity = a.city || a.town || a.municipality || a.village || a.suburb || a.county || a.state_district || '';
-              const cState = a.state || '';
-              const cCountry = a.country || 'India';
-              if (cCity || cState) {
-                clientCityTitle = [cCity, cState, cCountry].filter(Boolean).join(', ');
-              }
-            }
-          }
-        } catch (e) {}
+    // 2. Backend Reverse Geocode (Nominatim + Photon street-level) + Satellite Map Tile base64
+    try {
+      const q = hasLiveCoords ? `?lat=${encodeURIComponent(useLat)}&lng=${encodeURIComponent(useLng)}` : '';
+      const res = await fetch(`/api/v1/nursing/geo/reverse${q}`);
+      const json = await res.json();
+      if (seq !== geoSeqRef.current) return null;
+      if (json.status === 1) {
+        const finalLat = hasLiveCoords ? String(useLat) : String(json.lat || '');
+        const finalLng = hasLiveCoords ? String(useLng) : String(json.lng || '');
+        const finalCity = cityTitle || json.city_title || 'India';
+        const finalLiveAddr = streetAddress || json.live_address || json.full_address || '';
+        const updatedGps = {
+          is_live_gps: hasLiveCoords,
+          lat: finalLat,
+          lng: finalLng,
+          accuracy: accuracyMeters || null,
+          city_title: finalCity,
+          full_address: finalLiveAddr,
+          hospital_name: json.hospital_name || '',
+          hospital_location: json.hospital_location || '',
+          captured_at: formatCurrentGpsTimestamp(),
+          map_tile_base64: json.map_tile_base64 || ''
+        };
+        setGpsData(updatedGps);
+        setGpsStatusMsg(sourceLabel || (hasLiveCoords ? '🟢 High-Accuracy Live GPS Locked' : '⚠️ Please Allow Browser Location Permission'));
+        return updatedGps;
       }
+    } catch (e) {
+      console.warn('Geo reverse error', e);
+    }
 
-      // 2. Backend reverse geocode + Satellite Map Tile base64
-      try {
-        const q = hasLiveCoords ? `?lat=${encodeURIComponent(useLat)}&lng=${encodeURIComponent(useLng)}` : '';
-        const res = await fetch(`/api/v1/nursing/geo/reverse${q}`);
-        const json = await res.json();
-        if (json.status === 1) {
-          const finalLiveAddr = clientLiveAddress || json.live_address || json.full_address || '';
-          const finalCity = clientCityTitle || json.city_title || 'India';
-          const updatedGps = {
-            is_live_gps: hasLiveCoords,
-            lat: String(hasLiveCoords ? useLat : (json.lat || '')),
-            lng: String(hasLiveCoords ? useLng : (json.lng || '')),
-            accuracy: accuracyMeters || null,
-            city_title: finalCity,
-            full_address: finalLiveAddr,
-            hospital_name: json.hospital_name || '',
-            hospital_location: json.hospital_location || '',
-            captured_at: formatCurrentGpsTimestamp(),
-            map_tile_base64: json.map_tile_base64 || ''
-          };
-          setGpsData(updatedGps);
-          setGpsStatusMsg(sourceLabel || (hasLiveCoords ? '🟢 Live GPS Locked' : '⚠️ Please Allow Browser Location Permission'));
-          return updatedGps;
-        }
-      } catch (e) {
-        console.warn('Geo reverse error', e);
-      }
-
-      const fallback = {
-        ...gpsData,
-        is_live_gps: hasLiveCoords,
-        lat: String(useLat || gpsData.lat || ''),
-        lng: String(useLng || gpsData.lng || ''),
-        accuracy: accuracyMeters || null,
-        city_title: clientCityTitle || gpsData.city_title || 'India',
-        full_address: clientLiveAddress || (hasLiveCoords ? `Lat ${useLat}°, Long ${useLng}°` : gpsData.full_address),
-        captured_at: formatCurrentGpsTimestamp()
-      };
-      setGpsData(fallback);
-      setGpsStatusMsg(sourceLabel || 'GPS Coordinates Updated');
-      return fallback;
+    if (seq !== geoSeqRef.current) return null;
+    const fallback = {
+      ...gpsData,
+      is_live_gps: hasLiveCoords,
+      lat: String(useLat || gpsData.lat || ''),
+      lng: String(useLng || gpsData.lng || ''),
+      accuracy: accuracyMeters || null,
+      city_title: cityTitle || gpsData.city_title || 'India',
+      full_address: streetAddress || (hasLiveCoords ? `Lat ${useLat}°, Long ${useLng}°` : gpsData.full_address),
+      captured_at: formatCurrentGpsTimestamp()
     };
+    setGpsData(fallback);
+    setGpsStatusMsg(sourceLabel || 'GPS Coordinates Updated');
+    return fallback;
+  };
+
+  // Fetch Device Mobile Hardware GPS Coordinates (Strict High-Accuracy GPS First)
+  const fetchCurrentGeoLocation = async () => {
+    setGpsLoading(true);
+    setGpsStatusMsg('Acquiring High-Accuracy Satellite GPS...');
+    bestAccuracyRef.current = Infinity;
 
     if (!navigator.geolocation) {
-      await resolveFromBackend(null, null, null, '⚠️ Browser Geolocation Not Supported — Showing Hospital Location');
+      await resolveGpsFromCoords(null, null, null, '⚠️ Browser Geolocation Not Supported');
       setGpsLoading(false);
       return;
     }
@@ -816,56 +887,57 @@ function NursingApp() {
     let hasResolvedOnce = false;
 
     const onGpsSuccess = async (pos, modeLabel) => {
+      const acc = Math.round(pos.coords.accuracy || 10);
+      // Accuracy Gate: Never let a coarse network/ISP fix (e.g. ±2000m) overwrite an accurate GPS fix!
+      if (hasResolvedOnce && acc > bestAccuracyRef.current * 1.15 && acc > 35) {
+        return;
+      }
+      bestAccuracyRef.current = Math.min(bestAccuracyRef.current, acc);
+      hasResolvedOnce = true;
+
       const lat = pos.coords.latitude.toFixed(6);
       const lng = pos.coords.longitude.toFixed(6);
-      const acc = Math.round(pos.coords.accuracy || 10);
-      hasResolvedOnce = true;
-      await resolveFromBackend(lat, lng, acc, `🟢 Live Mobile GPS Locked (${modeLabel} ±${acc}m)`);
+      const statusText = acc > 250
+        ? `⚠️ Coarse Network/ISP Location (±${acc}m) — Use Mobile Phone with GPS & 'Precise Location' ON for exact spot`
+        : `🟢 Live Hardware GPS Locked (${modeLabel} ±${acc}m)`;
+      await resolveGpsFromCoords(lat, lng, acc, statusText);
       setGpsLoading(false);
     };
 
-    // Stage 1: Fast Mobile Network / Wi-Fi / Cell Location (resolves indoors in <1 sec)
-    navigator.geolocation.getCurrentPosition(
-      pos => {
-        onGpsSuccess(pos, 'Mobile/Wi-Fi');
-      },
-      () => {},
-      { enableHighAccuracy: false, timeout: 6000, maximumAge: 60000 }
-    );
-
-    // Stage 2: High-Accuracy Satellite GPS Fix + Continuous Watch while Modal is Open
+    // Strict High-Accuracy Satellite GPS Fix (maximumAge: 0 forces fresh hardware GPS reading, not cached ISP centroid)
     navigator.geolocation.getCurrentPosition(
       pos => {
         onGpsSuccess(pos, 'High-Accuracy GPS');
       },
-      async err => {
+      async () => {
         if (!hasResolvedOnce) {
-          // Retry with network location if high-accuracy timed out indoors
+          // Fallback to network location only if hardware GPS completely timed out
           navigator.geolocation.getCurrentPosition(
             pos2 => {
-              onGpsSuccess(pos2, 'Mobile Network');
+              onGpsSuccess(pos2, 'Network Fallback');
             },
             async err2 => {
               const reason = err2 && err2.code === 1
-                ? '⚠️ Location Permission Denied on Mobile Browser — Please tap Lock icon in URL bar -> Allow Location'
-                : '⚠️ Mobile GPS Signal Weak — Showing Hospital Fallback';
-              await resolveFromBackend(null, null, null, reason);
+                ? '⚠️ Location Permission Denied — Tap Lock icon in URL bar -> Allow Precise Location'
+                : '⚠️ GPS Signal Unavailable — Please turn ON Mobile Location / GPS';
+              await resolveGpsFromCoords(null, null, null, reason);
               setGpsLoading(false);
             },
-            { enableHighAccuracy: false, timeout: 8000, maximumAge: 120000 }
+            { enableHighAccuracy: false, timeout: 8000, maximumAge: 0 }
           );
         }
       },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
     );
 
+    // Continuous High-Accuracy Watch while Modal is Open so GPS refines to ±5m
     try {
       gpsWatchIdRef.current = navigator.geolocation.watchPosition(
         pos => {
           onGpsSuccess(pos, 'Live GPS');
         },
         () => {},
-        { enableHighAccuracy: true, timeout: 15000, maximumAge: 5000 }
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
       );
     } catch (e) {}
   };
@@ -1213,19 +1285,26 @@ function NursingApp() {
   const [cropSrc, setCropSrc] = useState('');
   const [cropper, setCropper] = useState(null);
   const imageRef = React.useRef(null);
-  const handleScanImageCapture = e => {
+  const handleScanImageCapture = async e => {
     const file = e.target.files[0];
     if (!file) return;
     stopLiveCamera();
-    if (!gpsData.is_live_gps) {
-      fetchCurrentGeoLocation();
-    }
     const reader = new FileReader();
     reader.onload = event => {
       setCropSrc(event.target.result);
     };
     reader.readAsDataURL(file);
     e.target.value = '';
+
+    // Check if the captured/selected JPEG contains exact hardware EXIF GPS coordinates
+    const exifGps = await extractExifGpsFromFile(file);
+    if (exifGps && exifGps.lat && exifGps.lng) {
+      bestAccuracyRef.current = 5;
+      await resolveGpsFromCoords(exifGps.lat, exifGps.lng, 5, '🟢 Exact Camera EXIF GPS Locked (±5m)');
+      setGpsLoading(false);
+    } else if (!gpsData.is_live_gps || (gpsData.accuracy && gpsData.accuracy > 100)) {
+      fetchCurrentGeoLocation();
+    }
   };
   useEffect(() => {
     if (cropSrc && imageRef.current) {
@@ -1280,6 +1359,10 @@ function NursingApp() {
       return;
     }
     try {
+      const plusCode = encodePlusCodeShort(gpsData.lat, gpsData.lng);
+      const cleanGpsAddr = plusCode
+        ? `${plusCode}, ${gpsData.full_address || gpsData.city_title || ''}`
+        : (gpsData.full_address || gpsData.city_title || '');
       const payload = {
         nurse_id: authenticatedNurse ? authenticatedNurse.id : 0,
         nurse_name: authenticatedNurse ? authenticatedNurse.name : 'Nurse',
@@ -1288,7 +1371,7 @@ function NursingApp() {
         image_base64: scanImageBase64,
         latitude: gpsData.lat,
         longitude: gpsData.lng,
-        gps_address: `${gpsData.city_title} - ${gpsData.full_address}`,
+        gps_address: cleanGpsAddr,
         captured_at: gpsData.captured_at || formatCurrentGpsTimestamp()
       };
       const url = scanType === 'opd' ? `/api/v1/nursing/opd/scan/save/${scanTarget.opd_id}` : `/api/v1/nursing/ipd/scan/save/${scanTarget.ipd_id || scanTarget.id}`;

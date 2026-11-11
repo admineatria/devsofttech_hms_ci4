@@ -890,16 +890,7 @@ class NursingApi extends BaseController
 
         $this->ipdNursingEntryModel->insert($data);
 
-        $contentDesc = 'Scanned via Nursing App (' . $docType . ')';
-        if ($remarks !== '') {
-            $contentDesc .= ' - ' . $remarks;
-        }
-        if ($gpsLat !== null && $gpsLng !== null) {
-            $contentDesc .= ' | GPS: Lat ' . $gpsLat . ', Long ' . $gpsLng;
-        }
-        if ($gpsAddress !== '') {
-            $contentDesc .= ' | ' . $gpsAddress;
-        }
+        $contentDesc = $remarks !== '' ? $remarks : ('Captured via Nursing App (' . $docType . ')');
 
         // Register in file_upload_data for IPD Documents & HMS Scan Doc List popup
         $fileUploadId = $this->registerFileUploadData([
@@ -1046,7 +1037,13 @@ class NursingApi extends BaseController
                     if ($city !== '' || $state !== '') {
                         $cityTitle = implode(', ', array_filter([$city, $state, $country]));
                     }
-                    if (! empty($nomJson['display_name'])) {
+                    $poi = $addr['amenity'] ?? $addr['building'] ?? $addr['hospital'] ?? $addr['shop'] ?? $addr['office'] ?? '';
+                    $road = $addr['road'] ?? $addr['street'] ?? $addr['pedestrian'] ?? $addr['neighbourhood'] ?? $addr['suburb'] ?? $addr['residential'] ?? $addr['hamlet'] ?? '';
+                    $statePin = trim(($state !== '' ? $state : '') . ' ' . ($addr['postcode'] ?? ''));
+                    $cleanStreetParts = array_values(array_unique(array_filter([$poi, $road, $city, $statePin, $country])));
+                    if (count($cleanStreetParts) >= 2) {
+                        $liveAddress = implode(', ', $cleanStreetParts);
+                    } elseif (! empty($nomJson['display_name'])) {
                         $liveAddress = (string) $nomJson['display_name'];
                     }
                 }
