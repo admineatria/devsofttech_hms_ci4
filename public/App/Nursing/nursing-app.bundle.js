@@ -810,7 +810,7 @@ function NursingApp() {
   };
 
   // Burn "GPS Map Camera" Geo-Location Stamp onto Photo Canvas
-  const stampGpsWatermarkOnImage = (sourceBase64, geo, targetObj, shouldStamp) => {
+  const stampGpsWatermarkOnImage = (sourceBase64, geo, targetObj, shouldStamp = true) => {
     return new Promise(resolve => {
       if (!shouldStamp || !sourceBase64) {
         resolve(sourceBase64);
@@ -2897,7 +2897,7 @@ function NursingApp() {
     className: "modal-title fw-bold mb-0"
   }, /*#__PURE__*/React.createElement("i", {
     className: "bi bi-geo-alt-fill text-danger me-2"
-  }), scanTargetType === 'ipd' ? 'IPD Patient Photo (GPS Map Camera) & Document Upload' : 'Scan / Photo Paper Document'), /*#__PURE__*/React.createElement("button", {
+  }), scanType === 'ipd' ? 'IPD Patient Photo (GPS Map Camera) & Document Upload' : 'Scan / Photo Paper Document'), /*#__PURE__*/React.createElement("button", {
     className: "btn-close btn-close-white",
     onClick: closeScanModal
   })), /*#__PURE__*/React.createElement("div", {
