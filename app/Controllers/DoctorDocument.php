@@ -306,9 +306,38 @@ class DoctorDocument extends BaseController
         return $out;
     }
 
+    private function ensureMrdIpdAccess()
+    {
+        $user = auth()->user();
+        if (! $user) {
+            return $this->response->setStatusCode(403)->setBody('Forbidden');
+        }
+
+        if (method_exists($user, 'inGroup') && $user->inGroup('superadmin', 'admin', 'developer')) {
+            return null;
+        }
+
+        $mrdPerms = array_merge($this->doctorWorkspacePerms, [
+            'ipd_nursing.view',
+            'ipd_nursing.*',
+        ]);
+
+        foreach ($mrdPerms as $perm) {
+            if ($user->can($perm)) {
+                return null;
+            }
+        }
+
+        return $this->response->setStatusCode(403)->setBody('Forbidden');
+    }
+
     public function index()
     {
-        return $this->workspace();
+        if ($resp = $this->ensureMrdIpdAccess()) {
+            return $resp;
+        }
+
+        return view('doctor_document/mrd_ipd_workspace');
     }
 
     public function workspace()
