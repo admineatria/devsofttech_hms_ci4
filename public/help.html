@@ -165,7 +165,7 @@
                 <img class="brand-mark" src="assets/img/logo.png" alt="E-Atria HMIS logo">
                 <div>
                     <h1 class="guide-title">E-Atria HMIS Module User &amp; Operations Guide</h1>
-                    <div class="version-label">Official HMIS Manual &nbsp;|&nbsp; Revised for ABDM M1/M2/M3, Clinical Masters &amp; Template Design</div>
+                    <div class="version-label">Official HMIS Manual &nbsp;|&nbsp; Revised for NABH (IMS), ABDM M1/M2/M3, Clinical Masters &amp; Template Design</div>
                 </div>
             </div>
             <div class="no-print d-flex gap-2">
@@ -224,6 +224,7 @@
                 
                 <div class="toc-group-title">National Standards</div>
                 <a href="#abdm"><i class="bi bi-qr-code-scan"></i>ABDM (M1, M2, M3)</a>
+                <a href="#nabh-ims"><i class="bi bi-award"></i>NABH Role in HMIS (IMS)</a>
                 <a href="#reports"><i class="bi bi-graph-up"></i>Reports &amp; NABH Audits</a>
                 <a href="#admin-settings"><i class="bi bi-gear"></i>Admin &amp; Configuration</a>
                 <a href="#troubleshooting"><i class="bi bi-wrench-adjustable"></i>Troubleshooting</a>
@@ -940,10 +941,253 @@ NORMAL STUDY.
             </section>
 
             <!-- ========================================================================= -->
-            <!-- 16: REPORTS & NABH AUDITS -->
+            <!-- 16: NABH ROLE IN HMIS (CHAPTER 10: IMS) -->
+            <!-- ========================================================================= -->
+            <section id="nabh-ims" class="guide-section searchable-section">
+                <h2><span class="section-number">16</span>NABH Role in HMIS &mdash; Information Management System (IMS.1 &ndash; IMS.6)</h2>
+                <p><strong>Reference Standard:</strong> NABH Accreditation Standards (Chapter 10 &mdash; Information Management System, IMS.1 to IMS.6; aligned with NABH SHCO 3rd Ed. &amp; 5th Ed. Hospital Standards). The Hospital Management Information System (HMIS) is the backbone of NABH compliance, ensuring the <strong>right clinical and operational information reaches the right person at the right time</strong> in an authenticated, secure, confidential, and accurate manner.</p>
+
+                <div class="note">
+                    <strong>NABH IMS Core Intent:</strong> Every patient must have a complete, accurate, chronological medical record identified by a unique ID (UHID). Confidentiality and integrity of health data are paramount; obsolete documents must be controlled and withdrawn; and medical records must be periodically audited with documented Corrective and Preventive Actions (CAPA).
+                </div>
+
+                <h3>1. NABH Chapter 10 &mdash; Core vs. Commitment Matrix</h3>
+                <p>During NABH accreditation audits, <strong>Core</strong> elements are mandatory for compliance, while <strong>Commitment</strong> elements demonstrate sustained institutional quality:</p>
+                <div class="table-responsive">
+                    <table class="table table-bordered table-guide text-center">
+                        <thead>
+                            <tr>
+                                <th>Element</th>
+                                <th>IMS.1<br><small>Info Needs &amp; Data</small></th>
+                                <th>IMS.2<br><small>Complete Record</small></th>
+                                <th>IMS.3<br><small>Continuity of Care</small></th>
+                                <th>IMS.4<br><small>Confidentiality &amp; Security</small></th>
+                                <th>IMS.5<br><small>Document Control &amp; Retention</small></th>
+                                <th>IMS.6<br><small>Medical Record Review</small></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td><strong>a</strong></td>
+                                <td><span class="status-chip">CORE*</span></td>
+                                <td><span class="status-chip">CORE</span></td>
+                                <td><span class="status-chip info">Commit</span></td>
+                                <td><span class="status-chip">CORE*</span></td>
+                                <td><span class="status-chip">CORE*</span></td>
+                                <td><span class="status-chip">CORE</span></td>
+                            </tr>
+                            <tr>
+                                <td><strong>b</strong></td>
+                                <td><span class="status-chip info">Commit</span></td>
+                                <td><span class="status-chip">CORE*</span></td>
+                                <td><span class="status-chip info">Commit</span></td>
+                                <td><span class="status-chip">CORE*</span></td>
+                                <td><span class="status-chip">CORE*</span></td>
+                                <td><span class="status-chip info">Commit</span></td>
+                            </tr>
+                            <tr>
+                                <td><strong>c</strong></td>
+                                <td><span class="status-chip info">Commit*</span></td>
+                                <td><span class="status-chip info">Commit</span></td>
+                                <td><span class="status-chip info">Commit</span></td>
+                                <td><span class="status-chip">CORE*</span></td>
+                                <td><span class="status-chip info">Commit</span></td>
+                                <td><span class="status-chip info">Commit</span></td>
+                            </tr>
+                            <tr>
+                                <td><strong>d</strong></td>
+                                <td><span class="status-chip info">Commit</span></td>
+                                <td><span class="status-chip info">Commit</span></td>
+                                <td><span class="status-chip info">Commit</span></td>
+                                <td><span class="status-chip info">Commit</span></td>
+                                <td><span class="status-chip info">Commit</span></td>
+                                <td><span class="status-chip info">Commit</span></td>
+                            </tr>
+                            <tr>
+                                <td><strong>e</strong></td>
+                                <td><span class="status-chip info">Commit</span></td>
+                                <td><span class="status-chip info">Commit</span></td>
+                                <td><span class="status-chip info">Commit</span></td>
+                                <td><span class="status-chip info">Commit*</span></td>
+                                <td>&mdash;</td>
+                                <td><span class="status-chip info">Commit</span></td>
+                            </tr>
+                            <tr>
+                                <td><strong>f</strong></td>
+                                <td>&mdash;</td>
+                                <td>&mdash;</td>
+                                <td><span class="status-chip info">Commit</span></td>
+                                <td>&mdash;</td>
+                                <td>&mdash;</td>
+                                <td>&mdash;</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+                <p class="small text-muted"><em>* Denotes objective elements that explicitly require written policies/SOPs or documented evidence for NABH assessment.</em></p>
+
+                <h3>2. Standard-by-Standard Role of HMIS (IMS.1 to IMS.6)</h3>
+                <div class="quick-grid">
+                    <div class="quick-item">
+                        <strong>IMS.1 &mdash; Stakeholder Info, IT &amp; Statutory Data</strong>
+                        <ul class="mb-0 ps-3 small">
+                            <li><strong>IMS.1a (Core):</strong> Capture and share stakeholder information (OPD timings/services for patients, visiting hours for visitors, SOPs for staff, daily census &amp; utilisation MIS for management, vital stats for agencies).</li>
+                            <li><strong>IMS.1b:</strong> IT acquisition, licensed software, hardware/server maintenance, fire protection, MoHFW/ABDM alignment, and a <strong>HIS Downtime Plan</strong> (paper forms + back-entry preserving original timestamps).</li>
+                            <li><strong>IMS.1c&ndash;e:</strong> Safeguarded data storage/retrieval, statutory reporting (Birth/Death, Notifiable Diseases/IDSP, Haemovigilance/HvPI, Pharmacovigilance/PvPI), and standardised periodic analytics.</li>
+                        </ul>
+                    </div>
+                    <div class="quick-item">
+                        <strong>IMS.2 &mdash; Complete &amp; Accurate Medical Record</strong>
+                        <ul class="mb-0 ps-3 small">
+                            <li><strong>IMS.2a (Core):</strong> Auto-generated <strong>Unique Patient ID (UHID)</strong> printed on every page, screen, label, and report, linking all clinical entries for one patient in one consolidated place.</li>
+                            <li><strong>IMS.2b (Core):</strong> Complete chronological care record (admission orders, face sheet, IP notes, doctor orders, TPR/vitals, consents, discharge summary); mandatory fields for <strong>MLC</strong> cases; missing-sheet notes where hybrid paper records exist.</li>
+                            <li><strong>IMS.2c&ndash;e:</strong> Authorised authors only (name, employee code, e-signature/stamp); auto-generated date/time (document immediately, <strong>within 1 hour</strong>); only <strong>approved abbreviations</strong> (no error-prone medication abbreviations like <code>U</code>, <code>IU</code>, <code>QD</code>, <code>QOD</code>, <code>5.0</code>).</li>
+                        </ul>
+                    </div>
+                    <div class="quick-item">
+                        <strong>IMS.3 &mdash; Continuity of Care</strong>
+                        <ul class="mb-0 ps-3 small">
+                            <li><strong>IMS.3a&ndash;b:</strong> Document reason for admission, diagnosis coded in <strong>ICD-10 / SNOMED CT</strong> (verified by MRD), plan of care, multi-disciplinary assessments (medical, nursing, nutrition, physio), investigations, and operative notes.</li>
+                            <li><strong>IMS.3c&ndash;d:</strong> Structured <strong>Transfer Summary</strong> (date, reason, receiving hospital, clinical condition before transfer, patient-request note) and <strong>signed Discharge Summary</strong>.</li>
+                            <li><strong>IMS.3e&ndash;f:</strong> <strong>WHO International Cause of Death Certificate (MCCD)</strong> (never list cardiac/respiratory arrest as cause of death); <strong>24&times;7 availability</strong> of past and current records for emergency and ongoing care.</li>
+                        </ul>
+                    </div>
+                    <div class="quick-item">
+                        <strong>IMS.4 &mdash; Confidentiality, Integrity &amp; Security</strong>
+                        <ul class="mb-0 ps-3 small">
+                            <li><strong>IMS.4a (Core):</strong> Strict <strong>Role-Based Access Control (RBAC)</strong>, unique user IDs/passwords, <strong>auto log-off</strong>, disabled unauthorized copying/export, and physical file <strong>Tracer Cards</strong> in MRD.</li>
+                            <li><strong>IMS.4b (Core):</strong> Tamper-evident <strong>Audit Trail</strong> logging every create/edit/delete (user, timestamp, old/new value, hash); no silent overwrites; documented correction policy.</li>
+                            <li><strong>IMS.4c&ndash;e (Core/Commit):</strong> Scheduled backups &amp; restore tests, antivirus/security controls; privileged info &amp; MLC disclosed only with written patient consent or legal mandate; consistent <strong>Release of Information (ROI / RTI)</strong> workflow.</li>
+                        </ul>
+                    </div>
+                    <div class="quick-item">
+                        <strong>IMS.5 &mdash; Document Control &amp; Retention</strong>
+                        <ul class="mb-0 ps-3 small">
+                            <li><strong>IMS.5a (Core):</strong> <strong>Document Control Register</strong> for all hospital forms, formats, policies, and SOPs (version, author, approver, review schedule, withdrawal and archival of obsolete versions).</li>
+                            <li><strong>IMS.5b&ndash;c (Core):</strong> Defined category-wise <strong>Retention Policy</strong> for OP, IP, MLC records, registers, and forms per MCI/NMC and state rules, maintaining confidentiality throughout retention.</li>
+                            <li><strong>IMS.5d:</strong> Controlled destruction only after retention expiry and formal authority approval (excluding MLC and legal-hold files), recorded in a destruction log.</li>
+                        </ul>
+                    </div>
+                    <div class="quick-item">
+                        <strong>IMS.6 &mdash; Regular Review of Medical Records</strong>
+                        <ul class="mb-0 ps-3 small">
+                            <li><strong>IMS.6a&ndash;c (Core):</strong> Periodic review using a standard checklist on a <strong>statistically representative random sample</strong> (simple/systematic) of active patients, discharged patients, and deaths by authorised reviewers.</li>
+                            <li><strong>IMS.6d:</strong> Defined audit parameters: <strong>Timeliness, Legibility, Completeness</strong>, plus consent forms, final diagnosis coding, and operation/procedure notes.</li>
+                            <li><strong>IMS.6e:</strong> Time-bound <strong>Corrective and Preventive Actions (CAPA)</strong> for deficiencies, documented and shared with relevant clinicians and departments.</li>
+                        </ul>
+                    </div>
+                </div>
+
+                <h3>3. Role-Wise NABH Responsibilities in E-Atria HMIS</h3>
+                <p>Every hospital staff category plays a specific role inside the HMIS to maintain continuous NABH compliance:</p>
+                <div class="table-responsive">
+                    <table class="table table-bordered table-guide">
+                        <thead>
+                            <tr>
+                                <th style="width: 22%;">Staff Role</th>
+                                <th style="width: 43%;">Daily NABH Responsibilities in HMIS</th>
+                                <th style="width: 35%;">Key Compliance Checks</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td><strong>Front Desk / Reception</strong></td>
+                                <td>Generate single unique <strong>UHID</strong> (prevent duplicate registrations), capture accurate demographics/mobile/ABHA, flag <strong>MLC</strong> cases at registration, and share hospital timings/tariff information.</td>
+                                <td>Zero duplicate UHIDs; valid patient identity &amp; mobile; MLC police intimation initiated immediately.</td>
+                            </tr>
+                            <tr>
+                                <td><strong>Doctors / Consultants</strong></td>
+                                <td>Complete initial IPD assessment within <strong>24 hours</strong> (immediately in ER/ICU), enter daily SOAP rounds, document ICD-10/SNOMED CT diagnoses, avoid error-prone medication abbreviations, sign orders, operative notes, transfer forms, WHO death certificates, and discharge summaries.</td>
+                                <td>Entries signed/timed within <strong>1 hour</strong> of care; no prohibited abbreviations; 12-point Discharge Summary handed over at discharge.</td>
+                            </tr>
+                            <tr>
+                                <td><strong>Nursing Staff</strong></td>
+                                <td>Complete initial nursing assessment within <strong>2&ndash;4 hours</strong> (fall risk, Braden pressure ulcer, pain, nutrition screening), record vitals/TPR and medication administration (double-check High-Alert &amp; LASA drugs), and perform <strong>SBAR shift handovers</strong>.</td>
+                                <td>Timely vitals &amp; MAR entries; mandatory consents (<code>NABH-IPD-01</code> to <code>13</code>) verified before procedures/surgery.</td>
+                            </tr>
+                            <tr>
+                                <td><strong>Pathology, Radiology &amp; Pharmacy</strong></td>
+                                <td>Validate lab reports with LOINC/reference ranges, follow 5-section structured radiology reporting, verify critical value alerts, dispense drugs via FEFO batch checks, and report adverse drug/blood reactions (PvPI / HvPI).</td>
+                                <td>Authorised pathologist/radiologist sign-off; critical alerts documented with timestamp; zero expired stock dispensing.</td>
+                            </tr>
+                            <tr>
+                                <td><strong>MRD &amp; Quality Coordinator</strong></td>
+                                <td>Verify ICD-10/SNOMED CT coding, manage physical file <strong>Tracer Cards</strong>, handle ROI/RTI requests with written consent, maintain <strong>Document Control &amp; Retention Registers</strong>, conduct monthly random-sample <strong>Medical Record Audits</strong>, and track <strong>CAPA</strong> closure.</td>
+                                <td>100% chart completeness; timely statutory reporting (Birth/Death/IDSP); monthly Medical Records Committee audit report.</td>
+                            </tr>
+                            <tr>
+                                <td><strong>IT / Hospital Admin</strong></td>
+                                <td>Enforce RBAC permissions &amp; individual user logins (no shared passwords), maintain auto log-off &amp; audit trails, monitor scheduled backups &amp; restore tests, maintain IT asset/licence/antivirus logs, and oversee HIS downtime readiness.</td>
+                                <td>Zero shared accounts; verified backup restore logs; active antivirus &amp; valid software licences; downtime SOP tested.</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <h3>4. Statutory NABH Informed Consent Templates &amp; Discharge Checklist</h3>
+                <p>E-Atria HMIS includes the <strong>13 statutory NABH IPD consent templates</strong> (<code>NABH-IPD-01</code> to <code>NABH-IPD-13</code>) and digital scan archiving (<code>nabh_ipd_scans</code>):</p>
+                <div class="row g-3 my-1">
+                    <div class="col-md-6">
+                        <div class="form-desc-card h-100 m-0">
+                            <div class="form-desc-header"><span>13 Statutory Consent Codes</span><span class="status-chip success">Built-In</span></div>
+                            <div class="form-desc-body small">
+                                <ul class="mb-0 ps-3">
+                                    <li><code>NABH-IPD-01</code> Admission &amp; Initial Assessment</li>
+                                    <li><code>NABH-IPD-02</code> General Informed Consent for Medical Treatment</li>
+                                    <li><code>NABH-IPD-03</code> Surgical Procedure / Operation Consent</li>
+                                    <li><code>NABH-IPD-04</code> Administration of Anesthesia Consent</li>
+                                    <li><code>NABH-IPD-05</code> High-Risk Informed Consent (2 Witnesses)</li>
+                                    <li><code>NABH-IPD-06</code> Blood &amp; Blood Component Transfusion Consent</li>
+                                    <li><code>NABH-IPD-07</code> ICU / HDU Admission Consent</li>
+                                    <li><code>NABH-IPD-08</code> Discharge Against Medical Advice (DAMA / LAMA)</li>
+                                    <li><code>NABH-IPD-09</code> Bedside / Invasive Diagnostic Procedure Consent</li>
+                                    <li><code>NABH-IPD-10</code> Refusal of Treatment / Specific Procedure</li>
+                                    <li><code>NABH-IPD-11</code> Chemotherapy / Specialized Therapy Consent</li>
+                                    <li><code>NABH-IPD-12</code> Restraint Application Consent</li>
+                                    <li><code>NABH-IPD-13</code> Release of Medical Information / Records Consent</li>
+                                </ul>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="form-desc-card h-100 m-0">
+                            <div class="form-desc-header"><span>Mandatory Discharge Summary Checklist</span><span class="status-chip">AAC / IMS.3d</span></div>
+                            <div class="form-desc-body small">
+                                <ol class="mb-0 ps-3">
+                                    <li>Hospital UHID, IPD No., Admission &amp; Discharge Date/Time.</li>
+                                    <li>Admitting Consultant, Department &amp; Operating Surgeon.</li>
+                                    <li>Primary &amp; Secondary Final Diagnoses with ICD-10 codes.</li>
+                                    <li>Reason for Admission &amp; Brief Clinical History.</li>
+                                    <li>Key Physical Findings on Admission.</li>
+                                    <li>Summary of Pertinent Lab, Imaging &amp; Diagnostic Results.</li>
+                                    <li>Hospital Course &amp; Surgical Procedures with Operative Findings.</li>
+                                    <li>Patient Condition at Discharge (Vitals, Wound, Ambulation).</li>
+                                    <li>Discharge Medications (Generic, Strength, Dose, Route, Duration).</li>
+                                    <li>Urgent Warning Signs / Emergency Red Flags.</li>
+                                    <li>Scheduled Follow-up Date, Time &amp; Consultant Details.</li>
+                                    <li>Treating Doctor's Name, Qualifications &amp; Signature.</li>
+                                </ol>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="safety mt-3">
+                    <strong>Data Security &amp; AI Governance Rules (IMS.4):</strong>
+                    <ul class="mb-0 mt-1">
+                        <li>Never share HMIS login credentials; lock or log off terminals when stepping away.</li>
+                        <li>Never alter or silently delete signed clinical records &mdash; all corrections must go through the audit-tracked amendment process.</li>
+                        <li>Where HMIS AI clinical assistance is enabled, AI outputs are strictly <strong>DRAFT suggestions</strong> requiring licensed clinician review and signature, with all AI queries logged and protected under ABDM/NDHM privacy rules.</li>
+                    </ul>
+                </div>
+                <div class="back-top"><a href="#top"><i class="bi bi-arrow-up-circle me-1"></i>Back to Top</a></div>
+            </section>
+
+            <!-- ========================================================================= -->
+            <!-- 17: REPORTS & NABH AUDITS -->
             <!-- ========================================================================= -->
             <section id="reports" class="guide-section searchable-section">
-                <h2><span class="section-number">16</span>Reports, Analytics &amp; NABH Quality Audits</h2>
+                <h2><span class="section-number">17</span>Reports, Analytics &amp; NABH Quality Audits</h2>
                 <p><strong>Sidebar Menu:</strong> <code>Reports</code> (Collection Report, Old Payment Received, OPD Total, Diagnosis Report, Insurance Credit, NABH Audit)</p>
 
                 <div class="table-responsive">
@@ -993,10 +1237,10 @@ NORMAL STUDY.
             </section>
 
             <!-- ========================================================================= -->
-            <!-- 17: ADMIN & CONFIGURATION -->
+            <!-- 18: ADMIN & CONFIGURATION -->
             <!-- ========================================================================= -->
             <section id="admin-settings" class="guide-section searchable-section">
-                <h2><span class="section-number">17</span>Admin, System Settings &amp; Master Configuration</h2>
+                <h2><span class="section-number">18</span>Admin, System Settings &amp; Master Configuration</h2>
                 <p><strong>Sidebar Menu:</strong> <code>Admin &amp; Settings</code> (Admin Panel, Template, Charges Master, Bed Status)</p>
 
                 <h3>1. Bed Status &amp; Ward Configuration (`setting/admin/bed-status`)</h3>
@@ -1028,10 +1272,10 @@ NORMAL STUDY.
             </section>
 
             <!-- ========================================================================= -->
-            <!-- 18: TROUBLESHOOTING -->
+            <!-- 19: TROUBLESHOOTING -->
             <!-- ========================================================================= -->
             <section id="troubleshooting" class="guide-section searchable-section">
-                <h2><span class="section-number">18</span>Troubleshooting Common Operational Issues</h2>
+                <h2><span class="section-number">19</span>Troubleshooting Common Operational Issues</h2>
 
                 <div class="table-responsive">
                     <table class="table table-bordered table-guide">
