@@ -3894,7 +3894,7 @@ class Opd extends BaseController
 
         // mPDF-safe vertical spacer. Using a fixed-height block in mm is more reliable
         // than margins inside absolute-positioned containers.
-        $blockGapHtml = '<div style="display:block;height:' . $blockGapCss . 'mm;line-height:0;font-size:0;">&nbsp;</div>';
+        $blockGapHtml = '<div class="opd-block-gap" style="display:block;height:' . $blockGapCss . 'mm;line-height:0;font-size:0;">&nbsp;</div>';
 
         $formatBlock = function (string $label, string $value, bool $lineBreakAfterLabel = false) use ($blockGapHtml, $headingStyleCss, $lineGapCss): string {
             $value = trim($value);
@@ -3902,17 +3902,20 @@ class Opd extends BaseController
                 return '';
             }
 
+            $slug = strtolower(trim((string) preg_replace('/[^a-z0-9]+/i', '-', $label), '-'));
+            $blockClass = 'opd-block' . ($slug !== '' ? (' opd-block-' . $slug) : '');
+
             // Heading: bold + uppercase, same font-size as surrounding content so
             // heading and value stay visually matched (no mismatch from hardcoded px).
-            $headingHtml = '<b><span style="' . $headingStyleCss . '">' . $label . ' :</span></b>';
+            $headingHtml = '<b><span class="opd-block-label" style="' . $headingStyleCss . '">' . $label . ' :</span></b>';
 
             if ($lineBreakAfterLabel) {
                 // List-style sections (Complaint, Diagnosis …):
                 //   heading on its own line, content block below with a small left indent.
                 //   explicit spacer block is appended for consistent separation in mPDF.
-                return '<div style="display:block;line-height:' . $lineGapCss . ';">'
+                return '<div class="' . $blockClass . '" style="display:block;line-height:' . $lineGapCss . ';">'
                     . $headingHtml
-                    . '<div style="margin-top:3px;padding-left:6px;font-weight:400;color:#111;line-height:' . $lineGapCss . ';">'
+                    . '<div class="opd-block-body" style="margin-top:3px;padding-left:6px;font-weight:400;color:#111;line-height:' . $lineGapCss . ';">'
                     . $value
                     . '</div></div>'
                     . $blockGapHtml;
@@ -3920,9 +3923,9 @@ class Opd extends BaseController
 
             // Inline sections (Vitals, Investigation, Next Visit):
             //   heading + value on the same line; explicit spacer appended after block.
-            return '<div style="display:block;line-height:' . $lineGapCss . ';">'
+            return '<div class="' . $blockClass . '" style="display:block;line-height:' . $lineGapCss . ';">'
                 . $headingHtml
-                . ' <span style="font-weight:400;color:#111;">'
+                . ' <span class="opd-block-value" style="font-weight:400;color:#111;">'
                 . $value
                 . '</span></div>'
                 . $blockGapHtml;
@@ -4104,8 +4107,10 @@ class Opd extends BaseController
         $tokens['diagnosis_list_compact'] = implode(', ', array_values(array_unique($diagnosisTerms)));
         $tokens['provisional_diagnosis_list'] = $renderClinicalList($provisionalDiagnosisItems);
 
-        $vitalCoreRaw = (string) ($tokens['vital_content_raw'] ?? '');
-        $tokens['vital_content'] = $vitalCoreRaw;
+        $vitalCoreRaw = trim((string) ($tokens['vital_content_raw'] ?? ''));
+        $tokens['vital_content'] = $vitalCoreRaw !== ''
+            ? '<div class="opd-block opd-block-vitals-inline" style="display:block;line-height:' . $lineGapCss . ';">' . $vitalCoreRaw . '</div>' . $blockGapHtml
+            : '';
         $tokens['vital_content_block'] = $formatBlock('Vitals', $vitalCoreRaw, false);
         $complaintBlockValue = trim((string) ($tokens['complaint_list'] ?? ''));
         if ($complaintBlockValue === '') {
@@ -4171,7 +4176,9 @@ class Opd extends BaseController
         $adviceRaw = str_replace('\\n', "\n", $adviceRaw);
         // Print advice exactly as typed — no AI/Hindi conversion applied.
         if ($adviceRaw !== '') {
-            $tokens['advice'] = nl2br(htmlspecialchars($adviceRaw, ENT_QUOTES, 'UTF-8'));
+            $tokens['advice'] = '<div class="opd-block opd-block-advice" style="display:block;line-height:' . $lineGapCss . ';">'
+                . nl2br(htmlspecialchars($adviceRaw, ENT_QUOTES, 'UTF-8'))
+                . '</div>' . $blockGapHtml;
         } else {
             $tokens['advice'] = '';
         }
@@ -4259,7 +4266,9 @@ class Opd extends BaseController
             }
             $painImageHtml .= '</tr></table>';
         }
-        $tokens['painscale_img'] = $painImageHtml;
+        $tokens['painscale_img'] = $painImageHtml !== ''
+            ? '<div class="opd-block opd-block-painscale" style="display:block;">' . $painImageHtml . '</div>' . $blockGapHtml
+            : '';
 
         // ── Complication & Addiction (formatted) ──────────────────────────────
         $tokens['Complication'] = $formatBlock('Complication', (string) ($tokens['complication'] ?? ''));
@@ -4313,7 +4322,7 @@ class Opd extends BaseController
         }
         $nabhPanelHtml = implode('<br/>', $nabhPanelParts);
         $tokens['nabh_panel_block'] = $nabhPanelHtml !== ''
-            ? '<div style="display:block;line-height:1.6;"><div style="padding-left:6px;font-weight:400;color:#111;line-height:1.6;">' . $nabhPanelHtml . '</div></div>' . $blockGapHtml
+            ? '<div class="opd-block opd-block-nabh-panel" style="display:block;line-height:1.6;"><div class="opd-block-body" style="padding-left:6px;font-weight:400;color:#111;line-height:1.6;">' . $nabhPanelHtml . '</div></div>' . $blockGapHtml
             : '';
         $tokens['allergy_adr_panel_block'] = $tokens['nabh_panel_block'];
         $tokens['drug_allergy_panel_block'] = $tokens['nabh_panel_block'];
@@ -4361,12 +4370,12 @@ class Opd extends BaseController
         $rxTitleFontSize = $isCompactMeds ? '18px' : '24px';
         $rxTitleMargin = $isCompactMeds ? '3px' : '8px';
         $tokens['Rx'] = $medicalHtml !== ''
-            ? $blockGapHtml . '<div style="display:block;"><div style="font-weight:700;font-size:' . $rxTitleFontSize . ';line-height:1.2;margin-bottom:' . $rxTitleMargin . ';">Rx :</div>' . $medicalHtml . '</div>' . $blockGapHtml
+            ? $blockGapHtml . '<div class="opd-block opd-block-rx" style="display:block;"><div class="opd-rx-title" style="font-weight:700;font-size:' . $rxTitleFontSize . ';line-height:1.2;margin-bottom:' . $rxTitleMargin . ';">Rx :</div>' . $medicalHtml . '</div>' . $blockGapHtml
             : '';
         $tokens['rx'] = $tokens['Rx'];
         // {{medical}} used directly in templates: wrap with the same top/bottom margin.
         $tokens['medical'] = $medicalHtml !== ''
-            ? $blockGapHtml . '<div style="display:block;">' . $medicalHtml . '</div>' . $blockGapHtml
+            ? $blockGapHtml . '<div class="opd-block opd-block-medical" style="display:block;">' . $medicalHtml . '</div>' . $blockGapHtml
             : '';
 
         $tokens['VitalsBlock'] = (string) ($tokens['vital_content_full'] ?? $tokens['vital_content_block'] ?? '');
@@ -4376,11 +4385,14 @@ class Opd extends BaseController
         $tokens['FindingBlock'] = (string) ($tokens['Finding_Examinations'] ?? '');
         $tokens['InvestigationBlock'] = (string) ($tokens['investigation'] ?? '');
         $tokens['RemarksBlock'] = (string) ($tokens['Prescriber_Remarks'] ?? '');
-        $adviceBlockBody = trim((string) ($tokens['advice'] ?? ''));
+        $adviceBlockBody = trim((string) ($tokens['advice_raw'] ?? ''));
+        $adviceBlockBody = str_replace(["\r\n", "\r"], "\n", $adviceBlockBody);
+        $adviceBlockBody = str_replace('\\n', "\n", $adviceBlockBody);
+        $adviceBlockBodyHtml = $adviceBlockBody !== '' ? nl2br(htmlspecialchars($adviceBlockBody, ENT_QUOTES, 'UTF-8')) : '';
         $adviceBlockLocal = trim((string) ($tokens['advice_local'] ?? ''));
-        $adviceBlockPreferred = $adviceBlockBody !== '' ? $adviceBlockBody : $adviceBlockLocal;
+        $adviceBlockPreferred = $adviceBlockBodyHtml !== '' ? $adviceBlockBodyHtml : $adviceBlockLocal;
         $tokens['AdviceBlock'] = $adviceBlockPreferred !== ''
-            ? ('<strong>Advice</strong> : ' . $adviceBlockPreferred)
+            ? '<div class="opd-block opd-block-advice" style="display:block;line-height:' . $lineGapCss . ';"><b><span class="opd-block-label" style="' . $headingStyleCss . '">Advice :</span></b> <span class="opd-block-value" style="font-weight:400;color:#111;">' . $adviceBlockPreferred . '</span></div>' . $blockGapHtml
             : '';
         $tokens['NextVisitBlock'] = (string) ($tokens['next_visit'] ?? '');
 

@@ -748,6 +748,163 @@ NORMAL STUDY.
                     <li><strong>Unit of Measure:</strong> e.g. <code>mg/dL</code>, <code>g/dL</code>, <code>/cumm</code>, <code>mmol/L</code>.</li>
                     <li><strong>Reference Ranges:</strong> Age and gender specific normal minimum and maximum thresholds. Readings outside these limits automatically flag as <strong>LOW</strong> or <strong>HIGH</strong> in red text.</li>
                 </ul>
+
+                <h3 id="opd-print-css">4. OPD Consultation Print Placeholders &amp; Custom CSS Styling Guide</h3>
+                <p>When designing an OPD prescription letterhead under <strong>Doctor / OPD Print Settings</strong>, each clinical placeholder automatically renders inside structured HTML tags with predictable CSS classes so you can control spacing, fonts, colors, and borders directly in the <strong>Custom CSS</strong> box (without editing PHP code).</p>
+
+                <div class="note">
+                    <strong>mPDF Rule of Thumb:</strong> Because mPDF applies default inline styles to ensure consistent rendering across all doctors, always add <code>!important</code> in your <strong>Custom CSS</strong> rules when overriding default spacing, height, font size, or color (for example: <code>.opd-block-gap { height: 5mm !important; }</code>).
+                </div>
+
+                <h4>Generated HTML Structure (Example)</h4>
+                <div class="form-desc-card my-2">
+                    <div class="form-desc-header"><span>What <code>{{Complaint}}</code>, <code>{{diagnosis}}</code>, <code>{{vital_content}}</code> etc. render into</span><span class="status-chip">mPDF-Safe</span></div>
+                    <div class="form-desc-body">
+<pre style="background: #f8fafc; border: 1px solid #e2e8f0; padding: 12px; border-radius: 4px; font-size: 0.84rem; margin-bottom: 0;">&lt;div class="opd-block opd-block-complaint"&gt;
+    &lt;b&gt;&lt;span class="opd-block-label"&gt;Complaint :&lt;/span&gt;&lt;/b&gt;
+    &lt;div class="opd-block-body"&gt;...&lt;/div&gt;
+&lt;/div&gt;
+&lt;div class="opd-block-gap"&gt;&amp;nbsp;&lt;/div&gt;
+
+&lt;div class="opd-block opd-block-diagnosis"&gt;
+    &lt;b&gt;&lt;span class="opd-block-label"&gt;Diagnosis :&lt;/span&gt;&lt;/b&gt;
+    &lt;span class="opd-block-value"&gt;...&lt;/span&gt;
+&lt;/div&gt;
+&lt;div class="opd-block-gap"&gt;&amp;nbsp;&lt;/div&gt;</pre>
+                    </div>
+                </div>
+
+                <h4>CSS Class Reference for OPD Print Placeholders</h4>
+                <div class="table-responsive">
+                    <table class="table table-bordered table-guide">
+                        <thead>
+                            <tr>
+                                <th style="width: 28%;">CSS Selector / Class</th>
+                                <th style="width: 30%;">Applies To Placeholder(s)</th>
+                                <th>What It Controls</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td><code>.opd-block-gap</code></td>
+                                <td>Spacer after <strong>every</strong> clinical block</td>
+                                <td>Controls vertical space between all placeholders (default <code>2.8mm</code>). Change <code>height</code> to increase/decrease spacing globally.</td>
+                            </tr>
+                            <tr>
+                                <td><code>.opd-block</code></td>
+                                <td>All clinical section blocks</td>
+                                <td>Global font size, line-height, padding, border, or bottom margin for every section.</td>
+                            </tr>
+                            <tr>
+                                <td><code>.opd-block-label</code></td>
+                                <td>All headings (<code>COMPLAINT :</code>, <code>DIAGNOSIS :</code>, etc.)</td>
+                                <td>Heading color, font size, bold/underline, letter-spacing, or background highlight.</td>
+                            </tr>
+                            <tr>
+                                <td><code>.opd-block-value</code> / <code>.opd-block-body</code></td>
+                                <td>Section content text / bullet lists</td>
+                                <td>Value text font size, color, indentation (<code>padding-left</code>), and line spacing.</td>
+                            </tr>
+                            <tr>
+                                <td><code>.opd-block-vitals-inline</code> / <code>.opd-block-vitals</code></td>
+                                <td><code>{{vital_content}}</code>, <code>{{vital_content_block}}</code>, <code>{{vital_content_full}}</code></td>
+                                <td>Vitals &amp; General Examination block.</td>
+                            </tr>
+                            <tr>
+                                <td><code>.opd-block-painscale</code></td>
+                                <td><code>{{painscale_img}}</code></td>
+                                <td>Visual 0&ndash;4 Pain Scale table block.</td>
+                            </tr>
+                            <tr>
+                                <td><code>.opd-block-complaint</code></td>
+                                <td><code>{{Complaint}}</code> / <code>{{complaint}}</code></td>
+                                <td>Chief Complaints section.</td>
+                            </tr>
+                            <tr>
+                                <td><code>.opd-block-diagnosis</code> / <code>.opd-block-provisional-diagnosis</code></td>
+                                <td><code>{{diagnosis}}</code>, <code>{{Provisional_diagnosis}}</code></td>
+                                <td>Final Diagnosis &amp; Provisional Diagnosis sections.</td>
+                            </tr>
+                            <tr>
+                                <td><code>.opd-block-finding-examination</code></td>
+                                <td><code>{{Finding_Examinations}}</code></td>
+                                <td>Clinical Findings / Examination section.</td>
+                            </tr>
+                            <tr>
+                                <td><code>.opd-block-rx</code> / <code>.opd-block-medical</code> / <code>.opd-rx-title</code></td>
+                                <td><code>{{Rx}}</code>, <code>{{medical}}</code></td>
+                                <td>Medicine table container and the <code>Rx :</code> heading.</td>
+                            </tr>
+                            <tr>
+                                <td><code>.opd-block-investigation-advised</code></td>
+                                <td><code>{{investigation}}</code></td>
+                                <td>Pathology / Radiology investigations section.</td>
+                            </tr>
+                            <tr>
+                                <td><code>.opd-block-advice</code></td>
+                                <td><code>{{advice}}</code>, <code>{{AdviceBlock}}</code></td>
+                                <td>Doctor advice section.</td>
+                            </tr>
+                            <tr>
+                                <td><code>.opd-block-co-morbidities</code> / <code>.opd-block-remarks</code> / <code>.opd-block-next-visit</code></td>
+                                <td><code>{{morbidities_block}}</code>, <code>{{Prescriber_Remarks}}</code>, <code>{{next_visit}}</code></td>
+                                <td>Co-Morbidities, Remarks, and Next Visit / Follow-up sections.</td>
+                            </tr>
+                            <tr>
+                                <td><code>.opd-block-nabh-panel</code></td>
+                                <td><code>{{nabh_panel_block}}</code></td>
+                                <td>Drug Allergy Status, Details, ADR History &amp; Current Medications panel.</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <h4>Copy-Paste Custom CSS Example (for <code>.RxPlace</code> Letterhead Templates)</h4>
+                <div class="form-desc-card my-2">
+                    <div class="form-desc-header"><span>Paste into <strong>Custom CSS (for template-specific layout)</strong></span><span class="status-chip success">Ready to Use</span></div>
+                    <div class="form-desc-body">
+<pre style="background: #f8fafc; border: 1px solid #e2e8f0; padding: 12px; border-radius: 4px; font-size: 0.84rem; margin-bottom: 0;">.RxPlace {
+    position: absolute;
+    overflow: visible;
+    top: 73mm;
+    left: 70mm;
+    width: 135mm;   /* required in mPDF */
+}
+
+/* 1. Increase vertical gap between ALL placeholders (default is 2.8mm) */
+.RxPlace .opd-block-gap {
+    height: 5mm !important;
+}
+
+/* 2. Global style for all section headings (COMPLAINT :, DIAGNOSIS :, etc.) */
+.RxPlace .opd-block-label {
+    font-size: 11px !important;
+    color: #123765 !important;
+}
+
+/* 3. Global style for section values &amp; body text */
+.RxPlace .opd-block,
+.RxPlace .opd-block-value,
+.RxPlace .opd-block-body {
+    font-size: 11px !important;
+    line-height: 1.65 !important;
+}
+
+/* 4. Extra spacing around specific sections (optional) */
+.RxPlace .opd-block-painscale {
+    margin-top: 2mm !important;
+    margin-bottom: 3mm !important;
+}
+.RxPlace .opd-block-medical,
+.RxPlace .opd-block-rx {
+    margin-top: 4mm !important;
+    margin-bottom: 4mm !important;
+}
+.RxPlace .opd-block-next-visit {
+    margin-top: 4mm !important;
+}</pre>
+                    </div>
+                </div>
                 <div class="back-top"><a href="#top"><i class="bi bi-arrow-up-circle me-1"></i>Back to Top</a></div>
             </section>
 
