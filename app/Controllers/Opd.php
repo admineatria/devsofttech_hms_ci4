@@ -2847,7 +2847,21 @@ class Opd extends BaseController
                     $upperWhen = strtoupper($when);
                 }
 
-                // 1. FREQUENCY (e.g. BD, OD, TDS)
+                // 1. DOSE / STRENGTH (e.g. 1 Amp, 1 Tab, Apply Thinly, 5 ml (1 tsp)) — Dose first
+                if ($dose !== '') {
+                    $dirParts[] = $dose;
+
+                    $doseLocal = function_exists('hms_to_local_dose')
+                        ? hms_to_local_dose($dose, (string) ($med['dosage_local_label'] ?? ''))
+                        : '';
+                    if ($doseLocal !== '') {
+                        $dirLocalParts[] = $doseLocal;
+                    } elseif (isset($doseShedHindiMap[strtolower($dose)])) {
+                        $dirLocalParts[] = $doseShedHindiMap[strtolower($dose)];
+                    }
+                }
+
+                // 2. FREQUENCY (e.g. BD, OD, TDS)
                 if ($freq !== '') {
                     $upperFreq = strtoupper($freq);
                     $dirParts[] = $freq;
@@ -2866,7 +2880,7 @@ class Opd extends BaseController
                     }
                 }
 
-                // 2. RELATION TO FOOD / TIMING (When) (e.g. AF (AFTER FOOD), BF (BEFORE FOOD), ES (EMPTY STOMACH))
+                // 3. RELATION TO FOOD / TIMING (When) (e.g. AF (AFTER FOOD), BF (BEFORE FOOD), ES (EMPTY STOMACH))
                 if ($when !== '') {
                     if (function_exists('hms_normalize_when_label')) {
                         $dirParts[] = hms_normalize_when_label($when);
@@ -2885,20 +2899,6 @@ class Opd extends BaseController
                         $dirLocalParts[] = $whenHindiMap[$upperWhen];
                     } elseif (isset($doseWhenHindiMap[strtolower($when)])) {
                         $dirLocalParts[] = $doseWhenHindiMap[strtolower($when)];
-                    }
-                }
-
-                // 3. DOSE / STRENGTH (e.g. 1 Tab, Apply Thinly, 5 ml (1 tsp))
-                if ($dose !== '') {
-                    $dirParts[] = $dose;
-
-                    $doseLocal = function_exists('hms_to_local_dose')
-                        ? hms_to_local_dose($dose, (string) ($med['dosage_local_label'] ?? ''))
-                        : '';
-                    if ($doseLocal !== '') {
-                        $dirLocalParts[] = $doseLocal;
-                    } elseif (isset($doseShedHindiMap[strtolower($dose)])) {
-                        $dirLocalParts[] = $doseShedHindiMap[strtolower($dose)];
                     }
                 }
 

@@ -2395,7 +2395,16 @@ class Ipd_discharge extends BaseController
                 $upperWhen = '';
             }
 
-            // 1. FREQUENCY (OD, BD, TDS …)
+            // 1. DOSE / STRENGTH (e.g. "1 Tab", "1 Amp", "Apply Thinly", "500mg") — Dose first
+            if ($doseText !== '') {
+                $dirParts[] = $doseText;
+                $doseLocal = function_exists('hms_to_local_dose') ? hms_to_local_dose($doseText) : '';
+                if ($doseLocal !== '') {
+                    $dirLocalParts[] = $doseLocal;
+                }
+            }
+
+            // 2. FREQUENCY (OD, BD, TDS …)
             if ($freqText !== '') {
                 $upperFreq = strtoupper($freqText);
                 $dirParts[] = $freqText;
@@ -2409,7 +2418,7 @@ class Ipd_discharge extends BaseController
                 }
             }
 
-            // 2. RELATION TO FOOD / TIMING (When)
+            // 3. RELATION TO FOOD / TIMING (When)
             if ($whenText !== '') {
                 // Expand short codes to descriptive form
                 if (function_exists('hms_normalize_when_label')) {
@@ -2427,15 +2436,6 @@ class Ipd_discharge extends BaseController
                     $dirLocalParts[] = $whenHindiMap[$upperWhen];
                 } elseif (isset($doseWhenHindiMap[strtolower($whenText)])) {
                     $dirLocalParts[] = $doseWhenHindiMap[strtolower($whenText)];
-                }
-            }
-
-            // 3. DOSE / STRENGTH (e.g. "1 Tab", "Apply Thinly", "500mg")
-            if ($doseText !== '') {
-                $dirParts[] = $doseText;
-                $doseLocal = function_exists('hms_to_local_dose') ? hms_to_local_dose($doseText) : '';
-                if ($doseLocal !== '') {
-                    $dirLocalParts[] = $doseLocal;
                 }
             }
 
@@ -9383,13 +9383,6 @@ class Ipd_discharge extends BaseController
         $dirParts = [];
         $dirLocalParts = [];
 
-        if ($whenText !== '') {
-            $dirParts[] = $whenText;
-        }
-        if ($whenHindi !== '') {
-            $dirLocalParts[] = $whenHindi;
-        }
-
         if ($doseText !== '') {
             $dirParts[] = $doseText;
         }
@@ -9402,6 +9395,13 @@ class Ipd_discharge extends BaseController
         }
         if ($freqHindi !== '') {
             $dirLocalParts[] = $freqHindi;
+        }
+
+        if ($whenText !== '') {
+            $dirParts[] = $whenText;
+        }
+        if ($whenHindi !== '') {
+            $dirLocalParts[] = $whenHindi;
         }
 
         if ($cleanRemark !== '') {

@@ -373,6 +373,27 @@ $toLocalText = static function (string $input): string {
                 $dirParts = [];
                 $dirLocalParts = [];
 
+                // 1. DOSE / STRENGTH first
+                if ($dose !== '') {
+                    $dirParts[] = $dose;
+                    $doseLocal = function_exists('hms_to_local_dose')
+                        ? hms_to_local_dose($dose, (string) ($med['dosage_local_label'] ?? ''))
+                        : '';
+                    if ($doseLocal !== '') {
+                        $dirLocalParts[] = $doseLocal;
+                    }
+                }
+                // 2. FREQUENCY
+                if ($freq !== '') {
+                    $dirParts[] = $freq;
+                    $freqLocal = function_exists('hms_to_local_freq')
+                        ? hms_to_local_freq($freq, (string) ($med['dosage_freq_local_label'] ?? ''))
+                        : '';
+                    if ($freqLocal !== '') {
+                        $dirLocalParts[] = $freqLocal;
+                    }
+                }
+                // 3. RELATION TO FOOD / TIMING (When)
                 if ($when !== '') {
                     $dirParts[] = function_exists('hms_normalize_when_label') ? hms_normalize_when_label($when) : $when;
                     $whenLocal = function_exists('hms_to_local_when')
@@ -382,34 +403,7 @@ $toLocalText = static function (string $input): string {
                         $dirLocalParts[] = $whenLocal;
                     }
                 }
-                if ($remark !== '') {
-                    $upperRemark = strtoupper($remark);
-                    $dirParts[] = $upperRemark;
-                    $remarkLocal = function_exists('hms_to_local_remark') ? hms_to_local_remark($remark) : '';
-                    if ($remarkLocal !== '') {
-                        $dirLocalParts[] = $remarkLocal;
-                    }
-                }
-                $doseFreqCombined = trim($dose . ($dose !== '' && $freq !== '' ? ' ' : '') . $freq);
-                if ($doseFreqCombined !== '') {
-                    $dirParts[] = $doseFreqCombined;
-                    if ($dose !== '') {
-                        $doseLocal = function_exists('hms_to_local_dose')
-                            ? hms_to_local_dose($dose, (string) ($med['dosage_local_label'] ?? ''))
-                            : '';
-                        if ($doseLocal !== '') {
-                            $dirLocalParts[] = $doseLocal;
-                        }
-                    }
-                    if ($freq !== '') {
-                        $freqLocal = function_exists('hms_to_local_freq')
-                            ? hms_to_local_freq($freq, (string) ($med['dosage_freq_local_label'] ?? ''))
-                            : '';
-                        if ($freqLocal !== '') {
-                            $dirLocalParts[] = $freqLocal;
-                        }
-                    }
-                }
+                // 4. ROUTE OF ADMINISTRATION (non-Oral only)
                 if ($where !== '' && strcasecmp($where, 'Oral') !== 0 && strcasecmp($where, 'Oral (PO)') !== 0 && stripos($where, 'Oral (PO)') !== 0) {
                     $dirParts[] = $where;
                     $whereLocal = function_exists('hms_to_local_where')
@@ -419,11 +413,21 @@ $toLocalText = static function (string $input): string {
                         $dirLocalParts[] = $whereLocal;
                     }
                 }
+                // 5. DURATION
                 if ($days !== '') {
                     $dirParts[] = (is_numeric($days) ? $days . ' Days' : $days);
                     $daysLocal = function_exists('hms_to_local_days') ? hms_to_local_days($days) : '';
                     if ($daysLocal !== '') {
                         $dirLocalParts[] = $daysLocal;
+                    }
+                }
+                // 6. MEDICINE ADVICE / REMARKS
+                if ($remark !== '') {
+                    $upperRemark = strtoupper($remark);
+                    $dirParts[] = $upperRemark;
+                    $remarkLocal = function_exists('hms_to_local_remark') ? hms_to_local_remark($remark) : '';
+                    if ($remarkLocal !== '') {
+                        $dirLocalParts[] = $remarkLocal;
                     }
                 }
                 $directionsText = !empty($dirParts) ? implode(' | ', $dirParts) : '-';
