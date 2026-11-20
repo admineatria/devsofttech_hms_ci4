@@ -4228,41 +4228,69 @@ class Opd extends BaseController
 
         if ($painImageHtml === '' && $painIndex !== null) {
             $labels = ['No Pain', 'Mild', 'Moderate', 'Intense', 'Worst'];
-            
-            // Add debug info at top showing which pain level is selected
-            $painImageHtml = '<div style="font-size:8px;color:#666;margin-bottom:1px;">Pain Level: ' . $painIndex . ' - ' . esc($labels[$painIndex]) . '</div>';
-            
-            $painImageHtml .= '<table width="60%" border="0" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin:2px 0 2px 0;">';
-            
-            // Row 1: Arrow/checkmark indicators (PDF-safe symbols, visible in black & white)
+
+            // Crisp B&W line-art SVG emoji faces (0=No Pain .. 4=Worst) — 100% mPDF-safe
+            $buildPainFaceSvg = static function (int $level, bool $active): string {
+                $fill = $active ? '#e2e2e2' : '#ffffff';
+                $ringWidth = $active ? '3.4' : '2.4';
+                $inner = '';
+                if ($level === 0) {
+                    // Happy smile (No Pain)
+                    $inner = '<circle cx="17" cy="19" r="2.7" fill="#000"/><circle cx="31" cy="19" r="2.7" fill="#000"/>'
+                        . '<path d="M15 28 Q24 36 33 28" fill="none" stroke="#000" stroke-width="2.6" stroke-linecap="round"/>';
+                } elseif ($level === 1) {
+                    // Slight smile (Mild)
+                    $inner = '<circle cx="17" cy="19" r="2.6" fill="#000"/><circle cx="31" cy="19" r="2.6" fill="#000"/>'
+                        . '<path d="M17 30 Q24 34 31 30" fill="none" stroke="#000" stroke-width="2.5" stroke-linecap="round"/>';
+                } elseif ($level === 2) {
+                    // Neutral face (Moderate)
+                    $inner = '<circle cx="17" cy="19" r="2.6" fill="#000"/><circle cx="31" cy="19" r="2.6" fill="#000"/>'
+                        . '<line x1="17" y1="31" x2="31" y2="31" stroke="#000" stroke-width="2.5" stroke-linecap="round"/>';
+                } elseif ($level === 3) {
+                    // Sad / Frown (Intense)
+                    $inner = '<circle cx="17" cy="19" r="2.6" fill="#000"/><circle cx="31" cy="19" r="2.6" fill="#000"/>'
+                        . '<path d="M16 33 Q24 27 32 33" fill="none" stroke="#000" stroke-width="2.6" stroke-linecap="round"/>';
+                } else {
+                    // Scrunched eyes > < + open pain mouth (Worst)
+                    $inner = '<path d="M13 16 L20 19.5 L13 23" fill="none" stroke="#000" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>'
+                        . '<path d="M35 16 L28 19.5 L35 23" fill="none" stroke="#000" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>'
+                        . '<path d="M17 34 Q24 26 31 34 Q24 32 17 34 Z" fill="none" stroke="#000" stroke-width="2.4" stroke-linejoin="round"/>';
+                }
+                $svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="32" height="32">'
+                    . '<circle cx="24" cy="24" r="21" fill="' . $fill . '" stroke="#000000" stroke-width="' . $ringWidth . '"/>'
+                    . $inner
+                    . '</svg>';
+                return 'data:image/svg+xml;base64,' . base64_encode($svg);
+            };
+
+            $arrowSvgDataUri = 'data:image/svg+xml;base64,' . base64_encode(
+                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 10" width="10" height="8">'
+                . '<polygon points="1,1 13,1 7,9" fill="#000000"/>'
+                . '</svg>'
+            );
+
+            $painImageHtml = '<div style="font-size:8.5px;color:#333;font-weight:700;margin-bottom:2px;">Pain Scale : ' . $painIndex . ' - ' . esc($labels[$painIndex]) . '</div>';
+            $painImageHtml .= '<table width="62%" border="0" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin:1px 0 2px 0;">';
+
+            // Row 1: Crisp SVG pointer triangle above selected face
             $painImageHtml .= '<tr>';
             for ($i = 0; $i <= 4; $i++) {
                 $active = ($painIndex === $i);
-                $indicator = $active ? '&#9660;' : ''; // Down-pointing triangle (▼)
-                $fontSize = $active ? '12px' : '10px';
-                $painImageHtml .= '<td width="20%" style="text-align:center;height:14px;font-size:' . $fontSize . ';font-weight:700;line-height:1;">' . $indicator . '</td>';
+                $indicator = $active ? '<img src="' . $arrowSvgDataUri . '" width="10" height="8" style="display:inline-block;" />' : '&nbsp;';
+                $painImageHtml .= '<td width="20%" style="text-align:center;height:10px;line-height:1;padding-bottom:1px;">' . $indicator . '</td>';
             }
             $painImageHtml .= '</tr>';
-            
-            // Row 2: Number boxes with bold border and shading for selected (visible in B&W)
+
+            // Row 2: Emoji faces (B&W line-art vector SVGs)
             $painImageHtml .= '<tr>';
             for ($i = 0; $i <= 4; $i++) {
                 $active = ($painIndex === $i);
-                $bg = $active ? '#cccccc' : '#ffffff'; // Medium gray for selected (visible in B&W)
-                $borderColor = '#000000';
-                $borderWidth = $active ? '2px' : '1px';
-                $color = '#000000';
-                $painImageHtml .= '<td width="20%" style="text-align:center;border:' . $borderWidth . ' solid ' . $borderColor . ';background:' . $bg . ';color:' . $color . ';font-size:10px;font-weight:' . ($active ? '700' : '500') . ';padding:3px 0;">' . $i . '</td>';
-            }
-            $painImageHtml .= '</tr>';
-            
-            // Row 3: Labels with bold for selected
-            $painImageHtml .= '<tr>';
-            for ($i = 0; $i <= 4; $i++) {
-                $active = ($painIndex === $i);
-                $fontWeight = $active ? '700' : '400';
-                $fontSize = $active ? '7px' : '7px';
-                $painImageHtml .= '<td width="20%" style="text-align:center;color:#000000;font-size:' . $fontSize . ';line-height:1.3;padding-top:2px;font-weight:' . $fontWeight . ';">' . esc($labels[$i]) . '</td>';
+                $cellBorder = $active ? 'border:1.5px solid #000000;background:#f2f2f2;border-radius:4px;' : 'border:1px solid transparent;';
+                $faceUri = $buildPainFaceSvg($i, $active);
+                $painImageHtml .= '<td width="20%" style="text-align:center;padding:3px 2px 2px 2px;' . $cellBorder . '">'
+                    . '<img src="' . $faceUri . '" width="28" height="28" style="display:inline-block;" />'
+                    . '<div style="font-size:8px;color:#000000;font-weight:' . ($active ? '700' : '500') . ';line-height:1.2;margin-top:2px;">' . $i . ' - ' . esc($labels[$i]) . '</div>'
+                    . '</td>';
             }
             $painImageHtml .= '</tr></table>';
         }

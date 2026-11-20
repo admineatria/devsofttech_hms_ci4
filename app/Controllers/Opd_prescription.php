@@ -2359,7 +2359,7 @@ class Opd_prescription extends BaseController
             return $this->response->setJSON(['rows' => []]);
         }
 
-        $fields = $this->db->getFieldNames($table);
+        $fields = $this->ensureOpdMedMasterRemarkColumn($table);
         $genericField = $this->resolveFirstField($fields, ['genericname', 'generic_name']);
         $saltField = $this->resolveFirstField($fields, ['salt_name', 'sal_name', 'salt', 'saltname']);
         if ($genericField === null && $saltField === null) {
@@ -2977,7 +2977,7 @@ class Opd_prescription extends BaseController
             ]);
         }
 
-        $fields = $this->db->getFieldNames($table);
+        $fields = $this->ensureOpdMedMasterRemarkColumn($table);
         $genericField = $this->resolveFirstField($fields, ['genericname', 'generic_name']);
         $saltField = $this->resolveFirstField($fields, ['salt_name', 'sal_name', 'salt', 'saltname']);
         $companyField = $this->resolveFirstField($fields, ['company_name', 'company']);
@@ -3030,6 +3030,8 @@ class Opd_prescription extends BaseController
             $savedId = (int) $this->db->insertID();
             $message = 'Medicine added';
         }
+
+        $this->clearMedicineSearchCache();
 
         return $this->response->setJSON([
             'update' => 1,
@@ -9600,7 +9602,7 @@ class Opd_prescription extends BaseController
             return $this->response->setJSON(['rows' => []]);
         }
 
-        $fields = $this->db->getFieldNames($table);
+        $fields = $this->ensureOpdMedMasterRemarkColumn($table);
         $idField = in_array('id', $fields, true) ? 'id' : null;
         $nameField = in_array('item_name', $fields, true) ? 'item_name' : null;
         $formField = in_array('formulation', $fields, true) ? 'formulation' : null;
@@ -9610,7 +9612,7 @@ class Opd_prescription extends BaseController
         $whereField = $this->resolveFirstField($fields, ['dosage_where']);
         $daysField = $this->resolveFirstField($fields, ['no_of_days']);
         $qtyField = $this->resolveFirstField($fields, ['qty']);
-        $remarkField = $this->resolveFirstField($fields, ['remark']);
+        $remarkField = $this->resolveFirstField($fields, ['remark', 'med_remark', 'remarks', 'advice']);
         $saltField = $this->resolveFirstField($fields, ['genericname', 'salt_name']);
 
         if ($idField === null || $nameField === null) {
@@ -9647,7 +9649,7 @@ class Opd_prescription extends BaseController
         }
 
         $userId = (int) ($this->getCurrentUserId() ?? 0);
-        $cacheKey = 'medicine_search_v6_' . md5(json_encode([
+        $cacheKey = 'medicine_search_v7_' . md5(json_encode([
             'q' => strtoupper($q),
             'scope' => $scope,
             'user' => $userId,
@@ -10507,6 +10509,46 @@ class Opd_prescription extends BaseController
         ]);
     }
 
+    /**
+     * Ensure `remark` column exists on `opd_med_master` so Medicine Advice / Remarks
+     * persists as a reusable master default like frequency/when/route.
+     *
+     * @return list<string>
+     */
+    private function ensureOpdMedMasterRemarkColumn(string $table): array
+    {
+        static $checked = [];
+
+        $fields = $this->db->getFieldNames($table);
+        if (isset($checked[$table])) {
+            return $fields;
+        }
+        $checked[$table] = true;
+
+        if ($this->resolveFirstField($fields, ['remark', 'med_remark', 'remarks', 'advice']) === null) {
+            try {
+                $this->db->query('ALTER TABLE `' . $table . '` ADD COLUMN `remark` VARCHAR(255) NULL DEFAULT NULL');
+                $fields = $this->db->getFieldNames($table);
+            } catch (\Throwable $e) {
+                log_message('warning', 'Auto-add remark column to ' . $table . ' skipped: ' . $e->getMessage());
+            }
+        }
+
+        return $fields;
+    }
+
+    private function clearMedicineSearchCache(): void
+    {
+        try {
+            cache()->deleteMatching('medicine_search_*');
+        } catch (\Throwable $e) {
+            // Fallback to file unlink below.
+        }
+        foreach (glob(WRITEPATH . 'cache/medicine_search_*') ?: [] as $cacheFile) {
+            @unlink($cacheFile);
+        }
+    }
+
     private function syncMedicineMasterDefaults(int $medId, array $defaults): void
     {
         if ($medId <= 0) {
@@ -10518,7 +10560,7 @@ class Opd_prescription extends BaseController
             return;
         }
 
-        $fields = $this->db->getFieldNames($table);
+        $fields = $this->ensureOpdMedMasterRemarkColumn($table);
         if (! in_array('id', $fields, true)) {
             return;
         }
@@ -10531,7 +10573,7 @@ class Opd_prescription extends BaseController
             'dosage_where' => $this->resolveFirstField($fields, ['dosage_where']),
             'no_of_days' => $this->resolveFirstField($fields, ['no_of_days']),
             'qty' => $this->resolveFirstField($fields, ['qty']),
-            'remark' => $this->resolveFirstField($fields, ['remark']),
+            'remark' => $this->resolveFirstField($fields, ['remark', 'med_remark', 'remarks', 'advice']),
         ];
 
         $update = [];
@@ -10558,9 +10600,7 @@ class Opd_prescription extends BaseController
         }
 
         $this->db->table($table)->where('id', $medId)->update($update);
-        foreach (glob(WRITEPATH . 'cache/medicine_search_*') ?: [] as $cacheFile) {
-            @unlink($cacheFile);
-        }
+        $this->clearMedicineSearchCache();
     }
 
     /**

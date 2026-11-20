@@ -1116,7 +1116,7 @@
                                             <th>Diagnosis</th>
                                             <th style="width:120px">Duration</th>
                                             <th style="width:110px">Date</th>
-                                            <th style="width:24px"></th>
+                                            <th style="width:66px"></th>
                                         </tr>
                                     </thead>
                                     <tbody id="diagnosis_tbody"></tbody>
@@ -6252,13 +6252,16 @@
                 )
             );
 
-            // Remove button
-            $tr.append(
-                $('<td class="p-1 text-center">').append(
-                    $('<button type="button" class="btn btn-sm text-danger p-0 btn-remove-diagnosis" style="line-height:1;font-size:.9rem">')
-                        .attr('data-idx', idx).html('&times;')
-                )
-            );
+            // Action column: Update button (green square) + Remove button (red square) — mirrors Complaint
+            var $tdAction = $('<td class="p-1 text-center text-nowrap">');
+            var $updateBtn = $('<button type="button" class="btn btn-sm btn-outline-success btn-update-opd-diagnosis p-0 me-1" title="Save / Update this diagnosis" style="width:26px;height:26px;line-height:24px;font-size:.88rem;">')
+                .attr('data-idx', idx)
+                .html('<i class="bi bi-arrow-repeat"></i>');
+            var $removeBtn = $('<button type="button" class="btn btn-sm btn-outline-danger btn-remove-diagnosis p-0" title="Remove this diagnosis" style="width:26px;height:26px;line-height:24px;font-size:.88rem;">')
+                .attr('data-idx', idx)
+                .html('<i class="bi bi-trash"></i>');
+            $tdAction.append($updateBtn).append($removeBtn);
+            $tr.append($tdAction);
 
             $tbody.append($tr);
         });
@@ -6312,6 +6315,43 @@
             // Move to duration input in same row
             $(this).closest('tr').find('.diag-dur-input').trigger('focus');
         }
+    });
+
+    $(document).on('click', '.btn-update-opd-diagnosis', function() {
+        var $btn = $(this);
+        var idx = parseInt($btn.attr('data-idx'), 10);
+        var item = selectedDiagnosisItems[idx];
+        if (!item) return;
+
+        var $tr = $('#diagnosis_tbody tr[data-idx="' + idx + '"]');
+        if ($tr.length) {
+            item.term = ($tr.find('.diagnosis-name-input').val() || '').trim();
+            item.duration = ($tr.find('.diag-dur-input').val() || '').trim();
+            item.date = ($tr.find('.diag-date-input').val() || '').trim();
+        }
+
+        if (!item.term) {
+            setStatus('error', 'Please enter a diagnosis name');
+            $tr.find('.diagnosis-name-input').trigger('focus');
+            return;
+        }
+
+        syncDiagnosisJson();
+        markDirty('Diagnosis updated');
+
+        var origHtml = '<i class="bi bi-arrow-repeat"></i>';
+        $btn.prop('disabled', true).html('<i class="bi bi-arrow-repeat spin"></i>');
+        savePrescription(false, function(ok) {
+            $btn.prop('disabled', false);
+            if (ok) {
+                $btn.removeClass('btn-outline-success').addClass('btn-success').html('<i class="bi bi-check-lg text-white"></i>');
+                setTimeout(function() {
+                    $btn.removeClass('btn-success').addClass('btn-outline-success').html(origHtml);
+                }, 1200);
+            } else {
+                $btn.html(origHtml);
+            }
+        });
     });
 
     // Duration delegation for diagnosis table
