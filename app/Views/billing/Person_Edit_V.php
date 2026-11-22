@@ -117,6 +117,14 @@
                                     autocomplete="off" maxlength="14" <?= $abhaVerifiedLocked ? 'readonly' : '' ?>>
                             </div>
                         </div>
+                        <div class="col-md-3">
+                            <div class="form-group">
+                                <label>ABHA Address</label>
+                                <input class="form-control input-sm" name="input_abha_address" id="input_abha_address"
+                                    value="<?= esc($abhaAddress) ?>" placeholder="e.g. name@abdm" type="text"
+                                    autocomplete="off" maxlength="100" <?= ($abhaVerifiedLocked && $abhaAddress !== '') ? 'readonly' : '' ?>>
+                            </div>
+                        </div>
                         <div class="col-md-2">
                             <div class="form-group">
                                 <label>Phone Number</label>
@@ -128,7 +136,7 @@
                         <div class="col-md-12">
                             <div class="alert alert-light border mt-2 mb-1">
                                 <div class="row">
-                                    <div class="col-md-3"><strong>ABHA Address:</strong> <?= $abhaAddress !== '' ? esc($abhaAddress) : '-' ?></div>
+                                    <div class="col-md-3"><strong>ABHA Address:</strong> <span id="abha_address_display"><?= $abhaAddress !== '' ? esc($abhaAddress) : '-' ?></span></div>
                                     <div class="col-md-3"><strong>Status:</strong> <?= $abhaVerifiedStatus !== '' ? esc($abhaVerifiedStatus) : 'UNAVAILABLE' ?></div>
                                     <div class="col-md-3"><strong>Type:</strong> <?= $abhaVerificationType !== '' ? esc($abhaVerificationType) : '-' ?></div>
                                     <div class="col-md-3"><strong>Linked At:</strong> <?= $abhaLinkedAt !== '' ? esc($abhaLinkedAt) : '-' ?></div>
@@ -274,7 +282,7 @@
                         <div class="col-md-3">
                             <div class="form-group">
                                 <label>City</label>
-                                <input class="form-control input-sm" name="input_city" placeholder="City"
+                                <input class="form-control input-sm" name="input_city" id="input_city" placeholder="City"
                                     value="<?=$data[0]->city ?>" type="text">
                             </div>
                         </div>
@@ -290,15 +298,35 @@
                         <div class="col-md-3">
                             <div class="form-group">
                                 <label>District</label>
-                                <input class="form-control input-sm" name="input_district" placeholder="District"
-                                    type="text" autocomplete="on" value="<?=$data[0]->district ?>">
+                                <input class="form-control input-sm" name="input_district" id="input_district"
+                                    placeholder="Type to search or add new…" type="text" autocomplete="off"
+                                    value="<?= esc((string) ($data[0]->district ?? '')) ?>">
+                                <small class="text-muted">Type to search; unlisted districts can be entered freely.</small>
                             </div>
                         </div>
                         <div class="col-md-3">
                             <div class="form-group">
                                 <label>State</label>
-                                <input class="form-control input-sm" name="input_state" placeholder="State" type="text"
-                                    autocomplete="on" value="<?=$data[0]->state ?>">
+                                <?php
+                                    $currentState = trim((string) ($data[0]->state ?? ''));
+                                    $stateMatched = false;
+                                ?>
+                                <select class="form-select form-control input-sm" name="input_state" id="input_state">
+                                    <option value="">— Select State —</option>
+                                    <?php foreach (($india_states ?? []) as $st): ?>
+                                        <?php
+                                            $stName = (string) ($st['state_name'] ?? '');
+                                            $isSelected = $currentState !== '' && strcasecmp($stName, $currentState) === 0;
+                                            if ($isSelected) {
+                                                $stateMatched = true;
+                                            }
+                                        ?>
+                                        <option value="<?= esc($stName) ?>" <?= $isSelected ? 'selected' : '' ?>><?= esc($stName) ?></option>
+                                    <?php endforeach; ?>
+                                    <?php if ($currentState !== '' && ! $stateMatched): ?>
+                                        <option value="<?= esc($currentState) ?>" selected><?= esc($currentState) ?></option>
+                                    <?php endif; ?>
+                                </select>
                             </div>
                         </div>
                     </div>
@@ -447,6 +475,11 @@ $(document).ready(function() {
             var title = 'Please Attention';
             var msg = isOk ? (resp.showcontent || 'Updated.') : (resp.error_text || 'Update failed.');
 
+            if (isOk) {
+                var updatedAbhaAddr = String($('#input_abha_address').val() || '').trim();
+                $('#abha_address_display').text(updatedAbhaAddr !== '' ? updatedAbhaAddr : '-');
+            }
+
             if (typeof notify === 'function') {
                 notify(isOk ? 'success' : 'error', title, msg);
             } else {
@@ -454,6 +487,41 @@ $(document).ready(function() {
             }
         });
     })
+
+    if ($.fn && typeof $.fn.autocomplete === 'function') {
+        $("#input_city").autocomplete({
+            source: "<?= base_url('billing/patient/city') ?>",
+            minLength: 3,
+            autofocus: true,
+            select: function(event, ui) {
+                if (ui.item && ui.item.l_district) {
+                    $("#input_district").val(ui.item.l_district);
+                }
+                var stateVal = ((ui.item && ui.item.l_state) || '').trim().toUpperCase();
+                var $stateSelect = $("#input_state");
+                var matched = false;
+                $stateSelect.find('option').each(function() {
+                    if ($(this).val().toUpperCase() === stateVal) {
+                        $stateSelect.val($(this).val());
+                        matched = true;
+                        return false;
+                    }
+                });
+                if (!matched && stateVal !== '') {
+                    $stateSelect.append($('<option>').val(ui.item.l_state).text(ui.item.l_state).prop('selected', true));
+                }
+            }
+        });
+
+        $("#input_district").autocomplete({
+            source: "<?= base_url('billing/patient/district_list') ?>",
+            minLength: 2,
+            select: function(event, ui) {
+                $("#input_district").val(ui.item.value);
+                return false;
+            }
+        });
+    }
 
     $("#chk_age").on("click", function() {
         if (this.checked) {

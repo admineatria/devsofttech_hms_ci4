@@ -107,8 +107,15 @@
                                                     <input class="form-control" name="input_abha_id" id="input_abha_id"
                                                         placeholder="14-digit ABHA ID" type="text" autocomplete="off"
                                                         maxlength="14" data-inputmask='"mask": "99999999999999"' data-mask>
-                                                    <input type="hidden" name="input_abha_address" id="input_abha_address" value="">
                                                     <div id="abha_id_feedback" class="mt-1" style="display:none;"></div>
+                                                </div>
+                                            </div>
+                                            <div class="col-md-3">
+                                                <div class="form-group">
+                                                    <label class="form-label">ABHA Address</label>
+                                                    <input class="form-control" name="input_abha_address" id="input_abha_address"
+                                                        placeholder="e.g. name@abdm" type="text" autocomplete="off" maxlength="100">
+                                                    <div id="abha_address_feedback" class="mt-1" style="display:none;"></div>
                                                 </div>
                                             </div>
                                             <div class="col-md-3">
@@ -1790,10 +1797,11 @@
         /* ===== END ABHA REGISTRATION WIZARD ===== */
 
         var isAbhaDuplicateConflict = false;
+        var isAbhaAddressDuplicateConflict = false;
         var isAadhaarDuplicateConflict = false;
 
         function updateRegisterButtonState() {
-            if (isAbhaDuplicateConflict || isAadhaarDuplicateConflict) {
+            if (isAbhaDuplicateConflict || isAbhaAddressDuplicateConflict || isAadhaarDuplicateConflict) {
                 $('#RegisterPatient').prop('disabled', true);
             } else {
                 $('#RegisterPatient').prop('disabled', false);
@@ -1967,6 +1975,52 @@
             }, 'json');
         }
 
+        function validateAbhaAddressUniqueness() {
+            var rawVal = ($('#input_abha_address').val() || '').toString().trim();
+            if (rawVal === '') {
+                isAbhaAddressDuplicateConflict = false;
+                $('#input_abha_address').removeClass('is-invalid is-valid');
+                $('#abha_address_feedback').hide().empty();
+                updateRegisterButtonState();
+                return;
+            }
+
+            if (rawVal.indexOf('@') === -1 || rawVal.length < 4) {
+                isAbhaAddressDuplicateConflict = false;
+                $('#input_abha_address').removeClass('is-invalid is-valid');
+                $('#abha_address_feedback').hide().empty();
+                updateRegisterButtonState();
+                return;
+            }
+
+            var csrf = getCsrfData();
+            var postData = {
+                input_abha_id: rawVal
+            };
+            postData[csrf.name] = csrf.value;
+
+            $.post('<?= base_url('billing/patient/check_abha_unique') ?>', postData, function(resp) {
+                if (resp && resp.is_unique === false) {
+                    isAbhaAddressDuplicateConflict = true;
+                    $('#input_abha_address').addClass('is-invalid').removeClass('is-valid');
+                    var p = resp.conflict_patient || {};
+                    var conflictHtml = '<div class="alert alert-danger py-1 px-2 mb-0 small">' +
+                        '<i class="bi bi-shield-fill-exclamation me-1"></i><strong>ABHA Address Already Registered!</strong><br/>' +
+                        'Linked to: <strong>' + (p.p_fname || 'Existing Patient') + '</strong> (' + (p.p_code || '') + ')<br/>' +
+                        '<a href="' + (p.profile_url || '#') + '" class="btn btn-xs btn-outline-danger mt-1" onclick="event.preventDefault(); load_form(\'' + p.profile_url + '\', \'Patient Record\');">' +
+                        '<i class="bi bi-person-badge me-1"></i>View Existing Patient Profile</a>' +
+                        '</div>';
+                    $('#abha_address_feedback').html(conflictHtml).show();
+                    updateRegisterButtonState();
+                } else {
+                    isAbhaAddressDuplicateConflict = false;
+                    $('#input_abha_address').removeClass('is-invalid').addClass('is-valid');
+                    $('#abha_address_feedback').hide().empty();
+                    updateRegisterButtonState();
+                }
+            }, 'json');
+        }
+
         $('#input_abha_id').on('change blur input', function() {
             var abhaId = ($(this).val() || '').toString().trim();
             if (abhaId !== '') {
@@ -1977,6 +2031,18 @@
                 $('#search_result_update').html('');
             }
             validateAbhaUniqueness();
+        });
+
+        $('#input_abha_address').on('change blur input', function() {
+            var abhaAddress = ($(this).val() || '').toString().trim();
+            if (abhaAddress !== '') {
+                refreshAdvancedSearchResult({
+                    input_abha_address: abhaAddress
+                });
+            } else if (($('#input_abha_id').val() || '').toString().trim() === '') {
+                $('#search_result_update').html('');
+            }
+            validateAbhaAddressUniqueness();
         });
 
         $('#input_udai').on('blur input', function() {

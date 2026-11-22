@@ -133,11 +133,11 @@ class Patient extends BaseController
 				->with('error', $referByError);
 		}
 
-		// Enforce unique ABHA ID across patients
-		if ($abhaId !== '') {
-			$conflictAbha = $this->findPatientByAbha($abhaId);
+		// Enforce unique ABHA ID and ABHA Address across patients
+		if ($abhaId !== '' || $abhaAddress !== '') {
+			$conflictAbha = \App\Libraries\Abdm\AbhaDemographicValidator::checkUniqueness($abhaId, $abhaAddress, null, $this->db);
 			if ($conflictAbha !== null) {
-				$msg = 'This ABHA ID is already linked to patient ' . ($conflictAbha['p_code'] ?? '') . ' (' . ($conflictAbha['p_fname'] ?? '') . '). ABHA ID must be unique to one person.';
+				$msg = $conflictAbha['error_text'];
 				if ($isAjax) {
 					return $this->response->setJSON([
 						'insertid' => 0,
@@ -1235,6 +1235,15 @@ class Patient extends BaseController
 
 		$data['refer_master'] = $this->getActiveReferMasters();
 
+		$data['india_states'] = [];
+		if ($this->db->tableExists('india_state')) {
+			$data['india_states'] = $this->db->table('india_state')
+				->select('id, state_name')
+				->orderBy('state_name', 'ASC')
+				->get()
+				->getResultArray();
+		}
+
 		$sql = "select * from tag_master  Order by tag_name";
 		$query = $this->db->query($sql);
 		$data['tag_master'] = $query->getResult();
@@ -1418,9 +1427,14 @@ class Patient extends BaseController
 				$data['estimate_dob'] = $existingPatient['estimate_dob'];
 			}
 			$abhaId = trim((string) ($existingPatient['abha_id'] ?? $existingPatient['abha_no'] ?? $existingPatient['abha'] ?? $existingPatient['abha_address'] ?? $abhaId));
+			$existingAbhaAddress = trim((string) ($existingPatient['abha_address'] ?? ''));
+			if ($existingAbhaAddress !== '') {
+				$abhaAddress = $existingAbhaAddress;
+			}
 		}
 
-		$this->applyPatientAbhaFieldValues($data, $abhaId, $abhaAddress);
+		$abhaAddressPosted = $this->request->getPost('input_abha_address') !== null;
+		$this->applyPatientAbhaFieldValues($data, $abhaId, $abhaAddress, $abhaAddressPosted);
 
 		if ($chk_age === 'on') {
 			$data['age'] = $age_year;
@@ -4887,7 +4901,7 @@ class Patient extends BaseController
 		}
 	}
 
-	private function applyPatientAbhaFieldValues(array &$data, string $abhaId, string $abhaAddress = ''): void
+	private function applyPatientAbhaFieldValues(array &$data, string $abhaId, string $abhaAddress = '', bool $allowEmptyAbhaAddress = false): void
 	{
 		$fields = $this->db->tableExists('patient_master') ? ($this->db->getFieldNames('patient_master') ?? []) : [];
 
@@ -4900,7 +4914,7 @@ class Patient extends BaseController
 			}
 		}
 
-		if (in_array('abha_address', $fields, true) && $abhaAddress !== '') {
+		if (in_array('abha_address', $fields, true) && ($abhaAddress !== '' || $allowEmptyAbhaAddress)) {
 			$data['abha_address'] = $abhaAddress;
 		}
 	}
