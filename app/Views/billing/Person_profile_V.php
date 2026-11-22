@@ -337,40 +337,13 @@
                                     <div class="col-lg-3 col-md-4 label">Address</div>
                                     <div class="col-lg-9 col-md-8"><?=$data[0]->add1?> <?=$data[0]->city ?> <?=$data[0]->district ?> <?=$data[0]->state ?> <?=$data[0]->zip ?></div>
                                 </div>
-
-                                <h5 class="card-title">Quick Update</h5>
-                                <div class="row g-2 align-items-end">
-                                    <div class="col-lg-6">
-                                        <label class="form-label">Aadhar No.</label>
-                                        <div class="input-group input-group-sm">
-                                            <input class="form-control" type="text" name="input_Aadhar" id="input_Aadhar" value="<?= trim((string) ($data[0]->udai_last4 ?? '')) !== '' ? 'XXXXXXXX' . esc((string) $data[0]->udai_last4) : '' ?>">
-                                            <button type="button" id="btn_update_aadhar" class="btn btn-info">Update</button>
-                                        </div>
-                                    </div>
-                                    <?php if (!$isAbhaLinkedAndVerified) : ?>
-                                    <div class="col-lg-6">
-                                        <label class="form-label">ABHA ID</label>
-                                        <div class="input-group input-group-sm">
-                                            <input class="form-control" type="text" name="input_abha_id" id="input_abha_id"
-                                                   value="<?= esc($patientAbhaId) ?>" maxlength="17"
-                                                   placeholder="14-digit or xx-xxxx-xxxx-xxxx">
-                                            <button type="button" id="btn_update_abha" class="btn btn-info">Save</button>
-                                            <button type="button" class="btn btn-outline-primary" title="Link via OTP"
-                                                onclick="openAbhaOtpModal(<?= (int)$data[0]->id ?>,'<?= esc($patientAbhaId) ?>','<?= esc($data[0]->mphone1 ?? '') ?>')">
-                                                <i class="bi bi-person-check"></i>
-                                            </button>
-                                        </div>
-                                        <div class="form-text">Type to set manually, or use <i class="bi bi-person-check"></i> for OTP flow.</div>
-                                    </div>
-                                    <?php endif; ?>
-                                    <div class="col-lg-6">
-                                        <button type="button" class="btn btn-warning btn-sm mt-4" onclick="load_form('<?= base_url('billing/patient/show_cards') ?>/<?=$data[0]->id?>/1');">Insurance Update</button>
-                                    </div>
-                                </div>
                             </div>
 
                             <div class="tab-pane fade profile-edit pt-3" id="profile-insurance" role="tabpanel">
-                                <h5 class="card-title">Insurance Details</h5>
+                                <div class="d-flex justify-content-between align-items-center mb-3">
+                                    <h5 class="card-title mb-0 py-0">Insurance Details</h5>
+                                    <button type="button" class="btn btn-warning btn-sm" onclick="load_form('<?= base_url('billing/patient/show_cards') ?>/<?=$data[0]->id?>/1');">Insurance Update</button>
+                                </div>
                                 <?php if($data[0]->insurance_id>0) {  ?>
                                 <div class="row">
                                     <div class="col-lg-3 col-md-4 label">Company</div>
@@ -593,45 +566,6 @@ $(document).ready(function() {
         var p_id = getPatientIdOrWarn();
         if (p_id === null) return;
         load_form('<?= base_url('Opd/addopd') ?>/' + p_id);
-    });
-
-    $('#btn_update_aadhar').off('click.personProfile').on('click.personProfile', function() {
-        var p_id = $('#p_id').val();
-        var udai = $('#input_Aadhar').val();
-        var csrf_name = '<?= csrf_token() ?>';
-        var csrf_value = $('input[name="<?= csrf_token() ?>"]').first().val() || '<?= csrf_hash() ?>';
-
-        if (confirm("Are you sure Update Aadhar No.")) {
-            $.post('<?= base_url('billing/patient/update_aadhar') ?>', {
-                "p_id": p_id,
-                "udai": udai,
-                [csrf_name]: csrf_value
-            }, function(data) {
-                load_form('<?= base_url('billing/patient/person_record') ?>/' + p_id);
-            });
-        }
-    });
-
-    $('#btn_update_abha').off('click.personProfile').on('click.personProfile', function() {
-        var p_id = $('#p_id').val();
-        var abha_id = ($('#input_abha_id').val() || '').trim();
-        var csrf_name = '<?= csrf_token() ?>';
-        var csrf_value = $('input[name="<?= csrf_token() ?>"]').first().val() || '<?= csrf_hash() ?>';
-
-        if (abha_id !== '' && !/^\d{14}$/.test(abha_id)) {
-            alert('ABHA ID must be a 14-digit number.');
-            return;
-        }
-
-        if (confirm("Are you sure Update ABHA ID.")) {
-            $.post('<?= base_url('billing/patient/update_abha') ?>', {
-                "p_id": p_id,
-                "abha_id": abha_id,
-                [csrf_name]: csrf_value
-            }, function(data) {
-                load_form('<?= base_url('billing/patient/person_record') ?>/' + p_id);
-            });
-        }
     });
 
     $('#btn_inc_opd').off('click.personProfile').on('click.personProfile', function() {

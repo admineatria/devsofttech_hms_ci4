@@ -1,4 +1,3 @@
-{{!-- Reusable ABHA OTP Link Modal --}}
 <?php
 /**
  * Partial: ABHA OTP Link Modal
