@@ -2065,6 +2065,7 @@ class Opd extends BaseController
             }
 
             try {
+                @ini_set('pcre.backtrack_limit', '5000000');
                 $mpdf = new Mpdf([
                     'mode'             => 'utf-8',
                     'format'           => 'A4',
@@ -2300,6 +2301,7 @@ class Opd extends BaseController
                 ->setBody($debugOutput);
         }
 
+        @ini_set('pcre.backtrack_limit', '5000000');
         $opdCode = (string) ($data['opd_master'][0]->opd_code ?? ('OPD-' . $opdId));
         $mpdf->SetTitle('OPD Prescription ' . $opdCode);
         $mpdf->WriteHTML($html);
@@ -4800,26 +4802,121 @@ class Opd extends BaseController
             return $html;
         }
 
-        $plainText = html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-        $textLength = strlen((string) $plainText);
-        $lineBreakCount = substr_count(strtolower($html), '<br');
-        $rowCount = substr_count(strtolower($html), '<tr');
+        // Measure only body content (exclude header/footer/style blocks) so header tables don't skew counts.
+        $bodyOnly = (string) preg_replace('/<\s*(style|htmlpageheader|htmlpagefooter)\b[^>]*>.*?<\s*\/\s*\1\s*>/is', '', $html);
+        $plainText = html_entity_decode(strip_tags($bodyOnly), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $plainText = trim((string) preg_replace('/\s+/', ' ', $plainText));
+        $textLength = strlen($plainText);
+        $lineBreakCount = substr_count(strtolower($bodyOnly), '<br');
+        $rowCount = substr_count(strtolower($bodyOnly), '<tr');
+        $blockCount = substr_count(strtolower($bodyOnly), 'opd-block-gap');
 
-        // When content has 8 or more rows, or substantial length, apply compact font size CSS only.
-        // Flow the setting naturally: never alter .RxPlace position, top, left, width, or page margins.
-        $looksLong = $rowCount >= 8 || $lineBreakCount >= 18 || $textLength > 900;
-        if (! $looksLong) {
+        $hasAbsoluteRxPlace = preg_match('/\.rxplace\s*\{[^}]*position\s*:\s*(?:absolute|fixed)\b/is', $html) === 1;
+        $looksLong = $rowCount >= 7 || $lineBreakCount >= 14 || $textLength > 750 || $blockCount >= 7;
+
+        if (! $looksLong && ! $hasAbsoluteRxPlace) {
             return $html;
         }
 
-        $guardCss = '<style>'
-            . '.RxPlace table, .rxplace table { font-size: 10px !important; margin-top: 2px !important; margin-bottom: 2px !important; }'
-            . '.RxPlace th, .rxplace th, .RxPlace td, .rxplace td { font-size: 10px !important; padding: 2.5px 5px !important; }'
-            . '.RxPlace table p, .rxplace table p, .RxPlace p, .rxplace p { font-size: 9.5px !important; line-height: 1.25 !important; margin-top: 0 !important; margin-bottom: 2px !important; }'
-            . '.RxPlace br, .rxplace br { margin-bottom: 2px !important; }'
-            . '</style>';
+        $cssToMm = static function (string $val): ?float {
+            $val = trim(strtolower($val));
+            if ($val === '' || $val === 'auto') {
+                return null;
+            }
+            if (preg_match('/^(-?\d+(?:\.\d+)?)\s*(mm|cm|in|px|pt)?$/', $val, $m) !== 1) {
+                return null;
+            }
+            $num = (float) $m[1];
+            $unit = $m[2] ?? 'mm';
+            return match ($unit) {
+                'cm' => $num * 10.0,
+                'in' => $num * 25.4,
+                'px' => $num * 0.264583,
+                'pt' => $num * 0.352778,
+                default => $num,
+            };
+        };
 
-        return $html . "\n" . $guardCss;
+        $guardRules = [];
+
+        // In mPDF, position:absolute / fixed containers CANNOT paginate across pages and
+        // will be clipped or dropped completely when content overflows Page 1.
+        // Convert .RxPlace to normal flow while preserving its exact left/top/width geometry.
+        if ($hasAbsoluteRxPlace && $looksLong) {
+            $pageMarginLeftMm = 5.0;
+            $pageMarginTopMm = 5.0;
+            if (preg_match('/@page\s*\{([^}]*)\}/is', $html, $pageMatch) === 1) {
+                $pageCss = (string) $pageMatch[1];
+                if (preg_match('/margin-left\s*:\s*([^;]+)/i', $pageCss, $mlMatch) === 1) {
+                    $parsed = $cssToMm($mlMatch[1]);
+                    if ($parsed !== null) {
+                        $pageMarginLeftMm = $parsed;
+                    }
+                }
+                if (preg_match('/margin-top\s*:\s*([^;]+)/i', $pageCss, $mtMatch) === 1) {
+                    $parsed = $cssToMm($mtMatch[1]);
+                    if ($parsed !== null) {
+                        $pageMarginTopMm = $parsed;
+                    }
+                }
+            }
+
+            $rxLeftMm = null;
+            $rxTopMm = null;
+            $rxWidthCss = '';
+            if (preg_match('/\.rxplace\s*\{([^}]*)\}/is', $html, $rxMatch) === 1) {
+                $rxCss = (string) $rxMatch[1];
+                if (preg_match('/(?:^|[;\s])left\s*:\s*([^;]+)/i', $rxCss, $lMatch) === 1) {
+                    $rxLeftMm = $cssToMm($lMatch[1]);
+                }
+                if (preg_match('/(?:^|[;\s])top\s*:\s*([^;]+)/i', $rxCss, $tMatch) === 1) {
+                    $rxTopMm = $cssToMm($tMatch[1]);
+                }
+                if (preg_match('/(?:^|[;\s])width\s*:\s*([^;]+)/i', $rxCss, $wMatch) === 1) {
+                    $rxWidthCss = trim((string) $wMatch[1]);
+                }
+            }
+
+            $flowProps = [
+                'position: static !important',
+                'top: auto !important',
+                'left: auto !important',
+                'right: auto !important',
+                'bottom: auto !important',
+                'height: auto !important',
+                'overflow: visible !important',
+            ];
+            if ($rxLeftMm !== null) {
+                $effectiveLeft = max(0.0, $rxLeftMm - $pageMarginLeftMm);
+                $flowProps[] = 'margin-left: ' . number_format($effectiveLeft, 2, '.', '') . 'mm !important';
+            }
+            if ($rxTopMm !== null) {
+                $effectiveTop = max(0.0, $rxTopMm - $pageMarginTopMm);
+                if ($effectiveTop > 0.0) {
+                    $flowProps[] = 'padding-top: ' . number_format($effectiveTop, 2, '.', '') . 'mm !important';
+                }
+            }
+            if ($rxWidthCss !== '') {
+                $flowProps[] = 'width: ' . $rxWidthCss . ' !important';
+            }
+
+            $guardRules[] = '.RxPlace, .rxplace { ' . implode('; ', $flowProps) . '; }';
+            $guardRules[] = '.RxPlace table, .rxplace table { page-break-inside: auto !important; }';
+            $guardRules[] = '.RxPlace tr, .rxplace tr { page-break-inside: avoid !important; }';
+        }
+
+        if ($looksLong) {
+            $guardRules[] = '.RxPlace table, .rxplace table { font-size: 10px !important; margin-top: 2px !important; margin-bottom: 2px !important; }';
+            $guardRules[] = '.RxPlace th, .rxplace th, .RxPlace td, .rxplace td { font-size: 10px !important; padding: 2.5px 5px !important; }';
+            $guardRules[] = '.RxPlace table p, .rxplace table p, .RxPlace p, .rxplace p { font-size: 9.5px !important; line-height: 1.25 !important; margin-top: 0 !important; margin-bottom: 2px !important; }';
+            $guardRules[] = '.RxPlace br, .rxplace br { margin-bottom: 2px !important; }';
+        }
+
+        if (empty($guardRules)) {
+            return $html;
+        }
+
+        return $html . "\n<style>\n" . implode("\n", $guardRules) . "\n</style>";
     }
 
     /**
