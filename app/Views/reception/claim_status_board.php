@@ -18,6 +18,10 @@ $isConfigured    = $isConfigured ?? true;
         border-color: #0d6efd;
         box-shadow: 0 0 0 3px rgba(13, 110, 253, 0.14);
     }
+    .nhcx-kpi-card.nhcx-query-alert {
+        border-color: #dc3545;
+        box-shadow: 0 0 0 3px rgba(220, 53, 69, 0.18);
+    }
     .nhcx-guidance-box {
         background: #f8fafc;
         border-left: 3px solid #0d6efd;
@@ -42,6 +46,89 @@ $isConfigured    = $isConfigured ?? true;
         border-left-color: #6c757d;
         background: #f8f9fa;
     }
+    /* Notification Bell Dropdown */
+    .nhcx-notif-menu {
+        width: 380px;
+        max-width: 92vw;
+        padding: 0;
+        overflow: hidden;
+    }
+    .nhcx-notif-list {
+        max-height: 360px;
+        overflow-y: auto;
+    }
+    .nhcx-notif-item {
+        padding: 10px 12px;
+        border-bottom: 1px solid #eef2f6;
+        border-left: 4px solid #0d6efd;
+        background: #ffffff;
+        font-size: 12.5px;
+    }
+    .nhcx-notif-item:last-child {
+        border-bottom: none;
+    }
+    .nhcx-notif-item.is-new {
+        background: #f8fbff;
+    }
+    .nhcx-notif-item.sev-warning {
+        border-left-color: #fd7e14;
+    }
+    .nhcx-notif-item.sev-warning.is-new {
+        background: #fff7ed;
+    }
+    .nhcx-notif-item.sev-success {
+        border-left-color: #198754;
+    }
+    .nhcx-notif-item.sev-success.is-new {
+        background: #f0fdf4;
+    }
+    .nhcx-notif-item.sev-danger {
+        border-left-color: #dc3545;
+    }
+    .nhcx-notif-item.sev-danger.is-new {
+        background: #fef2f2;
+    }
+    .nhcx-notif-item.sev-info {
+        border-left-color: #0d6efd;
+    }
+    /* Updated Row Highlight (8 seconds) */
+    @keyframes nhcxRowFlash {
+        0%   { background-color: #fef08a; }
+        35%  { background-color: #dcfce7; }
+        85%  { background-color: #fef9c3; }
+        100% { background-color: transparent; }
+    }
+    tr.nhcx-row-highlight > td {
+        animation: nhcxRowFlash 8s ease-out forwards;
+    }
+    /* Live Toast Stack */
+    #nhcxToastContainer {
+        position: fixed;
+        bottom: 20px;
+        right: 20px;
+        z-index: 1090;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        max-width: 380px;
+        width: calc(100vw - 40px);
+        pointer-events: none;
+    }
+    .nhcx-toast {
+        pointer-events: auto;
+        background: #ffffff;
+        border: 1px solid #dee2e6;
+        border-left: 4px solid #0d6efd;
+        border-radius: 8px;
+        box-shadow: 0 8px 24px rgba(15, 23, 42, 0.16);
+        padding: 10px 12px;
+        font-size: 13px;
+        transition: opacity 0.25s ease, transform 0.25s ease;
+    }
+    .nhcx-toast.sev-warning { border-left-color: #fd7e14; }
+    .nhcx-toast.sev-success { border-left-color: #198754; }
+    .nhcx-toast.sev-danger  { border-left-color: #dc3545; }
+    .nhcx-toast.sev-info    { border-left-color: #0d6efd; }
 </style>
 
 <div class="card border-0 shadow-sm" id="nhcxReceptionBoard">
@@ -61,6 +148,32 @@ $isConfigured    = $isConfigured ?? true;
             <div class="form-check form-switch mb-0 ms-1">
                 <input class="form-check-input" type="checkbox" id="nhcxAutoRefresh" checked>
                 <label class="form-check-label small fw-semibold" for="nhcxAutoRefresh">Auto (30s)</label>
+            </div>
+            <!-- Recent Updates Notification Bell Dropdown -->
+            <div class="dropdown" id="nhcxNotifDropdown">
+                <button type="button"
+                        class="btn btn-sm btn-outline-secondary position-relative"
+                        id="nhcxBtnNotifBell"
+                        data-bs-toggle="dropdown"
+                        data-bs-auto-close="outside"
+                        aria-expanded="false"
+                        title="Recent Claim Updates">
+                    <i class="bi bi-bell-fill me-1"></i>Recent Updates
+                    <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger d-none" id="nhcxUnreadBadge">0</span>
+                </button>
+                <div class="dropdown-menu dropdown-menu-end shadow nhcx-notif-menu" aria-labelledby="nhcxBtnNotifBell">
+                    <div class="d-flex justify-content-between align-items-center px-3 py-2 bg-light border-bottom">
+                        <span class="fw-bold small text-dark">
+                            <i class="bi bi-activity me-1 text-primary"></i>Recent Claim Updates
+                        </span>
+                        <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none small" id="nhcxBtnMarkRead">
+                            Mark all as read
+                        </button>
+                    </div>
+                    <div class="nhcx-notif-list" id="nhcxNotifList">
+                        <div class="text-center text-muted small py-4">No recent updates yet.</div>
+                    </div>
+                </div>
             </div>
             <button type="button" class="btn btn-sm btn-primary" id="nhcxBtnRefresh">
                 <i class="bi bi-arrow-clockwise me-1"></i>Refresh
@@ -114,9 +227,12 @@ $isConfigured    = $isConfigured ?? true;
                 </div>
             </div>
             <div class="col-6 col-md-4 col-xl-2">
-                <div class="card nhcx-kpi-card h-100" data-bucket="queries" style="background:#fef2f2;">
+                <div class="card nhcx-kpi-card h-100" id="nhcxQueriesKpiCard" data-bucket="queries" style="background:#fef2f2;">
                     <div class="card-body py-2 px-3">
-                        <div class="small text-danger fw-semibold">Queries Pending</div>
+                        <div class="d-flex justify-content-between align-items-center gap-1">
+                            <span class="small text-danger fw-semibold">Queries Pending</span>
+                            <span class="badge bg-danger d-none" id="kpi_queries_action_badge" style="font-size:10px;">Action Needed</span>
+                        </div>
                         <div class="fs-4 fw-bold text-danger" id="kpi_queries_pending">—</div>
                         <div class="text-muted" style="font-size:11px;">Docs / clarification needed</div>
                     </div>
@@ -198,6 +314,9 @@ $isConfigured    = $isConfigured ?? true;
     </div>
 </div>
 
+<!-- Live Toast Stack -->
+<div id="nhcxToastContainer" aria-live="polite" aria-atomic="true"></div>
+
 <script>
 (function () {
     'use strict';
@@ -208,6 +327,7 @@ $isConfigured    = $isConfigured ?? true;
         window.__nhcxReceptionTimer = null;
     }
 
+    var STORAGE_KEY = 'hmis_nhcx_last_seen_at';
     var endpoint = '<?= esc($statusJsonUrl, 'js') ?>';
     var state = {
         scheme: 'ALL',
@@ -216,6 +336,14 @@ $isConfigured    = $isConfigured ?? true;
     };
     var searchDebounce = null;
     var activeRequest = null;
+
+    // Poll diff tracking for Live Toasts + Row Highlights
+    var hasInitialPoll = false;
+    var lastMaxEventId = 0;
+    var prevClaimStatusMap = {};
+    var lastGeneratedAt = '';
+    var lastSummary = {};
+    var lastRecentUpdates = [];
 
     function esc(str) {
         if (str === null || str === undefined) return '';
@@ -231,6 +359,47 @@ $isConfigured    = $isConfigured ?? true;
         var n = Number(val || 0);
         if (isNaN(n)) n = 0;
         return '₹' + n.toLocaleString('en-IN', { maximumFractionDigits: 2 });
+    }
+
+    function getLastSeenAt() {
+        try {
+            return localStorage.getItem(STORAGE_KEY) || '';
+        } catch (e) {
+            return '';
+        }
+    }
+
+    function setLastSeenAt(ts) {
+        if (!ts) return;
+        try {
+            localStorage.setItem(STORAGE_KEY, String(ts));
+        } catch (e) {}
+    }
+
+    function normalizeSeverity(sev, eventName) {
+        var s = String(sev || '').toLowerCase();
+        var e = String(eventName || '').toLowerCase();
+        if (e === 'nhcx.query.received') return 'warning';
+        if (s === 'warning' || s === 'success' || s === 'danger' || s === 'info') return s;
+        if (e.indexOf('payment') !== -1 || e.indexOf('approved') !== -1) return 'success';
+        return 'info';
+    }
+
+    function severityIcon(sev) {
+        if (sev === 'warning') return '<i class="bi bi-exclamation-triangle-fill text-warning me-1"></i>';
+        if (sev === 'success') return '<i class="bi bi-check-circle-fill text-success me-1"></i>';
+        if (sev === 'danger')  return '<i class="bi bi-x-circle-fill text-danger me-1"></i>';
+        return '<i class="bi bi-info-circle-fill text-primary me-1"></i>';
+    }
+
+    function claimRowKey(c) {
+        if (c && c.claim_id !== undefined && c.claim_id !== null && String(c.claim_id) !== '') {
+            return 'id:' + String(c.claim_id);
+        }
+        if (c && c.claim_no) {
+            return 'no:' + String(c.claim_no);
+        }
+        return '';
     }
 
     function bucketBadge(bucket, status) {
@@ -268,8 +437,43 @@ $isConfigured    = $isConfigured ?? true;
         });
     }
 
+    function showToast(title, subtitle, severity) {
+        var container = document.getElementById('nhcxToastContainer');
+        if (!container) return;
+
+        var sev = normalizeSeverity(severity, '');
+        var el = document.createElement('div');
+        el.className = 'nhcx-toast sev-' + sev;
+        el.innerHTML =
+            '<div class="d-flex justify-content-between align-items-start gap-2">' +
+                '<div>' +
+                    '<div class="fw-bold text-dark">' + severityIcon(sev) + esc(title) + '</div>' +
+                    (subtitle ? '<div class="small text-muted mt-1">' + esc(subtitle) + '</div>' : '') +
+                '</div>' +
+                '<button type="button" class="btn-close btn-close-sm" style="font-size:10px;" aria-label="Close"></button>' +
+            '</div>';
+
+        var closeBtn = el.querySelector('.btn-close');
+        var removeToast = function () {
+            el.style.opacity = '0';
+            el.style.transform = 'translateX(16px)';
+            setTimeout(function () {
+                if (el.parentNode) el.parentNode.removeChild(el);
+            }, 250);
+        };
+        if (closeBtn) closeBtn.addEventListener('click', removeToast);
+
+        container.appendChild(el);
+        // Keep max 4 toasts visible
+        while (container.children.length > 4) {
+            container.removeChild(container.firstChild);
+        }
+        setTimeout(removeToast, 8000);
+    }
+
     function renderSummary(summary) {
         summary = summary || {};
+        lastSummary = summary;
         var map = {
             kpi_total_cases: summary.total_cases,
             kpi_processing_submitted: summary.processing_submitted,
@@ -285,14 +489,93 @@ $isConfigured    = $isConfigured ?? true;
             var el = document.getElementById(id);
             if (el) el.textContent = (map[id] !== undefined && map[id] !== null) ? String(map[id]) : '0';
         });
+
+        // High-Priority Query Alert
+        var qCount = Number(summary.queries_pending || 0);
+        var qCard  = document.getElementById('nhcxQueriesKpiCard');
+        var qBadge = document.getElementById('kpi_queries_action_badge');
+        if (qCard) qCard.classList.toggle('nhcx-query-alert', qCount > 0);
+        if (qBadge) qBadge.classList.toggle('d-none', qCount <= 0);
     }
 
-    function renderCases(cases) {
+    function renderNotifications(unreadCount, recentUpdates) {
+        var badge = document.getElementById('nhcxUnreadBadge');
+        var list  = document.getElementById('nhcxNotifList');
+        var count = Number(unreadCount || 0);
+        lastRecentUpdates = Array.isArray(recentUpdates) ? recentUpdates : [];
+
+        if (badge) {
+            if (count > 0) {
+                badge.textContent = count > 99 ? '99+' : String(count);
+                badge.classList.remove('d-none');
+            } else {
+                badge.textContent = '0';
+                badge.classList.add('d-none');
+            }
+        }
+
+        if (!list) return;
+        if (lastRecentUpdates.length === 0) {
+            list.innerHTML = '<div class="text-center text-muted small py-4">No recent claim updates.</div>';
+            return;
+        }
+
+        list.innerHTML = lastRecentUpdates.map(function (u) {
+            var sev = normalizeSeverity(u.severity, u.event);
+            var isNewCls = u.is_new ? ' is-new' : '';
+            var metaParts = [];
+            if (u.patient_name) metaParts.push('<strong>' + esc(u.patient_name) + '</strong>');
+            if (u.claim_no) metaParts.push('<code>' + esc(u.claim_no) + '</code>');
+            if (u.scheme_code) metaParts.push('<span class="badge bg-light text-dark border" style="font-size:10px;">' + esc(u.scheme_code) + '</span>');
+
+            return '<div class="nhcx-notif-item sev-' + esc(sev) + isNewCls + '">' +
+                '<div class="d-flex justify-content-between align-items-start gap-2">' +
+                    '<div class="fw-semibold text-dark">' +
+                        severityIcon(sev) + esc(u.title || u.event || 'Claim Update') +
+                        (u.is_new ? ' <span class="badge bg-danger ms-1" style="font-size:9.5px;">NEW</span>' : '') +
+                    '</div>' +
+                    '<span class="text-muted text-nowrap" style="font-size:11px;">' + esc(u.created_at || '') + '</span>' +
+                '</div>' +
+                (metaParts.length ? '<div class="mt-1" style="font-size:12px;">' + metaParts.join(' &middot; ') + '</div>' : '') +
+                (u.message ? '<div class="text-muted mt-1" style="font-size:12px;">' + esc(u.message) + '</div>' : '') +
+            '</div>';
+        }).join('');
+    }
+
+    function markAllAsRead() {
+        var ts = lastGeneratedAt || new Date().toISOString().slice(0, 19).replace('T', ' ');
+        setLastSeenAt(ts);
+
+        var badge = document.getElementById('nhcxUnreadBadge');
+        if (badge) {
+            badge.textContent = '0';
+            badge.classList.add('d-none');
+        }
+
+        if (Array.isArray(lastRecentUpdates) && lastRecentUpdates.length > 0) {
+            lastRecentUpdates = lastRecentUpdates.map(function (u) {
+                var copy = Object.assign({}, u);
+                copy.is_new = false;
+                return copy;
+            });
+            renderNotifications(0, lastRecentUpdates);
+        }
+
+        if (typeof window.updateNhcxSidebarBadge === 'function') {
+            window.updateNhcxSidebarBadge({
+                unread_count: 0,
+                summary: lastSummary
+            });
+        }
+    }
+
+    function renderCases(cases, highlightKeys) {
         var tbody = document.getElementById('nhcxCasesBody');
         var countEl = document.getElementById('nhcxMatchCount');
         if (!tbody) return;
 
         cases = Array.isArray(cases) ? cases : [];
+        highlightKeys = highlightKeys || {};
         if (countEl) countEl.textContent = cases.length + (cases.length === 1 ? ' case' : ' cases');
 
         if (cases.length === 0) {
@@ -302,6 +585,9 @@ $isConfigured    = $isConfigured ?? true;
 
         var html = cases.map(function (c) {
             var b = String(c.bucket || 'processing').toLowerCase();
+            var rowKey = claimRowKey(c);
+            var isHighlighted = rowKey !== '' && !!highlightKeys[rowKey];
+
             var patientHtml =
                 '<div class="fw-bold text-dark">' + esc(c.patient_name || 'Unknown Patient') + '</div>' +
                 '<div class="small text-muted">' +
@@ -334,7 +620,7 @@ $isConfigured    = $isConfigured ?? true;
                         : '') +
                 '</div>';
 
-            return '<tr>' +
+            return '<tr data-claim-key="' + esc(rowKey) + '"' + (isHighlighted ? ' class="nhcx-row-highlight"' : '') + '>' +
                 '<td>' + patientHtml + '</td>' +
                 '<td>' + schemeHtml + '</td>' +
                 '<td>' + bucketBadge(c.bucket, c.status) + '</td>' +
@@ -345,6 +631,74 @@ $isConfigured    = $isConfigured ?? true;
         }).join('');
 
         tbody.innerHTML = html;
+    }
+
+    function detectLiveChanges(cases, recentUpdates) {
+        var highlightKeys = {};
+        var newEvents = [];
+        var maxEventId = lastMaxEventId;
+
+        if (Array.isArray(recentUpdates)) {
+            recentUpdates.forEach(function (u) {
+                var eid = Number(u.event_id || 0);
+                if (eid > maxEventId) maxEventId = eid;
+                if (hasInitialPoll && eid > lastMaxEventId) {
+                    newEvents.push(u);
+                    if (u.claim_id !== undefined && u.claim_id !== null && String(u.claim_id) !== '') {
+                        highlightKeys['id:' + String(u.claim_id)] = true;
+                    }
+                    if (u.claim_no) {
+                        highlightKeys['no:' + String(u.claim_no)] = true;
+                    }
+                }
+            });
+        }
+
+        var changedClaims = [];
+        var nextStatusMap = {};
+        if (Array.isArray(cases)) {
+            cases.forEach(function (c) {
+                var key = claimRowKey(c);
+                if (!key) return;
+                var st = String(c.status || '').toLowerCase();
+                nextStatusMap[key] = st;
+                if (hasInitialPoll && prevClaimStatusMap[key] !== undefined && prevClaimStatusMap[key] !== st) {
+                    highlightKeys[key] = true;
+                    changedClaims.push(c);
+                }
+            });
+        }
+
+        // Emit toasts on subsequent polls (not on initial page load)
+        if (hasInitialPoll) {
+            var toastedClaims = {};
+            newEvents.slice(0, 3).forEach(function (u) {
+                var title = (u.title || 'Claim Update') +
+                    (u.patient_name ? ' — ' + u.patient_name : '') +
+                    (u.claim_no ? ' (' + u.claim_no + ')' : '');
+                showToast(title, u.message || '', normalizeSeverity(u.severity, u.event));
+                if (u.claim_id) toastedClaims['id:' + String(u.claim_id)] = true;
+                if (u.claim_no) toastedClaims['no:' + String(u.claim_no)] = true;
+            });
+
+            changedClaims.forEach(function (c) {
+                var key = claimRowKey(c);
+                if (toastedClaims[key]) return;
+                var label = String(c.status || '').replace(/_/g, ' ');
+                label = label.charAt(0).toUpperCase() + label.slice(1);
+                var title = 'Status Updated (' + label + ') — ' + (c.patient_name || 'Patient') +
+                    (c.claim_no ? ' (' + c.claim_no + ')' : '');
+                var sev = (c.bucket === 'approved' || c.bucket === 'settled') ? 'success'
+                    : (c.bucket === 'queries' ? 'warning' : 'info');
+                showToast(title, c.patient_facing_status || '', sev);
+            });
+        }
+
+        lastMaxEventId = maxEventId;
+        prevClaimStatusMap = nextStatusMap;
+        hasInitialPoll = true;
+
+        return highlightKeys;
     }
 
     function fetchStatus(silent) {
@@ -369,6 +723,10 @@ $isConfigured    = $isConfigured ?? true;
             bucket: state.bucket,
             q: state.q
         });
+        var since = getLastSeenAt();
+        if (since) {
+            params.set('since', since);
+        }
 
         if (activeRequest && typeof activeRequest.abort === 'function') {
             activeRequest.abort();
@@ -402,12 +760,26 @@ $isConfigured    = $isConfigured ?? true;
             }
 
             if (errEl) errEl.classList.add('d-none');
-            renderSummary(result.data.summary || {});
-            renderCases(result.data.cases || []);
+
+            var payload = result.data || {};
+            lastGeneratedAt = payload.generated_at || '';
+
+            var cases = payload.cases || [];
+            var recentUpdates = payload.recent_updates || [];
+            var unreadCount = Number(payload.unread_count || 0);
+
+            var highlightKeys = detectLiveChanges(cases, recentUpdates);
+            renderSummary(payload.summary || {});
+            renderNotifications(unreadCount, recentUpdates);
+            renderCases(cases, highlightKeys);
+
+            if (typeof window.updateNhcxSidebarBadge === 'function') {
+                window.updateNhcxSidebarBadge(payload);
+            }
 
             var updatedEl = document.getElementById('nhcxLastUpdated');
             if (updatedEl) {
-                var ts = result.data.generated_at || new Date().toLocaleTimeString();
+                var ts = payload.generated_at || new Date().toLocaleTimeString();
                 updatedEl.innerHTML = '<i class="bi bi-check-circle-fill text-success me-1"></i>Synced: ' + esc(ts);
             }
         })
@@ -422,6 +794,36 @@ $isConfigured    = $isConfigured ?? true;
             if (btn) {
                 btn.disabled = false;
                 btn.innerHTML = '<i class="bi bi-arrow-clockwise me-1"></i>Refresh';
+            }
+        });
+    }
+
+    // Mark as read when clicking "Mark all as read" or opening the bell dropdown
+    var btnMarkRead = document.getElementById('nhcxBtnMarkRead');
+    if (btnMarkRead) {
+        btnMarkRead.addEventListener('click', function (e) {
+            e.preventDefault();
+            markAllAsRead();
+        });
+    }
+
+    var notifDropdown = document.getElementById('nhcxNotifDropdown');
+    if (notifDropdown) {
+        notifDropdown.addEventListener('shown.bs.dropdown', function () {
+            // Update last_seen_at and clear unread badge when user views recent updates
+            if (lastGeneratedAt) {
+                setLastSeenAt(lastGeneratedAt);
+            }
+            var badge = document.getElementById('nhcxUnreadBadge');
+            if (badge) {
+                badge.textContent = '0';
+                badge.classList.add('d-none');
+            }
+            if (typeof window.updateNhcxSidebarBadge === 'function') {
+                window.updateNhcxSidebarBadge({
+                    unread_count: 0,
+                    summary: lastSummary
+                });
             }
         });
     }

@@ -70,13 +70,19 @@ class ReceptionInsurance extends BaseController
             $bucket = 'all';
         }
 
-        $q = trim((string) ($this->request->getGet('q') ?? ''));
+        $q     = trim((string) ($this->request->getGet('q') ?? ''));
+        $since = trim((string) ($this->request->getGet('since') ?? ''));
 
-        $query = http_build_query([
+        $params = [
             'scheme' => $scheme,
             'bucket' => $bucket,
             'q'      => $q,
-        ]);
+        ];
+        if ($since !== '') {
+            $params['since'] = $since;
+        }
+
+        $query = http_build_query($params);
 
         $url = $cfg['origin'] . '/api/v3/nhcx/hmis/reception-dashboard?' . $query;
 

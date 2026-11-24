@@ -190,9 +190,10 @@ if (! $canChargesSettings && $user && method_exists($user, 'inGroup')) {
     <?php } ?>
     <?php if ($canIpdBilling || $canPatientList || $canInsuranceCreditReport || $canAbdm || $canReports) { ?>
         <li class="nav-item">
-            <a class="nav-link collapsed" href="javascript:load_form('<?= base_url('reception/claim-status') ?>','Live Claim Status (NHCX)');">
+            <a class="nav-link collapsed d-flex align-items-center" href="javascript:load_form('<?= base_url('reception/claim-status') ?>','Live Claim Status (NHCX)');">
                 <i class="bi bi-shield-check"></i>
                 <span>Live Claim Status (NHCX)</span>
+                <span class="badge rounded-pill bg-danger ms-auto d-none" id="nhcxSidebarBadge" style="font-size:10.5px;">0</span>
             </a>
         </li>
     <?php } ?>
@@ -687,3 +688,62 @@ if (! $canChargesSettings && $user && method_exists($user, 'inGroup')) {
     <?php } ?>
 
 </ul>
+<?php if ($canIpdBilling || $canPatientList || $canInsuranceCreditReport || $canAbdm || $canReports) { ?>
+<script>
+(function () {
+    'use strict';
+    if (window.__nhcxSidebarPollerInit) return;
+    window.__nhcxSidebarPollerInit = true;
+
+    window.updateNhcxSidebarBadge = function (data) {
+        var badge = document.getElementById('nhcxSidebarBadge');
+        if (!badge || !data) return;
+
+        var unread  = Number(data.unread_count || 0);
+        var queries = Number((data.summary && data.summary.queries_pending) || 0);
+        var count   = unread > 0 ? unread : queries;
+
+        if (count > 0) {
+            badge.textContent = count > 99 ? '99+' : String(count);
+            badge.classList.remove('d-none');
+            var parts = [];
+            if (unread > 0) parts.push(unread + ' unread update' + (unread === 1 ? '' : 's'));
+            if (queries > 0) parts.push(queries + ' pending quer' + (queries === 1 ? 'y' : 'ies'));
+            badge.title = parts.join(' · ');
+        } else {
+            badge.classList.add('d-none');
+            badge.textContent = '0';
+            badge.title = '';
+        }
+    };
+
+    var statusUrl = '<?= esc(base_url('reception/claim-status/json'), 'js') ?>';
+    function pollSidebarBadge() {
+        if (document.hidden) return;
+        // Skip duplicate poll when the Live Claim Status Board itself is actively open
+        if (document.getElementById('nhcxReceptionBoard')) return;
+
+        var params = new URLSearchParams({ scheme: 'ALL', bucket: 'all', q: '' });
+        try {
+            var since = localStorage.getItem('hmis_nhcx_last_seen_at') || '';
+            if (since) params.set('since', since);
+        } catch (e) {}
+
+        fetch(statusUrl + '?' + params.toString(), {
+            headers: { 'Accept': 'application/json' },
+            credentials: 'same-origin'
+        })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (data) {
+            if (data && data.status !== 'error') {
+                window.updateNhcxSidebarBadge(data);
+            }
+        })
+        .catch(function () {});
+    }
+
+    setTimeout(pollSidebarBadge, 1500);
+    setInterval(pollSidebarBadge, 60000);
+})();
+</script>
+<?php } ?>
