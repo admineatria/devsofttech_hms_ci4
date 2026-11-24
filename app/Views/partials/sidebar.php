@@ -594,6 +594,11 @@ if (! $canChargesSettings && $user && method_exists($user, 'inGroup')) {
                         <i class="bi bi-circle"></i><span>Break-Glass &amp; Timeliness</span>
                     </a>
                 </li>
+                <li>
+                    <a href="javascript:load_form('<?= base_url('nabh-ims/ai-assistants') ?>','AI NABH Compliance Assistants')">
+                        <i class="bi bi-circle"></i><span>AI NABH Assistants</span>
+                    </a>
+                </li>
             </ul>
         </li>
         <?php } ?>

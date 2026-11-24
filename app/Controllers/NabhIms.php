@@ -2714,4 +2714,66 @@ class NabhIms extends BaseController
             'csrfHash' => csrf_hash(),
         ]);
     }
+
+    // =========================================================================
+    // PHASE 3: AI NABH Compliance Assistants & Section C Guardrail Layer
+    // =========================================================================
+
+    private function ensurePhase3Tables(): void
+    {
+        if (! $this->db->tableExists('ai_audit_logs')) {
+            try {
+                (new \App\Database\Migrations\CreateNabhAiAuditLogsTable())->up();
+            } catch (\Throwable $e) {
+                log_message('warning', 'Auto-ensure ai_audit_logs table failed: ' . $e->getMessage());
+            }
+        }
+    }
+
+    public function ai_assistants()
+    {
+        if (($guard = $this->ensureNabhAccess()) !== null) {
+            return $guard;
+        }
+        if (! $this->request->isAJAX()) {
+            return view('welcome_message', [
+                'initial_route' => current_url(),
+                'initial_title' => 'AI NABH Compliance Assistants',
+            ]);
+        }
+        $this->ensureImsTables();
+        $this->ensurePhase2Tables();
+        $this->ensurePhase3Tables();
+
+        $logs = $this->db->tableExists('ai_audit_logs')
+            ? $this->db->table('ai_audit_logs')->orderBy('id', 'DESC')->limit(50)->get()->getResultArray()
+            : [];
+
+        return view('nabh/ai_assistants', [
+            'ai_logs' => $logs,
+        ]);
+    }
+
+    public function ai_assistants_run()
+    {
+        if (($guard = $this->ensureNabhAccess()) !== null) {
+            return $guard;
+        }
+        $this->ensureImsTables();
+        $this->ensurePhase2Tables();
+        $this->ensurePhase3Tables();
+
+        $assistantType = trim((string) $this->request->getPost('assistant_type'));
+        $patientId = (int) $this->request->getPost('patient_id');
+        $inputText = trim((string) $this->request->getPost('input_text'));
+        $subMode = trim((string) ($this->request->getPost('sub_mode') ?: 'discharge'));
+        $maskPii = ((int) ($this->request->getPost('mask_pii') ?? 1)) === 1;
+
+        $service = new \App\Libraries\NabhAiGuardrailService($this->db);
+        $result = $service->runAssistant($assistantType, $patientId, $inputText, $subMode, $maskPii);
+        $result['csrfName'] = csrf_token();
+        $result['csrfHash'] = csrf_hash();
+
+        return $this->response->setJSON($result);
+    }
 }

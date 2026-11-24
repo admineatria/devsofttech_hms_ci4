@@ -1930,4 +1930,8 @@ $routes->group('nabh-ims', static function ($routes) {
     $routes->get('break-glass', 'NabhIms::break_glass');
     $routes->get('break-glass/search', 'NabhIms::break_glass_search');
     $routes->post('break-glass/access', 'NabhIms::break_glass_access');
+
+    // Phase 3: AI NABH Compliance Assistants & Guardrail Layer
+    $routes->get('ai-assistants', 'NabhIms::ai_assistants');
+    $routes->post('ai-assistants/run', 'NabhIms::ai_assistants_run');
 });
