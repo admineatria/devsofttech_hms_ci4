@@ -242,6 +242,11 @@
                 <p>The following features and certifications were recently developed and incorporated into the E-Atria HMIS platform:</p>
 
                 <div class="update-item abdm">
+                    <strong>NABH Chapter 10 (IMS.1 &ndash; IMS.6) Complete Compliance Suite &amp; AI Assistants <span class="status-chip success ms-1">NEW</span></strong>
+                    <div>Full 3-phase implementation under <strong>Reports &rarr; NABH / MRD (IMS)</strong>: Configurable Idle Auto Log-off, SHA-256 Tamper-Evident Audit Trail &amp; Record Access Log, Consolidated UHID Complete Record &amp; Missing Sheet Notes, Document Control Register, Record Retention &amp; Destruction Register (MLC auto-excluded), Statistical Medical Record Audit &amp; CAPA, IT Backup/Downtime Forms, MLC Register, Inter-Hospital Transfers &amp; WHO/RGI MCCD Form 4/4A Death Certificate (blocking arrest-only causes), Approved Abbreviations &amp; Live Error-Prone Guard, ROI/RTI &amp; Physical File Tracer, Management MIS &amp; Statutory Registers, 24&times;7 Emergency Break-Glass Lookup, &gt;1 Hr Late-Entry Flagging, and 5 Draft-Only AI NABH Compliance Assistants with PII Masking.</div>
+                </div>
+
+                <div class="update-item abdm">
                     <strong>ABDM Milestone 2 (M2) HIP Certified Workflows <span class="status-chip success ms-1">NEW</span></strong>
                     <div>HIP-initiated care context linking via <strong>Method 4 Demographic Auth</strong> and <strong>Deep Link SMS Notifications</strong>. Instant care context discovery for newly generated OPD visit slips from reception, dual 14-digit numeric &amp; <code>@sbx</code> handle auto-resolution, and automated FHIR R4 clinical record publishing (OPConsultRecord, DiagnosticReportRecord, DischargeSummaryRecord).</div>
                 </div>
@@ -1327,6 +1332,93 @@ NORMAL STUDY.
                             </div>
                         </div>
                     </div>
+                </div>
+
+                <h3>Implemented NABH / MRD (IMS) Modules &amp; User Guide (Phases 1&ndash;3)</h3>
+                <p>All NABH Chapter 10 governance tools are organized under <strong>Sidebar &rarr; Reports &rarr; NABH / MRD (IMS)</strong> (plus the red <strong>&#9889; Break-Glass</strong> shortcut in the top header and <strong>Admin &rarr; Hospital Profile</strong> for Idle Auto Log-off).</p>
+
+                <div class="table-responsive mb-3">
+                    <table class="table table-bordered table-guide">
+                        <thead>
+                            <tr>
+                                <th style="width:22%;">Menu / Module</th>
+                                <th style="width:12%;">NABH Ref</th>
+                                <th>What It Does &amp; How Staff Use It</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td><strong>Idle Auto Log-off</strong><br><small class="text-muted">Admin &rarr; Hospital Profile</small></td>
+                                <td><span class="status-chip">IMS.4a</span></td>
+                                <td>Configure <strong>NABH Idle Auto Log-off (minutes)</strong> (default <code>20</code> min; set <code>0</code> to disable). Inactive sessions display a 60-second countdown warning with <em>Stay Signed In</em> and auto-logout on expiry across tabs.</td>
+                            </tr>
+                            <tr>
+                                <td><strong>Audit Trail &amp; Access Log</strong><br><small class="text-muted">/nabh-ims/audit-trail</small></td>
+                                <td><span class="status-chip">IMS.4a / 4b</span></td>
+                                <td><strong>Tab 1 (Clinical Audit Trail):</strong> Immutable field-level edits (OPD Rx, IPD Nursing, Discharge, Pathology, NABH registers) with per-row SHA-256 <em>Valid/Tampered</em> badges and a <strong>Verify SHA-256 Integrity</strong> full scan.<br><strong>Tab 2 (Record Access Log):</strong> Tracks who viewed, printed, exported, or used Break-Glass on patient records with UHID, role, IP address, and timestamp.</td>
+                            </tr>
+                            <tr>
+                                <td><strong>UHID Complete Record</strong><br><small class="text-muted">/nabh-ims/patient-record</small></td>
+                                <td><span class="status-chip">IMS.2a / 2b</span></td>
+                                <td>Search any patient by UHID, Name, or Mobile to view one unified chronological timeline combining OPD visits (Rx PDF), IPD admissions (Discharge PDF), Pathology/Radiology reports (Report PDF), NABH Consent Scans, Active MLC Legal Hold banner, and <strong>Missing Sheet Notes</strong> for hybrid paper/digital files.</td>
+                            </tr>
+                            <tr>
+                                <td><strong>Document Control (IMS.5a)</strong><br><small class="text-muted">/nabh-ims/document-control</small></td>
+                                <td><span class="status-chip">IMS.5a</span></td>
+                                <td>Version-controlled register for Hospital Policies, SOPs, Forms, Formats, and Manuals with Owner, Approver, Effective/Last/Next Review dates, automatic red <strong>OVERDUE</strong> alerts, and Obsolete/Archived status control.</td>
+                            </tr>
+                            <tr>
+                                <td><strong>Retention &amp; Destruction</strong><br><small class="text-muted">/nabh-ims/retention</small></td>
+                                <td><span class="status-chip">IMS.5b&ndash;d</span></td>
+                                <td>Pre-seeded NMC/NABH retention schedule (OPD 3 yrs, Adult IPD 3 yrs, Pediatric 18 yrs, MLC &amp; Birth/Death Permanent) with live <strong>Due-for-Destruction</strong> counts, authority approval workflow (Proposed &rarr; Approved &rarr; Destroyed with Witness Name), and hard server-side blocking of MLC and permanent categories.</td>
+                            </tr>
+                            <tr>
+                                <td><strong>MR Audit &amp; CAPA (IMS.6)</strong><br><small class="text-muted">/nabh-ims/mr-audit</small></td>
+                                <td><span class="status-chip">IMS.6a&ndash;e</span></td>
+                                <td>Draw <strong>Simple Random</strong> or <strong>Systematic Random</strong> samples of Active/Discharged IPD charts, score the 6-point IMS.6 checklist (Timeliness, Legibility, Completeness, Consents, Final Diagnosis, Op Notes) with direct links to each patient's UHID record, and track <strong>CAPA</strong> owners, due dates, overdue alerts, and closure verification notes.</td>
+                            </tr>
+                            <tr>
+                                <td><strong>IT Backup &amp; Downtime</strong><br><small class="text-muted">/nabh-ims/it-readiness</small></td>
+                                <td><span class="status-chip">IMS.4c / 1b</span></td>
+                                <td>Log scheduled DB Backups, Restore Verification Tests, HIS Downtime/Back-Entry events, and IT Assets/Licences/Antivirus expiry dates (red <strong>DUE</strong> / amber <strong>SOON</strong> alerts), plus one-click printable <strong>OPD &amp; IPD Downtime Clinical Forms</strong>.</td>
+                            </tr>
+                            <tr>
+                                <td><strong>MLC Register (IMS.4d)</strong><br><small class="text-muted">/nabh-ims/mlc-register</small></td>
+                                <td><span class="status-chip">IMS.2b / 4d</span></td>
+                                <td>Restricted Medico-Legal Case register tracking MLC No., Police Station, FIR/DD No., Brought By, Incident Date/Time, Injury Summary, Police Intimation status, <strong>Legal Hold</strong> protection, printable <strong>MLC &amp; Police Intimation Sheet</strong>, and automatic MLC alert banner on the patient's UHID Complete Record.</td>
+                            </tr>
+                            <tr>
+                                <td><strong>Transfer &amp; WHO Death Cert</strong><br><small class="text-muted">/nabh-ims/transfer-death</small></td>
+                                <td><span class="status-chip">IMS.3c / 3e</span></td>
+                                <td><strong>Transfers:</strong> Structured Inter-Hospital Transfer Summary with receiving hospital, clinical condition, vitals, patient-request flag, and printable transfer sheet.<br><strong>WHO/RGI MCCD (Form 4 / 4A):</strong> Part I (Immediate, Antecedent, Underlying) &amp; Part II cause-of-death certification with <strong>automatic client &amp; server blocking</strong> of non-specific modes of dying (<em>Cardiac Arrest, Respiratory Arrest, Cardiopulmonary Arrest, Natural Death</em>).</td>
+                            </tr>
+                            <tr>
+                                <td><strong>Abbreviations Guard (IMS.2e)</strong><br><small class="text-muted">/nabh-ims/abbreviations</small></td>
+                                <td><span class="status-chip">IMS.2e</span></td>
+                                <td>Hospital-approved abbreviation master + ISMP/NABH Do-Not-Use list. A <strong>global live safety guard</strong> automatically warns doctors and nurses inline whenever error-prone abbreviations (<code>10U</code>, <code>IU</code>, <code>QD</code>, <code>QOD</code>, <code>MS/MSO4</code>, <code>MgSO4</code>, <code>5.0</code>, <code>.5</code>) are typed in OPD/IPD medication or treatment fields.</td>
+                            </tr>
+                            <tr>
+                                <td><strong>ROI / RTI &amp; File Tracer</strong><br><small class="text-muted">/nabh-ims/mrd-desk</small></td>
+                                <td><span class="status-chip">IMS.4a / 4e</span></td>
+                                <td><strong>ROI/RTI Register:</strong> Tracks patient, physician, TPA, police/court, and RTI disclosure requests; enforces Written Consent (<code>NABH-IPD-13</code>) &amp; ID verification before release and requires a clinician/legal rationale for any denial.<br><strong>Physical File Tracer Card:</strong> Tracks physical IPD/OPD/MLC file check-outs, borrowers, due dates, overdue alerts, and check-in timestamps.</td>
+                            </tr>
+                            <tr>
+                                <td><strong>MIS &amp; Statutory Registers</strong><br><small class="text-muted">/nabh-ims/mis-statutory</small></td>
+                                <td><span class="status-chip">IMS.1a / 1d</span></td>
+                                <td>Date-range <strong>Management MIS Dashboard</strong> (OPD volume, IPD admissions/discharges, Bed Occupancy %, ALOS, MCCD Deaths, MLC count, MR Audit %, Open CAPAs) plus <strong>Statutory Reporting Tracker</strong> for Birth, Death, IDSP, HvPI, PvPI, and PCPNDT/MTP returns.</td>
+                            </tr>
+                            <tr>
+                                <td><strong>Break-Glass &amp; Timeliness</strong><br><small class="text-muted">/nabh-ims/break-glass</small></td>
+                                <td><span class="status-chip">IMS.2d / 3f</span></td>
+                                <td><strong>24&times;7 Emergency Break-Glass:</strong> One-click red header icon (&#9889;) allowing any logged-in emergency clinician to view a patient's life-saving clinical snapshot after entering a mandatory emergency reason (instantly logged as a high-priority <code>BREAK_GLASS</code> audit alert).<br><strong>&gt;1 Hr Late Entries:</strong> Automatically flags and lists IPD nursing entries recorded &gt;60 minutes after the clinical event timestamp.</td>
+                            </tr>
+                            <tr>
+                                <td><strong>AI NABH Assistants</strong><br><small class="text-muted">/nabh-ims/ai-assistants</small></td>
+                                <td><span class="status-chip info">Phase 3 AI</span></td>
+                                <td>5 built-in compliance assistants with strict <strong>DRAFT-ONLY watermark</strong>, <strong>PII Masking</strong> (mobile, email, Aadhaar, ABHA), and immutable <code>ai_audit_logs</code>: (1) UHID Record Completeness Checker, (2) Abbreviation &amp; Legibility Checker, (3) ICD-10 / SNOMED CT MRD Coding Assistant, (4) Discharge / Transfer / WHO MCCD Draft Assistant, and (5) Audit Anomaly &amp; Monthly MR Audit Summary Generator.</td>
+                            </tr>
+                        </tbody>
+                    </table>
                 </div>
 
                 <div class="safety mt-3">
