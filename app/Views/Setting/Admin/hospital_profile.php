@@ -75,6 +75,11 @@
                 <div class="form-text">Desktop only. Set 0 to disable auto-hide.</div>
             </div>
             <div class="col-md-6">
+                <label class="form-label">NABH Idle Auto Log-off (minutes) <span class="badge bg-info-subtle text-info">IMS.4a</span></label>
+                <input type="number" class="form-control" id="idle_logoff_minutes" min="0" max="240" step="1" value="<?= esc($idle_logoff_minutes ?? '20') ?>" placeholder="20">
+                <div class="form-text">Automatically logs out inactive users with a 60-second warning. Set 0 to disable.</div>
+            </div>
+            <div class="col-md-6">
                 <label class="form-label d-block">Image Edit Permission</label>
                 <div class="form-check form-switch mt-2">
                     <input class="form-check-input" type="checkbox" id="allow_image_preupload_edit" <?= ($allow_image_preupload_edit ?? '0') === '1' ? 'checked' : '' ?>>
@@ -249,6 +254,7 @@
         fd.append('hospital_hfr_id', ($('#hospital_hfr_id').val() || '').trim());
         fd.append('footer_version', ($('#footer_version').val() || '').trim());
         fd.append('sidebar_auto_hide_seconds', ($('#sidebar_auto_hide_seconds').val() || '').trim());
+        fd.append('idle_logoff_minutes', ($('#idle_logoff_minutes').val() || '20').trim());
         fd.append('allow_image_preupload_edit', $('#allow_image_preupload_edit').is(':checked') ? '1' : '0');
         fd.append('pharmacy_name', ($('#pharmacy_name').val() || '').trim());
         fd.append('pharmacy_address', ($('#pharmacy_address').val() || '').trim());

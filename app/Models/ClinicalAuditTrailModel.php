@@ -19,6 +19,7 @@ class ClinicalAuditTrailModel extends Model
         'new_value',
         'user_id',
         'action_at',
+        'reason',
         'hash',
     ];
     protected $useTimestamps = true;

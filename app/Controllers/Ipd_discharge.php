@@ -4604,11 +4604,22 @@ class Ipd_discharge extends BaseController
                 $updateData['update_by'] = $this->session->get('full_name') ?? 'System';
             }
 
+            $oldRow = $this->db->table($table)
+                ->select($columnName)
+                ->where('id', $complaintId)
+                ->get(1)
+                ->getRowArray();
+            $oldVal = $oldRow[$columnName] ?? null;
+
             $updated = $this->db->table($table)
                 ->where('id', $complaintId)
                 ->update($updateData);
 
             if ($updated) {
+                if ((string) $oldVal !== $fieldValue) {
+                    $reason = trim((string) ($this->request->getPost('amend_reason') ?? ''));
+                    $this->auditClinicalUpdate('ipd_discharge', $columnName, $complaintId, $oldVal, $fieldValue, null, $reason);
+                }
                 return $this->response->setJSON(['success' => true]);
             } else {
                 return $this->response->setJSON(['success' => false, 'error' => 'No rows updated']);

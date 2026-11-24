@@ -529,6 +529,43 @@ if (! $canChargesSettings && $user && method_exists($user, 'inGroup')) {
                 <span>NABH Audit Report</span>
             </a>
         </li>
+        <li class="nav-item">
+            <a class="nav-link collapsed" data-bs-target="#nabh-ims-nav" data-bs-toggle="collapse" href="#">
+                <i class="bi bi-award"></i><span>NABH / MRD (IMS)</span><i class="bi bi-chevron-down ms-auto"></i>
+            </a>
+            <ul id="nabh-ims-nav" class="nav-content collapse" data-bs-parent="#sidebar-nav">
+                <li>
+                    <a href="javascript:load_form('<?= base_url('nabh-ims/patient-record') ?>','Complete Medical Record (UHID)')">
+                        <i class="bi bi-circle"></i><span>UHID Complete Record</span>
+                    </a>
+                </li>
+                <li>
+                    <a href="javascript:load_form('<?= base_url('nabh-ims/audit-trail') ?>','Clinical Audit &amp; Access Log')">
+                        <i class="bi bi-circle"></i><span>Audit Trail &amp; Access Log</span>
+                    </a>
+                </li>
+                <li>
+                    <a href="javascript:load_form('<?= base_url('nabh-ims/document-control') ?>','Document Control Register')">
+                        <i class="bi bi-circle"></i><span>Document Control (IMS.5a)</span>
+                    </a>
+                </li>
+                <li>
+                    <a href="javascript:load_form('<?= base_url('nabh-ims/retention') ?>','Retention &amp; Destruction')">
+                        <i class="bi bi-circle"></i><span>Retention &amp; Destruction</span>
+                    </a>
+                </li>
+                <li>
+                    <a href="javascript:load_form('<?= base_url('nabh-ims/mr-audit') ?>','Medical Record Audit &amp; CAPA')">
+                        <i class="bi bi-circle"></i><span>MR Audit &amp; CAPA (IMS.6)</span>
+                    </a>
+                </li>
+                <li>
+                    <a href="javascript:load_form('<?= base_url('nabh-ims/it-readiness') ?>','IT Backup &amp; Downtime Log')">
+                        <i class="bi bi-circle"></i><span>IT Backup &amp; Downtime</span>
+                    </a>
+                </li>
+            </ul>
+        </li>
         <?php } ?>
     <?php } ?>
     

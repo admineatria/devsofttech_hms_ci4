@@ -65,14 +65,15 @@ abstract class BaseController extends Controller
         $recordId,
         $oldValue,
         $newValue,
-        $userId = null
+        $userId = null,
+        string $reason = ''
     ): void {
         if ($userId === null && function_exists('auth')) {
             $user = auth()->user();
             $userId = $user->id ?? null;
         }
 
-        $this->clinicalAuditTrail->logFieldUpdate($module, $recordId, $fieldName, $oldValue, $newValue, $userId);
+        $this->clinicalAuditTrail->logFieldUpdate($module, $recordId, $fieldName, $oldValue, $newValue, $userId, $reason);
     }
 
     protected function loadLegacyHospitalConstants(): void

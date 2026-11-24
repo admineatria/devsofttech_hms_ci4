@@ -819,9 +819,21 @@ class Diagnosis extends BaseController
         }
 
         try {
+            $existingItem = $this->db->table('lab_request_item')
+                ->select('lab_test_value, lab_repo_id, lab_test_id')
+                ->where('id', $itemId)
+                ->get(1)
+                ->getRowArray();
+            $oldTestValue = $existingItem['lab_test_value'] ?? null;
+
             $this->db->table('lab_request_item')
                 ->where('id', $itemId)
                 ->update(['lab_test_value' => $testValue]);
+
+            if ((string) $oldTestValue !== $testValue) {
+                $reason = trim((string) ($this->request->getPost('amend_reason') ?? ''));
+                $this->auditClinicalUpdate('pathology_result', 'lab_test_value', $itemId, $oldTestValue, $testValue, null, $reason);
+            }
 
             return $this->response->setJSON([
                 'status' => 'success',
@@ -1467,6 +1479,24 @@ class Diagnosis extends BaseController
         $pdfBytes = $this->generateSingleReportPdfBytes($labReqId, $templateId);
         if ($pdfBytes === null) {
             return '<h3>Report not found</h3>';
+        }
+
+        // NABH IMS.4a — Log diagnostic report print access
+        try {
+            $reqMeta = $this->db->table('lab_request lr')
+                ->select('lr.patient_id, p.p_code')
+                ->join('patient_master p', 'p.id = lr.patient_id', 'left')
+                ->where('lr.id', $labReqId)
+                ->get(1)
+                ->getRowArray();
+            \App\Libraries\ClinicalAuditTrail::logRecordAccess(
+                'diagnosis_report',
+                isset($reqMeta['patient_id']) ? (int) $reqMeta['patient_id'] : null,
+                (string) ($reqMeta['p_code'] ?? ''),
+                (string) $labReqId,
+                'print'
+            );
+        } catch (\Throwable $e) {
         }
 
         $fileName = 'Report_' . $labReqId . '.pdf';

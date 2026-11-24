@@ -220,6 +220,15 @@ class IpdPatient extends BaseController
             $patientId = $this->getPatientIdFromIpd($ipdId);
         }
 
+        // NABH IMS.4a — Log IPD patient clinical workspace view
+        \App\Libraries\ClinicalAuditTrail::logRecordAccess(
+            'ipd_workspace',
+            $patientId > 0 ? $patientId : null,
+            (string) ($person->p_code ?? ''),
+            (string) $ipdId,
+            'view'
+        );
+
         $historyFields = [
             'is_smoking' => 'Smoking',
             'is_alcohol' => 'Alcohol',
@@ -500,12 +509,16 @@ class IpdPatient extends BaseController
         }
 
         $entryId = (int) ($this->request->getPost('entry_id') ?? 0);
+        $amendReason = trim((string) ($this->request->getPost('amend_reason') ?? ''));
         if ($entryId > 0) {
+            $oldEntry = $this->ipdNursingEntryModel->find($entryId);
             unset($data['created_at']);
             $this->ipdNursingEntryModel->update($entryId, $data);
+            $this->auditClinicalUpdate('ipd_nursing', $entryType, $ipdId . ':' . $entryId, $oldEntry ?? null, $data, null, $amendReason);
             $msg = 'Nursing entry updated';
         } else {
-            $this->ipdNursingEntryModel->insert($data);
+            $newEntryId = $this->ipdNursingEntryModel->insert($data);
+            $this->auditClinicalUpdate('ipd_nursing', $entryType . '_create', $ipdId . ':' . (string) $newEntryId, null, $data, null, $amendReason);
             $msg = 'Nursing entry saved';
         }
 

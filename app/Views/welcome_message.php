@@ -768,6 +768,168 @@
                 });
         })();
     </script>
+
+    <?php
+        $idleLogoffMinutes = (int) hospital_setting_value('HMS_IDLE_LOGOFF_MINUTES', '20');
+        if ($idleLogoffMinutes < 0) {
+            $idleLogoffMinutes = 0;
+        }
+        if ($idleLogoffMinutes > 240) {
+            $idleLogoffMinutes = 240;
+        }
+    ?>
+    <!-- NABH IMS.4a Idle Auto Log-off Warning Modal -->
+    <div class="modal fade" id="nabhIdleWarningModal" tabindex="-1" data-bs-backdrop="static" data-bs-keyboard="false" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-warning">
+                <div class="modal-header bg-warning-subtle">
+                    <h5 class="modal-title text-dark"><i class="bi bi-shield-exclamation me-2 text-warning"></i>Session Inactivity Warning</h5>
+                </div>
+                <div class="modal-body">
+                    <p class="mb-2">You have been inactive. For <strong>NABH IMS.4a</strong> patient data security compliance, you will be signed out automatically in:</p>
+                    <div class="text-center my-3">
+                        <span class="display-6 fw-bold text-danger" id="nabhIdleCountdown">60</span>
+                        <span class="text-muted ms-1">seconds</span>
+                    </div>
+                    <p class="small text-muted mb-0">Click <strong>Stay Signed In</strong> to continue your work.</p>
+                </div>
+                <div class="modal-footer">
+                    <a href="<?= base_url('logout') ?>" class="btn btn-outline-danger btn-sm">Sign Out Now</a>
+                    <button type="button" class="btn btn-primary btn-sm" id="btnNabhStaySignedIn">Stay Signed In</button>
+                </div>
+            </div>
+        </div>
+    </div>
+    <script>
+        window.HMS_IDLE_LOGOFF_MINUTES = <?= (int) $idleLogoffMinutes ?>;
+        (function() {
+            var idleMinutes = Number(window.HMS_IDLE_LOGOFF_MINUTES || 0);
+            if (!idleMinutes || idleMinutes <= 0) {
+                return;
+            }
+
+            var totalIdleMs = idleMinutes * 60 * 1000;
+            var warnSeconds = (idleMinutes * 60) > 90 ? 60 : Math.max(10, Math.floor((idleMinutes * 60) / 3));
+            var warnMs = warnSeconds * 1000;
+            var logoutUrl = '<?= base_url('logout') ?>';
+            var keepAliveUrl = '<?= base_url('auth/session-status') ?>';
+            var storageKey = 'hms_last_activity_ts';
+
+            var lastActivity = Date.now();
+            var lastWriteTs = 0;
+            var warningVisible = false;
+            var loggingOut = false;
+            var modalInstance = null;
+
+            try {
+                localStorage.setItem(storageKey, String(lastActivity));
+            } catch (e) {}
+
+            function getModal() {
+                var el = document.getElementById('nabhIdleWarningModal');
+                if (!el || !window.bootstrap || !bootstrap.Modal) {
+                    return null;
+                }
+                if (!modalInstance) {
+                    modalInstance = bootstrap.Modal.getOrCreateInstance(el, { backdrop: 'static', keyboard: false });
+                }
+                return modalInstance;
+            }
+
+            function hideWarning() {
+                if (!warningVisible) {
+                    return;
+                }
+                warningVisible = false;
+                var m = getModal();
+                if (m) {
+                    m.hide();
+                }
+            }
+
+            function recordActivity(force) {
+                if (loggingOut) {
+                    return;
+                }
+                if (warningVisible && !force) {
+                    return;
+                }
+                var now = Date.now();
+                lastActivity = now;
+                if (force || (now - lastWriteTs) >= 2000) {
+                    lastWriteTs = now;
+                    try {
+                        localStorage.setItem(storageKey, String(now));
+                    } catch (e) {}
+                }
+            }
+
+            ['mousemove', 'mousedown', 'keydown', 'scroll', 'touchstart', 'click'].forEach(function(evt) {
+                document.addEventListener(evt, function() { recordActivity(false); }, { passive: true });
+            });
+
+            window.addEventListener('storage', function(e) {
+                if (e.key === storageKey && e.newValue) {
+                    var remoteTs = parseInt(e.newValue, 10);
+                    if (!isNaN(remoteTs) && remoteTs > lastActivity) {
+                        lastActivity = remoteTs;
+                        hideWarning();
+                    }
+                }
+            });
+
+            var stayBtn = document.getElementById('btnNabhStaySignedIn');
+            if (stayBtn) {
+                stayBtn.addEventListener('click', function() {
+                    recordActivity(true);
+                    hideWarning();
+                    fetch(keepAliveUrl, {
+                        headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                        cache: 'no-store',
+                        credentials: 'same-origin'
+                    }).catch(function() {});
+                });
+            }
+
+            window.setInterval(function() {
+                if (loggingOut) {
+                    return;
+                }
+                try {
+                    var stored = parseInt(localStorage.getItem(storageKey) || '0', 10);
+                    if (!isNaN(stored) && stored > lastActivity) {
+                        lastActivity = stored;
+                    }
+                } catch (e) {}
+
+                var elapsed = Date.now() - lastActivity;
+                var remainingMs = totalIdleMs - elapsed;
+
+                if (remainingMs <= 0) {
+                    loggingOut = true;
+                    window.location.assign(logoutUrl);
+                    return;
+                }
+
+                if (remainingMs <= warnMs) {
+                    var secsLeft = Math.max(1, Math.ceil(remainingMs / 1000));
+                    var countEl = document.getElementById('nabhIdleCountdown');
+                    if (countEl) {
+                        countEl.textContent = String(secsLeft);
+                    }
+                    if (!warningVisible) {
+                        warningVisible = true;
+                        var m = getModal();
+                        if (m) {
+                            m.show();
+                        }
+                    }
+                } else if (warningVisible) {
+                    hideWarning();
+                }
+            }, 1000);
+        })();
+    </script>
 </body>
 
 </html>

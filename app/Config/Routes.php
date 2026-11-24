@@ -1856,3 +1856,44 @@ $routes->get('app/medical-store/(:any)', 'Api\v1\MedicalStoreApi::pwaIndex/$1');
 
 
 
+
+// NABH Chapter 10 — Information Management System (IMS.1 – IMS.6)
+$routes->group('nabh-ims', static function ($routes) {
+    // Step 1: Clinical Audit Trail & Record Access Log (IMS.4a/4b)
+    $routes->get('audit-trail', 'NabhIms::audit_trail');
+    $routes->get('audit-trail/verify', 'NabhIms::verifyAuditIntegrity');
+    $routes->get('audit-trail/data', 'NabhIms::audit_trail_data');
+    $routes->get('access-log/data', 'NabhIms::access_log_data');
+
+    // Step 2: Consolidated UHID Longitudinal Medical Record (IMS.2a/2b)
+    $routes->get('patient-record', 'NabhIms::patient_record');
+    $routes->get('patient-record/(:num)', 'NabhIms::patient_record/$1');
+    $routes->get('patient-record/search', 'NabhIms::patient_record_search');
+    $routes->post('patient-record/missing-sheet', 'NabhIms::missing_sheet_save');
+
+    // Step 3: Document Control Register (IMS.5a)
+    $routes->get('document-control', 'NabhIms::document_control');
+    $routes->post('document-control/save', 'NabhIms::document_save');
+    $routes->post('document-control/status', 'NabhIms::document_status');
+
+    // Step 4: Record Retention & Destruction Register (IMS.5b-d)
+    $routes->get('retention', 'NabhIms::retention_register');
+    $routes->post('retention/policy-save', 'NabhIms::retention_policy_save');
+    $routes->post('retention/propose', 'NabhIms::destruction_propose');
+    $routes->post('retention/approve', 'NabhIms::destruction_approve');
+    $routes->post('retention/complete', 'NabhIms::destruction_complete');
+
+    // Step 5: Statistical Medical Record Audit & CAPA (IMS.6a-e)
+    $routes->get('mr-audit', 'NabhIms::mr_audit');
+    $routes->get('mr-audit/items/(:num)', 'NabhIms::mr_audit_items/$1');
+    $routes->post('mr-audit/create-sample', 'NabhIms::mr_audit_create_sample');
+    $routes->post('mr-audit/item-save', 'NabhIms::mr_audit_item_save');
+    $routes->post('mr-audit/capa-save', 'NabhIms::capa_save');
+    $routes->post('mr-audit/capa-update', 'NabhIms::capa_update');
+
+    // Step 6: Backup, Restore Verification, IT Maintenance & Downtime Readiness (IMS.4c/1b)
+    $routes->get('it-readiness', 'NabhIms::it_readiness');
+    $routes->post('it-readiness/backup-save', 'NabhIms::backup_log_save');
+    $routes->post('it-readiness/asset-save', 'NabhIms::it_asset_save');
+    $routes->get('it-readiness/downtime-form/(:segment)', 'NabhIms::downtime_form/$1');
+});
