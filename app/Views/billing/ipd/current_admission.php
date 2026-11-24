@@ -24,6 +24,9 @@ foreach ($records ?? [] as $r) {
                     <button type="button" class="btn btn-outline-warning text-dark" data-filter="daycare"><i class="bi bi-clock-history"></i> Day Care (<?= $dcCount ?>)</button>
                     <button type="button" class="btn btn-outline-danger" data-filter="emergency"><i class="bi bi-ambulance"></i> Emergency (<?= $erCount ?>)</button>
                 </div>
+                <button type="button" class="btn btn-sm btn-outline-primary" onclick="load_form('<?= base_url('reception/claim-status') ?>','Live Claim Status (NHCX)')">
+                    <i class="bi bi-shield-check me-1"></i>Live Claim Status
+                </button>
                 <div class="dropdown">
                     <button class="btn btn-sm btn-success dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">
                         <i class="bi bi-plus-circle me-1"></i> New Admission
@@ -91,7 +94,36 @@ foreach ($records ?? [] as $r) {
                                 <td><?= esc($row->str_register_date ?? '') ?></td>
                                 <td><?= esc($row->no_days ?? '') ?></td>
                                 <td><?= esc($row->doc_name ?? '') ?></td>
-                                <td><?= esc($row->admit_type ?? '') ?><br><?= esc($row->Org_Status ?? '') ?><br><?= esc($row->insurance_no_1 ?? '') ?></td>
+                                <td>
+                                    <?= esc($row->admit_type ?? '') ?><br><?= esc($row->Org_Status ?? '') ?><br><?= esc($row->insurance_no_1 ?? '') ?>
+                                    <?php
+                                        $nhcx = ($nhcxStatuses ?? [])[trim((string) ($row->ipd_code ?? ''))] ?? null;
+                                        if ($nhcx):
+                                            $nBucket = strtolower((string) ($nhcx['bucket'] ?? ''));
+                                            $nStatus = ucwords(str_replace('_', ' ', (string) ($nhcx['status'] ?? $nBucket ?: 'Pending')));
+                                            $nBadgeCls = match ($nBucket) {
+                                                'approved'     => 'bg-success',
+                                                'settled'      => 'bg-info text-dark',
+                                                'queries'      => 'bg-danger',
+                                                'under_review' => 'bg-warning text-dark',
+                                                'processing'   => 'bg-primary',
+                                                'rejected'     => 'bg-secondary',
+                                                default        => 'bg-dark',
+                                            };
+                                            $nScheme   = strtoupper((string) ($nhcx['scheme_code'] ?? 'NHCX'));
+                                            $nApproved = (float) ($nhcx['approved_amount'] ?? 0);
+                                            $nTooltip  = trim((string) ($nhcx['patient_facing_status'] ?? ''));
+                                            if (! empty($nhcx['claim_no'])) {
+                                                $nTooltip = '[' . $nhcx['claim_no'] . '] ' . $nTooltip;
+                                            }
+                                    ?>
+                                        <div class="mt-1">
+                                            <span class="badge <?= $nBadgeCls ?>" style="font-size:10.5px;" title="<?= esc($nTooltip) ?>">
+                                                <i class="bi bi-shield-check me-1"></i><?= esc($nScheme) ?>: <?= esc($nStatus) ?><?= $nApproved > 0 ? ' (₹' . number_format($nApproved, 0) . ')' : '' ?>
+                                            </span>
+                                        </div>
+                                    <?php endif; ?>
+                                </td>
                                 <td>C:<?= esc($row->charge_amount ?? '') ?>/M:<?= esc($row->med_amount ?? '') ?>/P:<?= esc($row->paid_amount ?? '') ?>/B:<?= esc($row->balance ?? '') ?></td>
                                 <td>
                                     <?php if (! empty($row->id)) : ?>

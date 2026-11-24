@@ -9,6 +9,7 @@ use App\Models\BedAssignmentHistoryModel;
 use App\Models\ItemIpdModel;
 use App\Models\IpdBillingModel;
 use App\Models\IpdModel;
+use App\Models\NhcxClaimStatusCacheModel;
 use App\Models\NursingBedsideItemModel;
 use App\Models\PaymentModel;
 use Mpdf\Mpdf;
@@ -54,7 +55,23 @@ class Ipd extends BaseController
             return $permission;
         }
 
-        $data['records'] = $this->ipdModel->getCurrentAdmissions();
+        $records = $this->ipdModel->getCurrentAdmissions();
+        $ipdCodes = array_values(array_filter(array_map(
+            static fn ($r) => trim((string) ($r->ipd_code ?? '')),
+            $records
+        )));
+
+        $nhcxStatuses = [];
+        try {
+            $nhcxStatuses = (new NhcxClaimStatusCacheModel())->getMapByIpdCodes($ipdCodes);
+        } catch (\Throwable $e) {
+            log_message('debug', '[Billing\\Ipd::currentAdmission] Skipped NHCX cache lookup: {msg}', [
+                'msg' => $e->getMessage(),
+            ]);
+        }
+
+        $data['records']      = $records;
+        $data['nhcxStatuses'] = $nhcxStatuses;
 
         return view('billing/ipd/current_admission', $data);
     }

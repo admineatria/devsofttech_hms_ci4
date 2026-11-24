@@ -858,6 +858,11 @@ $routes->post('AbdmGateway/share_invoice_bundle', 'AbdmGateway::shareInvoiceBund
 $routes->get('AbdmGateway/invoice_fhir_preview', 'AbdmGateway::invoiceFhirPreview', ['filter' => $abdmPermFilter]);
 $routes->post('AbdmGateway/share_invoice_source_bundle', 'AbdmGateway::shareInvoiceSourceBundle', ['filter' => $abdmPermFilter]);
 $routes->post('AbdmTaskBoard/perform_action', 'AbdmTaskBoard::performAction', ['filter' => $abdmPermFilter]);
+// HIMS Reception & Reporting — Live NHCX Claim Status Board (Read-Only Proxy + Webhook)
+$routes->get('reception/claim-status', 'ReceptionInsurance::index');
+$routes->get('reception/claim-status/json', 'ReceptionInsurance::statusJson');
+$routes->get('ReceptionInsurance/statusJson', 'ReceptionInsurance::statusJson');
+$routes->post('api/v3/nhcx/webhook', 'ReceptionInsurance::webhook');
 $routes->post('AbdmTaskBoard/performAction', 'AbdmTaskBoard::performAction', ['filter' => $abdmPermFilter]);
 $routes->get('Immunization', 'Immunization::index', ['filter' => 'permission:doctor_work.immunization.access']);
 $routes->get('Immunization/schedule_master', 'Immunization::scheduleMaster', ['filter' => 'permission:doctor_work.immunization.schedule-manage']);

@@ -222,6 +222,14 @@ if (! $canChargesSettings && $user && method_exists($user, 'inGroup')) {
         </a>
     </li>
     <?php } ?>
+    <?php if ($canIpdBilling || $canPatientList || $canInsuranceCreditReport) { ?>
+    <li class="nav-item">
+        <a class="nav-link collapsed" href="javascript:load_form('<?= base_url('reception/claim-status') ?>','Live Claim Status (NHCX)')">
+            <i class="bi bi-shield-check"></i>
+            <span>Live Claim Status (NHCX)</span>
+        </a>
+    </li>
+    <?php } ?>
     <?php if ($canOrgOpdInvoice) { ?>
     <li class="nav-item">
         <a class="nav-link collapsed" href="javascript:load_form('<?= base_url('Orgcase/search_all') ?>','Org. OPD\'s Invoice')">
@@ -519,6 +527,12 @@ if (! $canChargesSettings && $user && method_exists($user, 'inGroup')) {
             <a class="nav-link collapsed" href="javascript:load_form('<?= base_url('Report/insurance_credit_main') ?>','Insurance Credit')">
                 <i class="bi bi-file-medical"></i>
                 <span>Insurance Credit </span>
+            </a>
+        </li>
+        <li class="nav-item">
+            <a class="nav-link collapsed" href="javascript:load_form('<?= base_url('reception/claim-status') ?>','Live Claim Status (NHCX)')">
+                <i class="bi bi-shield-check"></i>
+                <span>Live Claim Status (NHCX)</span>
             </a>
         </li>
         <?php } ?>
