@@ -575,6 +575,16 @@ class NabhIms extends BaseController
                     }
                 }
 
+                // 6. Active MLC / Legal Hold records for this patient (IMS.2b / IMS.4d)
+                $mlcRecords = [];
+                if ($this->db->tableExists('mlc_records')) {
+                    $mlcRecords = $this->db->table('mlc_records')
+                        ->where('patient_id', $pid)
+                        ->orderBy('id', 'DESC')
+                        ->get()
+                        ->getResultArray();
+                }
+
                 usort($timeline, static fn (array $a, array $b): int => strcmp((string) ($b['date'] ?? ''), (string) ($a['date'] ?? '')));
             }
         }
@@ -596,6 +606,7 @@ class NabhIms extends BaseController
             'lab_reports' => $labReports,
             'nabh_scans' => $nabhScans,
             'missing_sheets' => $missingSheets,
+            'mlc_records' => $mlcRecords ?? [],
             'timeline' => $timeline,
             'recent_patients' => $recentPatients,
             'missing_sheet_table_exists' => $missingSheetTableExists,
@@ -1457,6 +1468,1250 @@ class NabhIms extends BaseController
         return view('nabh/downtime_form', [
             'form_type' => in_array(strtolower($type), ['opd', 'ipd'], true) ? strtolower($type) : 'opd',
             'hospital_name' => $hospitalName,
+        ]);
+    }
+
+    // =========================================================================
+    // PHASE 2 — STEP 1: IMS.2b / IMS.4d — Medico-Legal Case (MLC) Management
+    // =========================================================================
+
+    private function ensurePhase2Tables(): void
+    {
+        if (! $this->db->tableExists('mlc_records')) {
+            try {
+                (new \App\Database\Migrations\CreateNabhImsPhase2Tables())->up();
+            } catch (\Throwable $e) {
+                log_message('warning', 'Auto-ensure NABH IMS Phase 2 tables failed: ' . $e->getMessage());
+            }
+        }
+    }
+
+    public function mlc_register()
+    {
+        if (($guard = $this->ensureNabhAccess()) !== null) {
+            return $guard;
+        }
+        if (! $this->request->isAJAX()) {
+            return view('welcome_message', [
+                'initial_route' => current_url(),
+                'initial_title' => 'MLC Register (IMS.4d)',
+            ]);
+        }
+        $this->ensurePhase2Tables();
+
+        ClinicalAuditTrail::logRecordAccess('mlc_register', null, '', '', 'view', 'MLC Register accessed');
+
+        $records = $this->db->tableExists('mlc_records')
+            ? $this->db->table('mlc_records')->orderBy('id', 'DESC')->limit(200)->get()->getResultArray()
+            : [];
+
+        $stats = ['total' => count($records), 'legal_hold' => 0, 'intimation_pending' => 0, 'closed' => 0];
+        foreach ($records as $r) {
+            if ((int) ($r['legal_hold'] ?? 0) === 1) {
+                $stats['legal_hold']++;
+            }
+            if ((int) ($r['police_intimation_sent'] ?? 0) === 0 && ($r['status'] ?? 'active') !== 'closed') {
+                $stats['intimation_pending']++;
+            }
+            if (($r['status'] ?? '') === 'closed') {
+                $stats['closed']++;
+            }
+        }
+
+        return view('nabh/mlc_register', [
+            'records' => $records,
+            'stats' => $stats,
+            'default_doctor' => $this->currentActorName(),
+        ]);
+    }
+
+    public function mlc_save()
+    {
+        if (($guard = $this->ensureNabhAccess()) !== null) {
+            return $guard;
+        }
+        $this->ensurePhase2Tables();
+
+        $id = (int) $this->request->getPost('id');
+        $patientId = (int) $this->request->getPost('patient_id');
+        $uhid = trim((string) $this->request->getPost('uhid'));
+        $patientName = trim((string) $this->request->getPost('patient_name'));
+        $mlcNo = strtoupper(trim((string) $this->request->getPost('mlc_no')));
+        $encounterType = strtoupper(trim((string) ($this->request->getPost('encounter_type') ?: 'ER')));
+        $encounterId = (int) $this->request->getPost('encounter_id');
+        $incidentDt = trim((string) $this->request->getPost('incident_datetime'));
+        $broughtBy = trim((string) $this->request->getPost('brought_by'));
+        $policeStation = trim((string) $this->request->getPost('police_station'));
+        $firNo = trim((string) $this->request->getPost('fir_dd_no'));
+        $injurySummary = trim((string) $this->request->getPost('injury_summary'));
+        $intimationSent = ((int) $this->request->getPost('police_intimation_sent')) === 1 ? 1 : 0;
+        $legalHold = ((int) $this->request->getPost('legal_hold')) === 0 ? 0 : 1;
+        $status = strtolower(trim((string) ($this->request->getPost('status') ?: 'active')));
+        $doctor = trim((string) $this->request->getPost('attending_doctor'));
+
+        if ($patientId <= 0 || $patientName === '' || $policeStation === '') {
+            return $this->response->setJSON([
+                'ok' => 0,
+                'error' => 'Patient selection and Police Station are required for MLC registration.',
+                'csrfName' => csrf_token(),
+                'csrfHash' => csrf_hash(),
+            ]);
+        }
+
+        if ($mlcNo === '') {
+            $seq = $this->db->table('mlc_records')->countAllResults() + 1;
+            $mlcNo = 'MLC-' . date('Ymd') . '-' . str_pad((string) $seq, 3, '0', STR_PAD_LEFT);
+        }
+
+        if (! in_array($encounterType, ['ER', 'IPD', 'OPD', 'BROUGHT_DEAD'], true)) {
+            $encounterType = 'ER';
+        }
+        if (! in_array($status, ['active', 'under_investigation', 'closed'], true)) {
+            $status = 'active';
+        }
+
+        $incidentSql = null;
+        if ($incidentDt !== '') {
+            $incidentSql = str_replace('T', ' ', $incidentDt);
+            if (strlen($incidentSql) === 16) {
+                $incidentSql .= ':00';
+            }
+        }
+
+        $now = $this->nowIst();
+        $payload = [
+            'mlc_no' => mb_substr($mlcNo, 0, 60),
+            'patient_id' => $patientId,
+            'uhid' => $uhid !== '' ? mb_substr($uhid, 0, 60) : null,
+            'patient_name' => mb_substr($patientName, 0, 150),
+            'encounter_type' => $encounterType,
+            'encounter_id' => $encounterId > 0 ? $encounterId : null,
+            'incident_datetime' => $incidentSql,
+            'brought_by' => $broughtBy !== '' ? mb_substr($broughtBy, 0, 150) : null,
+            'police_station' => mb_substr($policeStation, 0, 150),
+            'fir_dd_no' => $firNo !== '' ? mb_substr($firNo, 0, 80) : null,
+            'injury_summary' => $injurySummary !== '' ? $injurySummary : null,
+            'police_intimation_sent' => $intimationSent,
+            'legal_hold' => $legalHold,
+            'status' => $status,
+            'attending_doctor' => $doctor !== '' ? mb_substr($doctor, 0, 120) : $this->currentActorName(),
+            'updated_at' => $now,
+        ];
+
+        if ($id > 0) {
+            $oldRow = $this->db->table('mlc_records')->where('id', $id)->get(1)->getRowArray();
+            if ($intimationSent === 1 && empty($oldRow['police_intimation_at'])) {
+                $payload['police_intimation_at'] = $now;
+            }
+            $this->db->table('mlc_records')->where('id', $id)->update($payload);
+            $this->auditClinicalUpdate('nabh_mlc', 'update', $mlcNo, $oldRow, $payload, $this->currentActorId(), 'IMS.4d MLC record updated');
+            $msg = 'MLC record ' . $mlcNo . ' updated.';
+        } else {
+            if ($intimationSent === 1) {
+                $payload['police_intimation_at'] = $now;
+            }
+            $payload['recorded_by'] = $this->currentActorName();
+            $payload['recorded_user_id'] = $this->currentActorId();
+            $payload['created_at'] = $now;
+            $this->db->table('mlc_records')->insert($payload);
+            $this->auditClinicalUpdate('nabh_mlc', 'create', $mlcNo, null, $payload, $this->currentActorId(), 'IMS.4d MLC case registered');
+            $msg = 'MLC case ' . $mlcNo . ' registered with Legal Hold.';
+        }
+
+        return $this->response->setJSON([
+            'ok' => 1,
+            'message' => $msg,
+            'csrfName' => csrf_token(),
+            'csrfHash' => csrf_hash(),
+        ]);
+    }
+
+    public function mlc_print(int $id)
+    {
+        if (($guard = $this->ensureNabhAccess()) !== null) {
+            return $guard;
+        }
+        $this->ensurePhase2Tables();
+
+        $record = $this->db->table('mlc_records')->where('id', $id)->get(1)->getRowArray();
+        if (! $record) {
+            return $this->response->setStatusCode(404)->setBody('MLC Record not found.');
+        }
+
+        ClinicalAuditTrail::logRecordAccess(
+            'mlc_record',
+            (int) ($record['patient_id'] ?? 0) ?: null,
+            (string) ($record['uhid'] ?? ''),
+            (string) ($record['mlc_no'] ?? $id),
+            'print',
+            'MLC Police Intimation / Report printed'
+        );
+
+        $hospitalName = 'Hospital';
+        if ($this->db->tableExists('hospital_setting')) {
+            $r = $this->db->table('hospital_setting')->select('s_value')->where('s_name', 'H_Name')->get(1)->getRowArray();
+            if (! empty($r['s_value'])) {
+                $hospitalName = (string) $r['s_value'];
+            }
+        }
+
+        return view('nabh/mlc_print', [
+            'record' => $record,
+            'hospital_name' => $hospitalName,
+        ]);
+    }
+
+    // =========================================================================
+    // PHASE 2 — STEP 2: IMS.3c / IMS.3e — Inter-Hospital Transfer & WHO MCCD
+    // =========================================================================
+
+    public function transfer_death()
+    {
+        if (($guard = $this->ensureNabhAccess()) !== null) {
+            return $guard;
+        }
+        if (! $this->request->isAJAX()) {
+            return view('welcome_message', [
+                'initial_route' => current_url(),
+                'initial_title' => 'Transfers & WHO Death Cert (IMS.3c/3e)',
+            ]);
+        }
+        $this->ensurePhase2Tables();
+
+        $transfers = $this->db->tableExists('ipd_transfers')
+            ? $this->db->table('ipd_transfers')->orderBy('id', 'DESC')->limit(100)->get()->getResultArray()
+            : [];
+        $deaths = $this->db->tableExists('ipd_death_certificates')
+            ? $this->db->table('ipd_death_certificates')->orderBy('id', 'DESC')->limit(100)->get()->getResultArray()
+            : [];
+
+        return view('nabh/transfer_death', [
+            'transfers' => $transfers,
+            'deaths' => $deaths,
+            'default_doctor' => $this->currentActorName(),
+        ]);
+    }
+
+    public function transfer_save()
+    {
+        if (($guard = $this->ensureNabhAccess()) !== null) {
+            return $guard;
+        }
+        $this->ensurePhase2Tables();
+
+        $patientId = (int) $this->request->getPost('patient_id');
+        $uhid = trim((string) $this->request->getPost('uhid'));
+        $patientName = trim((string) $this->request->getPost('patient_name'));
+        $ipdId = (int) $this->request->getPost('ipd_id');
+        $transferDt = trim((string) $this->request->getPost('transfer_datetime'));
+        $receivingHospital = trim((string) $this->request->getPost('receiving_hospital'));
+        $reason = trim((string) $this->request->getPost('reason_for_transfer'));
+        $condition = trim((string) $this->request->getPost('clinical_condition'));
+        $vitals = trim((string) $this->request->getPost('vitals_summary'));
+        $treatment = trim((string) $this->request->getPost('treatment_given'));
+        $isPatientReq = ((int) $this->request->getPost('is_patient_request')) === 1 ? 1 : 0;
+        $doctor = trim((string) ($this->request->getPost('transferring_doctor') ?: $this->currentActorName()));
+        $escort = trim((string) $this->request->getPost('escort_details'));
+
+        if ($patientId <= 0 || $patientName === '' || $receivingHospital === '' || $reason === '' || $condition === '') {
+            return $this->response->setJSON([
+                'ok' => 0,
+                'error' => 'Patient, Receiving Hospital, Reason for Transfer, and Pre-Transfer Clinical Condition are required.',
+                'csrfName' => csrf_token(),
+                'csrfHash' => csrf_hash(),
+            ]);
+        }
+
+        $dtSql = $transferDt !== '' ? str_replace('T', ' ', $transferDt) : $this->nowIst();
+        if (strlen($dtSql) === 16) {
+            $dtSql .= ':00';
+        }
+
+        $seq = $this->db->table('ipd_transfers')->countAllResults() + 1;
+        $code = 'TRF-' . date('Ymd') . '-' . str_pad((string) $seq, 3, '0', STR_PAD_LEFT);
+        $payload = [
+            'transfer_code' => $code,
+            'patient_id' => $patientId,
+            'uhid' => $uhid !== '' ? mb_substr($uhid, 0, 60) : null,
+            'patient_name' => mb_substr($patientName, 0, 150),
+            'ipd_id' => $ipdId > 0 ? $ipdId : null,
+            'transfer_datetime' => $dtSql,
+            'receiving_hospital' => mb_substr($receivingHospital, 0, 200),
+            'reason_for_transfer' => $reason,
+            'clinical_condition' => $condition,
+            'vitals_summary' => $vitals !== '' ? mb_substr($vitals, 0, 255) : null,
+            'treatment_given' => $treatment !== '' ? $treatment : null,
+            'is_patient_request' => $isPatientReq,
+            'transferring_doctor' => mb_substr($doctor, 0, 120),
+            'escort_details' => $escort !== '' ? mb_substr($escort, 0, 150) : null,
+            'created_by' => $this->currentActorId(),
+            'created_at' => $this->nowIst(),
+        ];
+
+        $this->db->table('ipd_transfers')->insert($payload);
+        $this->auditClinicalUpdate('nabh_transfer', 'create', $code, null, $payload, $this->currentActorId(), 'IMS.3c Inter-Hospital Transfer recorded');
+
+        return $this->response->setJSON([
+            'ok' => 1,
+            'message' => 'Transfer Summary ' . $code . ' saved.',
+            'csrfName' => csrf_token(),
+            'csrfHash' => csrf_hash(),
+        ]);
+    }
+
+    public function transfer_print(int $id)
+    {
+        if (($guard = $this->ensureNabhAccess()) !== null) {
+            return $guard;
+        }
+        $this->ensurePhase2Tables();
+
+        $record = $this->db->table('ipd_transfers')->where('id', $id)->get(1)->getRowArray();
+        if (! $record) {
+            return $this->response->setStatusCode(404)->setBody('Transfer record not found.');
+        }
+
+        ClinicalAuditTrail::logRecordAccess(
+            'ipd_transfer',
+            (int) ($record['patient_id'] ?? 0) ?: null,
+            (string) ($record['uhid'] ?? ''),
+            (string) ($record['transfer_code'] ?? $id),
+            'print',
+            'Inter-Hospital Transfer Summary printed'
+        );
+
+        return view('nabh/transfer_print', [
+            'record' => $record,
+            'hospital_name' => $this->readHospitalName(),
+        ]);
+    }
+
+    public function death_cert_save()
+    {
+        if (($guard = $this->ensureNabhAccess()) !== null) {
+            return $guard;
+        }
+        $this->ensurePhase2Tables();
+
+        $patientId = (int) $this->request->getPost('patient_id');
+        $uhid = trim((string) $this->request->getPost('uhid'));
+        $patientName = trim((string) $this->request->getPost('patient_name'));
+        $ipdId = (int) $this->request->getPost('ipd_id');
+        $formType = trim((string) ($this->request->getPost('form_type') ?: 'Form 4'));
+        $deathDt = trim((string) $this->request->getPost('death_datetime'));
+        $immediateCause = trim((string) $this->request->getPost('immediate_cause'));
+        $immediateInt = trim((string) $this->request->getPost('immediate_interval'));
+        $antecedentCause = trim((string) $this->request->getPost('antecedent_cause'));
+        $antecedentInt = trim((string) $this->request->getPost('antecedent_interval'));
+        $underlyingCause = trim((string) $this->request->getPost('underlying_cause'));
+        $underlyingInt = trim((string) $this->request->getPost('underlying_interval'));
+        $otherCond = trim((string) $this->request->getPost('other_conditions'));
+        $manner = trim((string) ($this->request->getPost('manner_of_death') ?: 'Natural'));
+        $pregRelated = ((int) $this->request->getPost('is_pregnancy_related')) === 1 ? 1 : 0;
+        $doctor = trim((string) ($this->request->getPost('certifying_doctor') ?: $this->currentActorName()));
+        $regNo = trim((string) $this->request->getPost('doctor_reg_no'));
+
+        if ($patientId <= 0 || $patientName === '' || $immediateCause === '' || $underlyingCause === '') {
+            return $this->response->setJSON([
+                'ok' => 0,
+                'error' => 'Patient, Immediate Cause (Part Ia), and Underlying Cause (Part Ic) are required.',
+                'csrfName' => csrf_token(),
+                'csrfHash' => csrf_hash(),
+            ]);
+        }
+
+        // NABH IMS.3e / WHO MCCD Rule: Block non-specific modes of dying as cause of death
+        $blockedPattern = '/\b(cardiac\s+arrest|respiratory\s+arrest|cardio[\s-]?pulmonary\s+arrest|cardio[\s-]?respiratory\s+arrest|heart\s+stopped|asystole|natural\s+death|old\s+age)\b/i';
+        if (preg_match($blockedPattern, $immediateCause) === 1 || preg_match($blockedPattern, $underlyingCause) === 1) {
+            return $this->response->setJSON([
+                'ok' => 0,
+                'error' => 'WHO MCCD / NABH IMS.3e Violation: "Cardiac arrest", "Respiratory arrest", "Cardiopulmonary arrest", or "Natural death" are modes of dying and CANNOT be certified as the cause of death. Specify the actual underlying disease or injury (e.g., Acute Myocardial Infarction, Septic Shock, Community-Acquired Pneumonia).',
+                'csrfName' => csrf_token(),
+                'csrfHash' => csrf_hash(),
+            ]);
+        }
+
+        $dtSql = $deathDt !== '' ? str_replace('T', ' ', $deathDt) : $this->nowIst();
+        if (strlen($dtSql) === 16) {
+            $dtSql .= ':00';
+        }
+
+        $seq = $this->db->table('ipd_death_certificates')->countAllResults() + 1;
+        $certNo = 'MCCD-' . date('Ymd') . '-' . str_pad((string) $seq, 3, '0', STR_PAD_LEFT);
+        $payload = [
+            'certificate_no' => $certNo,
+            'form_type' => in_array($formType, ['Form 4', 'Form 4A'], true) ? $formType : 'Form 4',
+            'patient_id' => $patientId,
+            'uhid' => $uhid !== '' ? mb_substr($uhid, 0, 60) : null,
+            'patient_name' => mb_substr($patientName, 0, 150),
+            'ipd_id' => $ipdId > 0 ? $ipdId : null,
+            'death_datetime' => $dtSql,
+            'immediate_cause' => mb_substr($immediateCause, 0, 255),
+            'immediate_interval' => $immediateInt !== '' ? mb_substr($immediateInt, 0, 80) : null,
+            'antecedent_cause' => $antecedentCause !== '' ? mb_substr($antecedentCause, 0, 255) : null,
+            'antecedent_interval' => $antecedentInt !== '' ? mb_substr($antecedentInt, 0, 80) : null,
+            'underlying_cause' => mb_substr($underlyingCause, 0, 255),
+            'underlying_interval' => $underlyingInt !== '' ? mb_substr($underlyingInt, 0, 80) : null,
+            'other_conditions' => $otherCond !== '' ? $otherCond : null,
+            'manner_of_death' => mb_substr($manner, 0, 50),
+            'is_pregnancy_related' => $pregRelated,
+            'certifying_doctor' => mb_substr($doctor, 0, 120),
+            'doctor_reg_no' => $regNo !== '' ? mb_substr($regNo, 0, 80) : null,
+            'created_by' => $this->currentActorId(),
+            'created_at' => $this->nowIst(),
+        ];
+
+        $this->db->table('ipd_death_certificates')->insert($payload);
+        $this->auditClinicalUpdate('nabh_death_mccd', 'create', $certNo, null, $payload, $this->currentActorId(), 'IMS.3e WHO MCCD Death Certificate issued');
+
+        return $this->response->setJSON([
+            'ok' => 1,
+            'message' => 'WHO MCCD Certificate ' . $certNo . ' issued.',
+            'csrfName' => csrf_token(),
+            'csrfHash' => csrf_hash(),
+        ]);
+    }
+
+    public function death_cert_print(int $id)
+    {
+        if (($guard = $this->ensureNabhAccess()) !== null) {
+            return $guard;
+        }
+        $this->ensurePhase2Tables();
+
+        $record = $this->db->table('ipd_death_certificates')->where('id', $id)->get(1)->getRowArray();
+        if (! $record) {
+            return $this->response->setStatusCode(404)->setBody('Death Certificate not found.');
+        }
+
+        ClinicalAuditTrail::logRecordAccess(
+            'death_certificate_mccd',
+            (int) ($record['patient_id'] ?? 0) ?: null,
+            (string) ($record['uhid'] ?? ''),
+            (string) ($record['certificate_no'] ?? $id),
+            'print',
+            'WHO/RGI MCCD Form 4/4A printed'
+        );
+
+        return view('nabh/death_cert_print', [
+            'record' => $record,
+            'hospital_name' => $this->readHospitalName(),
+        ]);
+    }
+
+    private function readHospitalName(): string
+    {
+        if ($this->db->tableExists('hospital_setting')) {
+            $r = $this->db->table('hospital_setting')->select('s_value')->where('s_name', 'H_Name')->get(1)->getRowArray();
+            if (! empty($r['s_value'])) {
+                return (string) $r['s_value'];
+            }
+        }
+
+        return 'Hospital';
+    }
+
+    // =========================================================================
+    // PHASE 2 — STEP 3: IMS.2e — Approved Abbreviation Master & Error-Prone Guard
+    // =========================================================================
+
+    private function seedDefaultAbbreviations(): void
+    {
+        if (! $this->db->tableExists('nabh_abbreviations')) {
+            return;
+        }
+        if ($this->db->table('nabh_abbreviations')->countAllResults() > 0) {
+            return;
+        }
+        $now = $this->nowIst();
+        $defaults = [
+            // ISMP / NABH Do-Not-Use (Error-Prone) List
+            ['abbr' => 'U', 'full_form' => 'Unit (often misread as 0, 4, or cc)', 'category' => 'do_not_use', 'department' => 'Pharmacy / Clinical', 'safe_alternative' => 'Write "unit" in full'],
+            ['abbr' => 'IU', 'full_form' => 'International Unit (misread as IV or 10)', 'category' => 'do_not_use', 'department' => 'Pharmacy / Clinical', 'safe_alternative' => 'Write "International Unit"'],
+            ['abbr' => 'QD', 'full_form' => 'Once daily (misread as QID)', 'category' => 'do_not_use', 'department' => 'Pharmacy / Clinical', 'safe_alternative' => 'Write "once daily" or "OD"'],
+            ['abbr' => 'QOD', 'full_form' => 'Every other day (misread as QD or QID)', 'category' => 'do_not_use', 'department' => 'Pharmacy / Clinical', 'safe_alternative' => 'Write "every other day"'],
+            ['abbr' => 'MS / MSO4', 'full_form' => 'Morphine sulfate (confused with MgSO4)', 'category' => 'do_not_use', 'department' => 'Pharmacy / Clinical', 'safe_alternative' => 'Write "morphine sulfate" in full'],
+            ['abbr' => 'MgSO4', 'full_form' => 'Magnesium sulfate (confused with MSO4)', 'category' => 'do_not_use', 'department' => 'Pharmacy / Clinical', 'safe_alternative' => 'Write "magnesium sulfate" in full'],
+            ['abbr' => 'Trailing Zero (5.0)', 'full_form' => 'Trailing zero after decimal (5.0 misread as 50)', 'category' => 'do_not_use', 'department' => 'Pharmacy / Clinical', 'safe_alternative' => 'Write "5" (never 5.0)'],
+            ['abbr' => 'Naked Decimal (.5)', 'full_form' => 'Missing leading zero (.5 misread as 5)', 'category' => 'do_not_use', 'department' => 'Pharmacy / Clinical', 'safe_alternative' => 'Write "0.5" (always leading zero)'],
+            ['abbr' => 'μg', 'full_form' => 'Microgram (misread as mg)', 'category' => 'do_not_use', 'department' => 'Pharmacy / Clinical', 'safe_alternative' => 'Write "mcg"'],
+            // Hospital-Approved Standard Abbreviations
+            ['abbr' => 'OD', 'full_form' => 'Once a day', 'category' => 'approved', 'department' => 'Clinical', 'safe_alternative' => 'Approved'],
+            ['abbr' => 'BD', 'full_form' => 'Twice a day', 'category' => 'approved', 'department' => 'Clinical', 'safe_alternative' => 'Approved'],
+            ['abbr' => 'TDS', 'full_form' => 'Three times a day', 'category' => 'approved', 'department' => 'Clinical', 'safe_alternative' => 'Approved'],
+            ['abbr' => 'QID', 'full_form' => 'Four times a day', 'category' => 'approved', 'department' => 'Clinical', 'safe_alternative' => 'Approved'],
+            ['abbr' => 'HS', 'full_form' => 'At bedtime', 'category' => 'approved', 'department' => 'Clinical', 'safe_alternative' => 'Approved'],
+            ['abbr' => 'SOS', 'full_form' => 'If required / As needed', 'category' => 'approved', 'department' => 'Clinical', 'safe_alternative' => 'Approved'],
+            ['abbr' => 'STAT', 'full_form' => 'Immediately', 'category' => 'approved', 'department' => 'Clinical', 'safe_alternative' => 'Approved'],
+            ['abbr' => 'PO', 'full_form' => 'By mouth (Per Oral)', 'category' => 'approved', 'department' => 'Clinical', 'safe_alternative' => 'Approved'],
+            ['abbr' => 'IV', 'full_form' => 'Intravenous', 'category' => 'approved', 'department' => 'Clinical', 'safe_alternative' => 'Approved'],
+            ['abbr' => 'IM', 'full_form' => 'Intramuscular', 'category' => 'approved', 'department' => 'Clinical', 'safe_alternative' => 'Approved'],
+            ['abbr' => 'SC', 'full_form' => 'Subcutaneous', 'category' => 'approved', 'department' => 'Clinical', 'safe_alternative' => 'Approved'],
+            ['abbr' => 'BP', 'full_form' => 'Blood Pressure', 'category' => 'approved', 'department' => 'Nursing / Clinical', 'safe_alternative' => 'Approved'],
+            ['abbr' => 'SpO2', 'full_form' => 'Peripheral Capillary Oxygen Saturation', 'category' => 'approved', 'department' => 'Nursing / Clinical', 'safe_alternative' => 'Approved'],
+            ['abbr' => 'NPO', 'full_form' => 'Nil Per Oral (Nothing by mouth)', 'category' => 'approved', 'department' => 'Nursing / OT', 'safe_alternative' => 'Approved'],
+            ['abbr' => 'CBC', 'full_form' => 'Complete Blood Count', 'category' => 'approved', 'department' => 'Pathology', 'safe_alternative' => 'Approved'],
+            ['abbr' => 'LFT', 'full_form' => 'Liver Function Test', 'category' => 'approved', 'department' => 'Pathology', 'safe_alternative' => 'Approved'],
+            ['abbr' => 'RFT', 'full_form' => 'Renal Function Test', 'category' => 'approved', 'department' => 'Pathology', 'safe_alternative' => 'Approved'],
+            ['abbr' => 'ECG', 'full_form' => 'Electrocardiogram', 'category' => 'approved', 'department' => 'Diagnostics', 'safe_alternative' => 'Approved'],
+            ['abbr' => 'USG', 'full_form' => 'Ultrasonography', 'category' => 'approved', 'department' => 'Radiology', 'safe_alternative' => 'Approved'],
+        ];
+        foreach ($defaults as $row) {
+            $row['is_active'] = 1;
+            $row['updated_by'] = 'System Default';
+            $row['updated_at'] = $now;
+            $this->db->table('nabh_abbreviations')->insert($row);
+        }
+    }
+
+    public function abbreviations()
+    {
+        if (($guard = $this->ensureNabhAccess()) !== null) {
+            return $guard;
+        }
+        if (! $this->request->isAJAX()) {
+            return view('welcome_message', [
+                'initial_route' => current_url(),
+                'initial_title' => 'Approved Abbreviations & Do-Not-Use (IMS.2e)',
+            ]);
+        }
+        $this->ensurePhase2Tables();
+        $this->seedDefaultAbbreviations();
+
+        $rows = $this->db->table('nabh_abbreviations')
+            ->orderBy('category', 'DESC')
+            ->orderBy('abbr', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        $approvedCount = 0;
+        $doNotUseCount = 0;
+        foreach ($rows as $r) {
+            if (($r['category'] ?? '') === 'do_not_use') {
+                $doNotUseCount++;
+            } else {
+                $approvedCount++;
+            }
+        }
+
+        return view('nabh/abbreviations', [
+            'rows' => $rows,
+            'approved_count' => $approvedCount,
+            'do_not_use_count' => $doNotUseCount,
+        ]);
+    }
+
+    public function abbreviation_save()
+    {
+        if (($guard = $this->ensureNabhAccess()) !== null) {
+            return $guard;
+        }
+        $this->ensurePhase2Tables();
+
+        $id = (int) $this->request->getPost('id');
+        $abbr = trim((string) $this->request->getPost('abbr'));
+        $fullForm = trim((string) $this->request->getPost('full_form'));
+        $category = strtolower(trim((string) ($this->request->getPost('category') ?: 'approved')));
+        $dept = trim((string) ($this->request->getPost('department') ?: 'All'));
+        $safeAlt = trim((string) $this->request->getPost('safe_alternative'));
+
+        if ($abbr === '' || $fullForm === '') {
+            return $this->response->setJSON([
+                'ok' => 0,
+                'error' => 'Abbreviation and Full Form / Explanation are required.',
+                'csrfName' => csrf_token(),
+                'csrfHash' => csrf_hash(),
+            ]);
+        }
+        if (! in_array($category, ['approved', 'do_not_use'], true)) {
+            $category = 'approved';
+        }
+
+        $payload = [
+            'abbr' => mb_substr($abbr, 0, 40),
+            'full_form' => mb_substr($fullForm, 0, 200),
+            'category' => $category,
+            'department' => mb_substr($dept, 0, 80),
+            'safe_alternative' => $safeAlt !== '' ? mb_substr($safeAlt, 0, 150) : ($category === 'approved' ? 'Approved' : null),
+            'is_active' => 1,
+            'updated_by' => $this->currentActorName(),
+            'updated_at' => $this->nowIst(),
+        ];
+
+        if ($id > 0) {
+            $oldRow = $this->db->table('nabh_abbreviations')->where('id', $id)->get(1)->getRowArray();
+            $this->db->table('nabh_abbreviations')->where('id', $id)->update($payload);
+            $this->auditClinicalUpdate('nabh_abbreviations', 'update', $abbr . '#' . $id, $oldRow, $payload, $this->currentActorId(), 'IMS.2e Abbreviation updated');
+        } else {
+            $this->db->table('nabh_abbreviations')->insert($payload);
+            $newId = (int) $this->db->insertID();
+            $this->auditClinicalUpdate('nabh_abbreviations', 'create', $abbr . '#' . $newId, null, $payload, $this->currentActorId(), 'IMS.2e Abbreviation added');
+        }
+
+        return $this->response->setJSON(['ok' => 1, 'csrfName' => csrf_token(), 'csrfHash' => csrf_hash()]);
+    }
+
+    public function abbreviation_toggle()
+    {
+        if (($guard = $this->ensureNabhAccess()) !== null) {
+            return $guard;
+        }
+        $this->ensurePhase2Tables();
+
+        $id = (int) $this->request->getPost('id');
+        $active = ((int) $this->request->getPost('is_active')) === 1 ? 1 : 0;
+        if ($id > 0) {
+            $this->db->table('nabh_abbreviations')->where('id', $id)->update([
+                'is_active' => $active,
+                'updated_by' => $this->currentActorName(),
+                'updated_at' => $this->nowIst(),
+            ]);
+            $this->auditClinicalUpdate('nabh_abbreviations', 'toggle_active', 'ABBR#' . $id, $active ? 0 : 1, $active, $this->currentActorId(), 'IMS.2e Abbreviation status toggled');
+        }
+
+        return $this->response->setJSON(['ok' => 1, 'csrfName' => csrf_token(), 'csrfHash' => csrf_hash()]);
+    }
+
+    // =========================================================================
+    // PHASE 2 — STEP 4: IMS.4a / IMS.4e — ROI / RTI Register & File Tracer Card
+    // =========================================================================
+
+    public function mrd_desk()
+    {
+        if (($guard = $this->ensureNabhAccess()) !== null) {
+            return $guard;
+        }
+        if (! $this->request->isAJAX()) {
+            return view('welcome_message', [
+                'initial_route' => current_url(),
+                'initial_title' => 'ROI / RTI & File Tracer (IMS.4a/4e)',
+            ]);
+        }
+        $this->ensurePhase2Tables();
+
+        $roiRows = $this->db->tableExists('mrd_roi_requests')
+            ? $this->db->table('mrd_roi_requests')->orderBy('id', 'DESC')->limit(150)->get()->getResultArray()
+            : [];
+        $tracerRows = $this->db->tableExists('mrd_file_tracer')
+            ? $this->db->table('mrd_file_tracer')->orderBy('status', 'ASC')->orderBy('expected_return_date', 'ASC')->orderBy('id', 'DESC')->limit(150)->get()->getResultArray()
+            : [];
+
+        $today = date('Y-m-d');
+        $roiPending = 0;
+        foreach ($roiRows as $r) {
+            if (($r['status'] ?? 'pending') === 'pending') {
+                $roiPending++;
+            }
+        }
+        $issuedCount = 0;
+        $overdueCount = 0;
+        foreach ($tracerRows as &$tr) {
+            $isIssued = ($tr['status'] ?? 'issued') === 'issued';
+            $due = (string) ($tr['expected_return_date'] ?? '');
+            $isOverdue = ($isIssued && $due !== '' && $due < $today);
+            $tr['is_overdue'] = $isOverdue;
+            if ($isIssued) {
+                $issuedCount++;
+                if ($isOverdue) {
+                    $overdueCount++;
+                }
+            }
+        }
+        unset($tr);
+
+        return view('nabh/mrd_desk', [
+            'roi_rows' => $roiRows,
+            'tracer_rows' => $tracerRows,
+            'roi_pending' => $roiPending,
+            'tracer_issued' => $issuedCount,
+            'tracer_overdue' => $overdueCount,
+        ]);
+    }
+
+    public function roi_save()
+    {
+        if (($guard = $this->ensureNabhAccess()) !== null) {
+            return $guard;
+        }
+        $this->ensurePhase2Tables();
+
+        $patientId = (int) $this->request->getPost('patient_id');
+        $uhid = trim((string) $this->request->getPost('uhid'));
+        $patientName = trim((string) $this->request->getPost('patient_name'));
+        $reqType = trim((string) ($this->request->getPost('requester_type') ?: 'Patient'));
+        $reqName = trim((string) $this->request->getPost('requester_name'));
+        $reqContact = trim((string) $this->request->getPost('requester_contact'));
+        $purpose = trim((string) $this->request->getPost('purpose'));
+        $consentVerified = ((int) $this->request->getPost('consent_verified')) === 1 ? 1 : 0;
+        $idVerified = ((int) $this->request->getPost('id_verified')) === 1 ? 1 : 0;
+
+        if ($patientName === '' || $reqName === '' || $purpose === '') {
+            return $this->response->setJSON([
+                'ok' => 0,
+                'error' => 'Patient, Requester Name, and Purpose of Release are required.',
+                'csrfName' => csrf_token(),
+                'csrfHash' => csrf_hash(),
+            ]);
+        }
+
+        // Auto-detect active MLC flag for this patient
+        $isMlc = 0;
+        if ($patientId > 0 && $this->db->tableExists('mlc_records')) {
+            $isMlc = $this->db->table('mlc_records')->where('patient_id', $patientId)->countAllResults() > 0 ? 1 : 0;
+        }
+
+        $seq = $this->db->table('mrd_roi_requests')->countAllResults() + 1;
+        $reqNo = 'ROI-' . date('Ymd') . '-' . str_pad((string) $seq, 3, '0', STR_PAD_LEFT);
+        $payload = [
+            'request_no' => $reqNo,
+            'patient_id' => $patientId > 0 ? $patientId : null,
+            'uhid' => $uhid !== '' ? mb_substr($uhid, 0, 60) : null,
+            'patient_name' => mb_substr($patientName, 0, 150),
+            'requester_type' => mb_substr($reqType, 0, 40),
+            'requester_name' => mb_substr($reqName, 0, 150),
+            'requester_contact' => $reqContact !== '' ? mb_substr($reqContact, 0, 80) : null,
+            'purpose' => $purpose,
+            'consent_verified' => $consentVerified,
+            'id_verified' => $idVerified,
+            'is_mlc' => $isMlc,
+            'status' => 'pending',
+            'created_at' => $this->nowIst(),
+        ];
+
+        $this->db->table('mrd_roi_requests')->insert($payload);
+        $this->auditClinicalUpdate('nabh_roi', 'create', $reqNo, null, $payload, $this->currentActorId(), 'IMS.4e ROI/RTI request logged');
+
+        return $this->response->setJSON([
+            'ok' => 1,
+            'message' => 'ROI Request ' . $reqNo . ' logged.',
+            'csrfName' => csrf_token(),
+            'csrfHash' => csrf_hash(),
+        ]);
+    }
+
+    public function roi_decide()
+    {
+        if (($guard = $this->ensureNabhAccess()) !== null) {
+            return $guard;
+        }
+        $this->ensurePhase2Tables();
+
+        $id = (int) $this->request->getPost('id');
+        $decision = strtolower(trim((string) $this->request->getPost('decision')));
+        $denialReason = trim((string) $this->request->getPost('denial_reason'));
+
+        $row = $this->db->table('mrd_roi_requests')->where('id', $id)->get(1)->getRowArray();
+        if (! $row || ! in_array($decision, ['released', 'denied'], true)) {
+            return $this->response->setJSON(['ok' => 0, 'error' => 'Invalid ROI request or decision.', 'csrfName' => csrf_token(), 'csrfHash' => csrf_hash()]);
+        }
+
+        if ($decision === 'released') {
+            $isCourtOrPolice = stripos((string) ($row['requester_type'] ?? ''), 'Police') !== false
+                || stripos((string) ($row['requester_type'] ?? ''), 'Court') !== false;
+            if (! $isCourtOrPolice && ((int) ($row['consent_verified'] ?? 0) !== 1 || (int) ($row['id_verified'] ?? 0) !== 1)) {
+                return $this->response->setJSON([
+                    'ok' => 0,
+                    'error' => 'IMS.4e Gate: Both Written Consent (NABH-IPD-13) and Requester Identity must be verified before releasing records (except Court/Police orders).',
+                    'csrfName' => csrf_token(),
+                    'csrfHash' => csrf_hash(),
+                ]);
+            }
+        }
+
+        if ($decision === 'denied' && $denialReason === '') {
+            return $this->response->setJSON([
+                'ok' => 0,
+                'error' => 'IMS.4e Requirement: Denying access requires a documented licensed-clinician / legal rationale.',
+                'csrfName' => csrf_token(),
+                'csrfHash' => csrf_hash(),
+            ]);
+        }
+
+        $now = $this->nowIst();
+        $update = [
+            'status' => $decision,
+            'decision_by' => $this->currentActorName(),
+            'denial_reason' => $decision === 'denied' ? $denialReason : null,
+            'released_at' => $decision === 'released' ? $now : null,
+        ];
+        $this->db->table('mrd_roi_requests')->where('id', $id)->update($update);
+
+        $reqNo = (string) ($row['request_no'] ?? ('ROI#' . $id));
+        $this->auditClinicalUpdate('nabh_roi', 'decision', $reqNo, (string) ($row['status'] ?? 'pending'), $decision, $this->currentActorId(), $denialReason ?: 'IMS.4e Records released');
+
+        if ($decision === 'released') {
+            ClinicalAuditTrail::logRecordAccess(
+                'mrd_roi_release',
+                (int) ($row['patient_id'] ?? 0) ?: null,
+                (string) ($row['uhid'] ?? ''),
+                $reqNo,
+                'export',
+                'Released to ' . ($row['requester_type'] ?? '') . ': ' . ($row['requester_name'] ?? '')
+            );
+        }
+
+        return $this->response->setJSON(['ok' => 1, 'csrfName' => csrf_token(), 'csrfHash' => csrf_hash()]);
+    }
+
+    public function tracer_issue()
+    {
+        if (($guard = $this->ensureNabhAccess()) !== null) {
+            return $guard;
+        }
+        $this->ensurePhase2Tables();
+
+        $patientId = (int) $this->request->getPost('patient_id');
+        $uhid = trim((string) $this->request->getPost('uhid'));
+        $patientName = trim((string) $this->request->getPost('patient_name'));
+        $fileType = strtoupper(trim((string) ($this->request->getPost('file_type') ?: 'IPD')));
+        $fileRef = trim((string) $this->request->getPost('file_ref_no'));
+        $issuedTo = trim((string) $this->request->getPost('issued_to'));
+        $dept = trim((string) $this->request->getPost('department'));
+        $purpose = trim((string) $this->request->getPost('purpose'));
+        $expectedReturn = trim((string) $this->request->getPost('expected_return_date')) ?: date('Y-m-d', strtotime('+3 days'));
+
+        if ($uhid === '' || $patientName === '' || $issuedTo === '' || $purpose === '') {
+            return $this->response->setJSON([
+                'ok' => 0,
+                'error' => 'Patient (UHID & Name), Borrower (Issued To), and Purpose are required.',
+                'csrfName' => csrf_token(),
+                'csrfHash' => csrf_hash(),
+            ]);
+        }
+
+        $payload = [
+            'patient_id' => $patientId > 0 ? $patientId : null,
+            'uhid' => mb_substr($uhid, 0, 60),
+            'patient_name' => mb_substr($patientName, 0, 150),
+            'file_type' => in_array($fileType, ['IPD', 'OPD', 'MLC', 'DIAG'], true) ? $fileType : 'IPD',
+            'file_ref_no' => $fileRef !== '' ? mb_substr($fileRef, 0, 60) : null,
+            'issued_to' => mb_substr($issuedTo, 0, 120),
+            'department' => $dept !== '' ? mb_substr($dept, 0, 100) : null,
+            'purpose' => mb_substr($purpose, 0, 200),
+            'issued_at' => $this->nowIst(),
+            'expected_return_date' => $expectedReturn,
+            'status' => 'issued',
+            'issued_by' => $this->currentActorName(),
+        ];
+        $this->db->table('mrd_file_tracer')->insert($payload);
+        $newId = (int) $this->db->insertID();
+
+        $this->auditClinicalUpdate('nabh_file_tracer', 'issue', $uhid . '#' . $newId, null, $payload, $this->currentActorId(), 'IMS.4a Physical file checked out');
+
+        return $this->response->setJSON(['ok' => 1, 'csrfName' => csrf_token(), 'csrfHash' => csrf_hash()]);
+    }
+
+    public function tracer_return()
+    {
+        if (($guard = $this->ensureNabhAccess()) !== null) {
+            return $guard;
+        }
+        $this->ensurePhase2Tables();
+
+        $id = (int) $this->request->getPost('id');
+        if ($id <= 0) {
+            return $this->response->setJSON(['ok' => 0, 'error' => 'Invalid tracer ID.', 'csrfName' => csrf_token(), 'csrfHash' => csrf_hash()]);
+        }
+
+        $row = $this->db->table('mrd_file_tracer')->where('id', $id)->get(1)->getRowArray();
+        $this->db->table('mrd_file_tracer')->where('id', $id)->where('status', 'issued')->update([
+            'status' => 'returned',
+            'returned_at' => $this->nowIst(),
+            'returned_by' => $this->currentActorName(),
+        ]);
+
+        $this->auditClinicalUpdate('nabh_file_tracer', 'return', ((string) ($row['uhid'] ?? '')) . '#' . $id, 'issued', 'returned', $this->currentActorId(), 'IMS.4a Physical file returned to MRD');
+
+        return $this->response->setJSON(['ok' => 1, 'csrfName' => csrf_token(), 'csrfHash' => csrf_hash()]);
+    }
+
+    // =========================================================================
+    // PHASE 2 — STEP 5: IMS.1a / IMS.1d / IMS.1e — Management MIS & Statutory
+    // =========================================================================
+
+    public function mis_statutory()
+    {
+        if (($guard = $this->ensureNabhAccess()) !== null) {
+            return $guard;
+        }
+        if (! $this->request->isAJAX()) {
+            return view('welcome_message', [
+                'initial_route' => current_url(),
+                'initial_title' => 'Management MIS & Statutory Registers',
+            ]);
+        }
+        $this->ensureImsTables();
+        $this->ensurePhase2Tables();
+
+        $fromDate = trim((string) ($this->request->getGet('from_date') ?: date('Y-m-01')));
+        $toDate = trim((string) ($this->request->getGet('to_date') ?: date('Y-m-d')));
+        if (! preg_match('/^\d{4}-\d{2}-\d{2}$/', $fromDate)) {
+            $fromDate = date('Y-m-01');
+        }
+        if (! preg_match('/^\d{4}-\d{2}-\d{2}$/', $toDate)) {
+            $toDate = date('Y-m-d');
+        }
+        if ($fromDate > $toDate) {
+            [$fromDate, $toDate] = [$toDate, $fromDate];
+        }
+
+        $mis = [
+            'opd_visits' => 0,
+            'ipd_admissions' => 0,
+            'ipd_discharges' => 0,
+            'current_census' => 0,
+            'total_beds' => 0,
+            'bed_occupancy_pct' => 0.0,
+            'alos_days' => 0.0,
+            'deaths_mccd' => 0,
+            'mlc_cases' => 0,
+            'avg_mr_audit_score' => 0.0,
+            'open_capas' => 0,
+        ];
+
+        try {
+            if ($this->db->tableExists('opd_master')) {
+                $mis['opd_visits'] = (int) $this->db->table('opd_master')
+                    ->where('apointment_date >=', $fromDate . ' 00:00:00')
+                    ->where('apointment_date <=', $toDate . ' 23:59:59')
+                    ->countAllResults();
+            }
+            if ($this->db->tableExists('ipd_master')) {
+                $mis['ipd_admissions'] = (int) $this->db->table('ipd_master')
+                    ->where('register_date >=', $fromDate)
+                    ->where('register_date <=', $toDate)
+                    ->countAllResults();
+                $mis['ipd_discharges'] = (int) $this->db->table('ipd_master')
+                    ->where('ipd_status', 1)
+                    ->where('discharge_date >=', $fromDate)
+                    ->where('discharge_date <=', $toDate)
+                    ->countAllResults();
+                $mis['current_census'] = (int) $this->db->table('ipd_master')
+                    ->where('ipd_status', 0)
+                    ->countAllResults();
+
+                $alosRow = $this->db->table('ipd_master')
+                    ->select('AVG(GREATEST(1, DATEDIFF(discharge_date, register_date))) AS avg_los', false)
+                    ->where('ipd_status', 1)
+                    ->where('discharge_date >=', $fromDate)
+                    ->where('discharge_date <=', $toDate)
+                    ->where('discharge_date IS NOT NULL', null, false)
+                    ->get(1)
+                    ->getRowArray();
+                $mis['alos_days'] = round((float) ($alosRow['avg_los'] ?? 0), 2);
+            }
+            if ($this->db->tableExists('bed_master')) {
+                $mis['total_beds'] = (int) $this->db->table('bed_master')
+                    ->where('status', 'active')
+                    ->countAllResults();
+                if ($mis['total_beds'] > 0) {
+                    $mis['bed_occupancy_pct'] = round(($mis['current_census'] / $mis['total_beds']) * 100, 1);
+                }
+            }
+            if ($this->db->tableExists('ipd_death_certificates')) {
+                $mis['deaths_mccd'] = (int) $this->db->table('ipd_death_certificates')
+                    ->where('death_datetime >=', $fromDate . ' 00:00:00')
+                    ->where('death_datetime <=', $toDate . ' 23:59:59')
+                    ->countAllResults();
+            }
+            if ($this->db->tableExists('mlc_records')) {
+                $mis['mlc_cases'] = (int) $this->db->table('mlc_records')
+                    ->where('created_at >=', $fromDate . ' 00:00:00')
+                    ->where('created_at <=', $toDate . ' 23:59:59')
+                    ->countAllResults();
+            }
+            if ($this->db->tableExists('nabh_mr_audits')) {
+                $mrRow = $this->db->table('nabh_mr_audits')
+                    ->selectAvg('avg_score_pct', 'avg_score')
+                    ->get(1)
+                    ->getRowArray();
+                $mis['avg_mr_audit_score'] = round((float) ($mrRow['avg_score'] ?? 0), 1);
+            }
+            if ($this->db->tableExists('nabh_capa_actions')) {
+                $mis['open_capas'] = (int) $this->db->table('nabh_capa_actions')
+                    ->where('status !=', 'closed')
+                    ->countAllResults();
+            }
+        } catch (\Throwable $e) {
+            log_message('warning', 'MIS dashboard aggregation warning: ' . $e->getMessage());
+        }
+
+        $statutoryRows = $this->db->tableExists('statutory_reports_log')
+            ? $this->db->table('statutory_reports_log')->orderBy('status', 'ASC')->orderBy('due_date', 'ASC')->limit(150)->get()->getResultArray()
+            : [];
+
+        $today = date('Y-m-d');
+        $overdueStatutory = 0;
+        foreach ($statutoryRows as &$sr) {
+            $isOverdue = (($sr['status'] ?? 'pending') === 'pending' && ! empty($sr['due_date']) && (string) $sr['due_date'] < $today);
+            $sr['is_overdue'] = $isOverdue;
+            if ($isOverdue) {
+                $overdueStatutory++;
+            }
+        }
+        unset($sr);
+
+        return view('nabh/mis_statutory', [
+            'from_date' => $fromDate,
+            'to_date' => $toDate,
+            'mis' => $mis,
+            'statutory_rows' => $statutoryRows,
+            'overdue_statutory' => $overdueStatutory,
+            'default_person' => $this->currentActorName(),
+        ]);
+    }
+
+    public function statutory_save()
+    {
+        if (($guard = $this->ensureNabhAccess()) !== null) {
+            return $guard;
+        }
+        $this->ensurePhase2Tables();
+
+        $type = trim((string) ($this->request->getPost('register_type') ?: 'IDSP'));
+        $period = trim((string) $this->request->getPost('reporting_period'));
+        $count = max(0, (int) $this->request->getPost('case_count'));
+        $authority = trim((string) $this->request->getPost('authority_name'));
+        $dueDate = trim((string) $this->request->getPost('due_date'));
+        $person = trim((string) ($this->request->getPost('responsible_person') ?: $this->currentActorName()));
+        $remarks = trim((string) $this->request->getPost('remarks'));
+
+        if ($period === '' || $dueDate === '') {
+            return $this->response->setJSON([
+                'ok' => 0,
+                'error' => 'Reporting Period and Due Date are required.',
+                'csrfName' => csrf_token(),
+                'csrfHash' => csrf_hash(),
+            ]);
+        }
+
+        $payload = [
+            'register_type' => mb_substr($type, 0, 40),
+            'reporting_period' => mb_substr($period, 0, 40),
+            'case_count' => $count,
+            'authority_name' => $authority !== '' ? mb_substr($authority, 0, 150) : null,
+            'due_date' => $dueDate,
+            'responsible_person' => mb_substr($person, 0, 120),
+            'status' => 'pending',
+            'remarks' => $remarks !== '' ? $remarks : null,
+            'created_at' => $this->nowIst(),
+        ];
+        $this->db->table('statutory_reports_log')->insert($payload);
+        $newId = (int) $this->db->insertID();
+
+        $this->auditClinicalUpdate('nabh_statutory', 'create', $type . '#' . $newId, null, $payload, $this->currentActorId(), 'IMS.1d Statutory report scheduled/logged');
+
+        return $this->response->setJSON(['ok' => 1, 'csrfName' => csrf_token(), 'csrfHash' => csrf_hash()]);
+    }
+
+    public function statutory_submit()
+    {
+        if (($guard = $this->ensureNabhAccess()) !== null) {
+            return $guard;
+        }
+        $this->ensurePhase2Tables();
+
+        $id = (int) $this->request->getPost('id');
+        $ack = trim((string) $this->request->getPost('ack_reference'));
+        $status = strtolower(trim((string) ($this->request->getPost('status') ?: 'submitted')));
+        if (! in_array($status, ['submitted', 'nil_report'], true)) {
+            $status = 'submitted';
+        }
+        if ($id <= 0) {
+            return $this->response->setJSON(['ok' => 0, 'error' => 'Invalid report ID.', 'csrfName' => csrf_token(), 'csrfHash' => csrf_hash()]);
+        }
+
+        $this->db->table('statutory_reports_log')->where('id', $id)->update([
+            'status' => $status,
+            'submitted_date' => date('Y-m-d'),
+            'ack_reference' => $ack !== '' ? mb_substr($ack, 0, 120) : null,
+        ]);
+
+        $this->auditClinicalUpdate('nabh_statutory', 'submit', 'STAT#' . $id, 'pending', $status . ($ack !== '' ? ' (Ack: ' . $ack . ')' : ''), $this->currentActorId(), 'IMS.1d Statutory report submitted');
+
+        return $this->response->setJSON(['ok' => 1, 'csrfName' => csrf_token(), 'csrfHash' => csrf_hash()]);
+    }
+
+    // =========================================================================
+    // PHASE 2 — STEP 6: IMS.2d (>1 Hr Late Entries) & IMS.3f (Emergency Break-Glass)
+    // =========================================================================
+
+    private function ensureLoggedInOnly()
+    {
+        if (! function_exists('auth') || ! auth()->loggedIn()) {
+            if ($this->request->isAJAX()) {
+                return $this->response->setStatusCode(401)->setBody('Unauthorized');
+            }
+
+            return redirect()->to(base_url('login'));
+        }
+
+        return null;
+    }
+
+    public function break_glass()
+    {
+        if (($guard = $this->ensureLoggedInOnly()) !== null) {
+            return $guard;
+        }
+        if (! $this->request->isAJAX()) {
+            return view('welcome_message', [
+                'initial_route' => current_url(),
+                'initial_title' => 'Emergency Break-Glass & Timeliness (IMS.3f/2d)',
+            ]);
+        }
+        $this->ensureImsTables();
+
+        $recentBreakGlass = $this->db->tableExists('clinical_record_access_log')
+            ? $this->db->table('clinical_record_access_log')
+                ->where('action', 'break_glass')
+                ->orderBy('id', 'DESC')
+                ->limit(30)
+                ->get()
+                ->getResultArray()
+            : [];
+
+        $lateEntries = [];
+        try {
+            if ($this->db->tableExists('ipd_nursing_entries')) {
+                $fields = $this->db->getFieldNames('ipd_nursing_entries') ?? [];
+                if (in_array('recorded_at', $fields, true) && in_array('created_at', $fields, true)) {
+                    $lateEntries = $this->db->table('ipd_nursing_entries n')
+                        ->select('n.id, n.ipd_id, n.entry_type, n.recorded_at, n.created_at, n.recorded_by, TIMESTAMPDIFF(MINUTE, n.recorded_at, n.created_at) AS delay_minutes', false)
+                        ->where('n.recorded_at IS NOT NULL', null, false)
+                        ->where('n.created_at IS NOT NULL', null, false)
+                        ->where('TIMESTAMPDIFF(MINUTE, n.recorded_at, n.created_at) > 60', null, false)
+                        ->orderBy('n.id', 'DESC')
+                        ->limit(50)
+                        ->get()
+                        ->getResultArray();
+                }
+            }
+        } catch (\Throwable $e) {
+        }
+
+        return view('nabh/break_glass', [
+            'recent_break_glass' => $recentBreakGlass,
+            'late_entries' => $lateEntries,
+        ]);
+    }
+
+    public function break_glass_search()
+    {
+        if (($guard = $this->ensureLoggedInOnly()) !== null) {
+            return $guard;
+        }
+        $q = trim((string) $this->request->getGet('q'));
+        if (mb_strlen($q) < 2 || ! $this->db->tableExists('patient_master')) {
+            return $this->response->setJSON(['items' => []]);
+        }
+
+        $rows = $this->db->table('patient_master')
+            ->select('id, p_code, p_fname, mphone1, gender, age')
+            ->groupStart()
+                ->like('p_code', $q)
+                ->orLike('p_fname', $q)
+                ->orLike('mphone1', $q)
+            ->groupEnd()
+            ->orderBy('id', 'DESC')
+            ->limit(15)
+            ->get()
+            ->getResultArray();
+
+        return $this->response->setJSON(['items' => $rows]);
+    }
+
+    public function break_glass_access()
+    {
+        if (($guard = $this->ensureLoggedInOnly()) !== null) {
+            return $guard;
+        }
+        $this->ensureImsTables();
+
+        $patientId = (int) $this->request->getPost('patient_id');
+        $reason = trim((string) $this->request->getPost('reason'));
+        if ($patientId <= 0 || mb_strlen($reason) < 8) {
+            return $this->response->setJSON([
+                'ok' => 0,
+                'error' => 'Select a patient and enter a specific emergency clinical reason (at least 8 characters).',
+                'csrfName' => csrf_token(),
+                'csrfHash' => csrf_hash(),
+            ]);
+        }
+
+        $patient = $this->db->table('patient_master')->where('id', $patientId)->get(1)->getRowArray();
+        if (! $patient) {
+            return $this->response->setJSON(['ok' => 0, 'error' => 'Patient not found.', 'csrfName' => csrf_token(), 'csrfHash' => csrf_hash()]);
+        }
+
+        $uhid = (string) ($patient['p_code'] ?? '');
+
+        // Mandatory high-priority Break-Glass audit alert (IMS.3f / IMS.4a / IMS.4b)
+        ClinicalAuditTrail::logRecordAccess(
+            'emergency_break_glass',
+            $patientId,
+            $uhid,
+            (string) $patientId,
+            'break_glass',
+            $reason
+        );
+        $this->auditClinicalUpdate(
+            'nabh_break_glass',
+            'emergency_access',
+            $uhid ?: ('PID#' . $patientId),
+            null,
+            ['patient_id' => $patientId, 'uhid' => $uhid, 'patient_name' => (string) ($patient['p_fname'] ?? ''), 'reason' => $reason],
+            $this->currentActorId(),
+            'IMS.3f Emergency Break-Glass: ' . $reason
+        );
+
+        $opdRecent = $this->db->tableExists('opd_master')
+            ? $this->db->table('opd_master')->select('opd_id, opd_code, apointment_date, doc_name, doc_spec')->where('p_id', $patientId)->orderBy('opd_id', 'DESC')->limit(5)->get()->getResultArray()
+            : [];
+        $ipdRecent = $this->db->tableExists('ipd_master')
+            ? $this->db->table('ipd_master')->select('id, ipd_code, register_date, discharge_date, ipd_status, r_doc_name')->where('p_id', $patientId)->orderBy('id', 'DESC')->limit(5)->get()->getResultArray()
+            : [];
+        $labRecent = $this->db->tableExists('lab_request')
+            ? $this->db->table('lab_request')->select('id, report_name, Request_Date, status')->where('patient_id', $patientId)->where('status', 2)->orderBy('id', 'DESC')->limit(5)->get()->getResultArray()
+            : [];
+        $mlcRecent = $this->db->tableExists('mlc_records')
+            ? $this->db->table('mlc_records')->select('mlc_no, police_station, status')->where('patient_id', $patientId)->orderBy('id', 'DESC')->limit(3)->get()->getResultArray()
+            : [];
+
+        $riskFlags = [];
+        $flagLabels = [
+            'is_hypertesion' => 'Hypertension',
+            'is_niddm' => 'Diabetes (DM)',
+            'is_hbsag' => 'HBsAg+',
+            'is_hcv' => 'HCV+',
+            'is_hiv_I_II' => 'HIV+',
+            'is_smoking' => 'Smoker',
+            'is_alcohol' => 'Alcohol',
+        ];
+        foreach ($flagLabels as $col => $lbl) {
+            if (! empty($patient[$col]) && (int) $patient[$col] === 1) {
+                $riskFlags[] = $lbl;
+            }
+        }
+
+        return $this->response->setJSON([
+            'ok' => 1,
+            'patient' => [
+                'id' => (int) $patient['id'],
+                'uhid' => $uhid,
+                'name' => (string) ($patient['p_fname'] ?? ''),
+                'gender' => (string) ($patient['gender'] ?? ''),
+                'age' => (string) ($patient['age'] ?? ''),
+                'phone' => (string) ($patient['mphone1'] ?? ''),
+                'risk_flags' => $riskFlags,
+            ],
+            'mlc' => $mlcRecent,
+            'opd' => $opdRecent,
+            'ipd' => $ipdRecent,
+            'labs' => $labRecent,
+            'logged_at' => $this->nowIst(),
+            'csrfName' => csrf_token(),
+            'csrfHash' => csrf_hash(),
         ]);
     }
 }

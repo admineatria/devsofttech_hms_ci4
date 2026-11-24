@@ -5,6 +5,7 @@ $ipdAdmissions = $ipd_admissions ?? [];
 $labReports = $lab_reports ?? [];
 $nabhScans = $nabh_scans ?? [];
 $missingSheets = $missing_sheets ?? [];
+$mlcRecords = $mlc_records ?? [];
 $timeline = $timeline ?? [];
 $recentPatients = $recent_patients ?? [];
 $missingTableExists = ! empty($missing_sheet_table_exists);
@@ -101,6 +102,19 @@ $missingTableExists = ! empty($missing_sheet_table_exists);
             </div>
         </div>
     <?php else: ?>
+        <?php if (! empty($mlcRecords)): ?>
+            <div class="alert alert-danger d-flex justify-content-between align-items-center flex-wrap gap-2 py-2 px-3 mb-3">
+                <div>
+                    <i class="bi bi-shield-exclamation me-1"></i>
+                    <strong>MEDICO-LEGAL CASE (MLC) — LEGAL HOLD:</strong>
+                    <?php foreach ($mlcRecords as $mr): ?>
+                        <span class="badge bg-danger ms-1"><?= esc((string) ($mr['mlc_no'] ?? '')) ?></span>
+                        <span class="small">(PS: <?= esc((string) ($mr['police_station'] ?? '—')) ?>)</span>
+                    <?php endforeach; ?>
+                </div>
+                <a href="javascript:load_form('<?= base_url('nabh-ims/mlc-register') ?>','MLC Register (IMS.4d)')" class="btn btn-sm btn-outline-danger">Open MLC Register</a>
+            </div>
+        <?php endif; ?>
         <!-- Patient Demographics Header -->
         <div class="card shadow-sm border-start border-4 border-primary mb-3">
             <div class="card-body py-3">

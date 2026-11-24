@@ -510,21 +510,35 @@ class IpdPatient extends BaseController
 
         $entryId = (int) ($this->request->getPost('entry_id') ?? 0);
         $amendReason = trim((string) ($this->request->getPost('amend_reason') ?? ''));
+
+        // NABH IMS.2d — Detect >1 hour late entry between clinical event timestamp and entry timestamp
+        $eventTs = strtotime($recordedAt);
+        $delayMinutes = ($eventTs !== false) ? (int) round((time() - $eventTs) / 60) : 0;
+        $isLateEntry = ($delayMinutes > 60);
+        $auditReason = $amendReason;
+        if ($isLateEntry) {
+            $lateTag = '[LATE ENTRY +' . $delayMinutes . 'm | IMS.2d]';
+            $auditReason = trim($lateTag . ' ' . $amendReason);
+        }
+
         if ($entryId > 0) {
             $oldEntry = $this->ipdNursingEntryModel->find($entryId);
             unset($data['created_at']);
             $this->ipdNursingEntryModel->update($entryId, $data);
-            $this->auditClinicalUpdate('ipd_nursing', $entryType, $ipdId . ':' . $entryId, $oldEntry ?? null, $data, null, $amendReason);
+            $this->auditClinicalUpdate('ipd_nursing', $entryType, $ipdId . ':' . $entryId, $oldEntry ?? null, $data, null, $auditReason);
             $msg = 'Nursing entry updated';
         } else {
             $newEntryId = $this->ipdNursingEntryModel->insert($data);
-            $this->auditClinicalUpdate('ipd_nursing', $entryType . '_create', $ipdId . ':' . (string) $newEntryId, null, $data, null, $amendReason);
+            $this->auditClinicalUpdate('ipd_nursing', $entryType . '_create', $ipdId . ':' . (string) $newEntryId, null, $data, null, $auditReason);
             $msg = 'Nursing entry saved';
         }
 
         return $this->response->setJSON([
             'status' => 1,
             'message' => $msg,
+            'is_late_entry' => $isLateEntry ? 1 : 0,
+            'delay_minutes' => $delayMinutes,
+            'late_entry_warning' => $isLateEntry ? ('NABH IMS.2d Notice: Recorded ' . $delayMinutes . ' min after clinical event time (>1 hr late entry flagged).') : '',
         ]);
     }
 

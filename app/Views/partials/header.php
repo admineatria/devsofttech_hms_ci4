@@ -136,6 +136,11 @@
                     </a>
                 </li>
                 <?php } ?>
+                <li class="nav-item d-flex align-items-center" style="margin-right:16px;">
+                    <a class="nav-shortcut-icon text-decoration-none text-danger" href="javascript:load_form('<?= base_url('nabh-ims/break-glass') ?>','Emergency Break-Glass Lookup')" data-bs-toggle="tooltip" data-bs-placement="bottom" title="24x7 Emergency Break-Glass Patient Lookup (NABH IMS.3f)">
+                        <i class="bi bi-lightning-charge-fill fs-5"></i>
+                    </a>
+                </li>
                 <li class="nav-item d-flex align-items-center" style="margin-right:20px;">
                     <a class="nav-shortcut-icon text-decoration-none text-primary" href="javascript:void(0)" id="btn_hdr_apps_launcher" data-bs-toggle="tooltip" data-bs-placement="bottom" title="HMS Mobile & PWA Apps">
                         <i class="bi bi-phone-vibrate fs-4"></i>

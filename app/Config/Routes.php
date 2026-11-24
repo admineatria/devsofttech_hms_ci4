@@ -1896,4 +1896,38 @@ $routes->group('nabh-ims', static function ($routes) {
     $routes->post('it-readiness/backup-save', 'NabhIms::backup_log_save');
     $routes->post('it-readiness/asset-save', 'NabhIms::it_asset_save');
     $routes->get('it-readiness/downtime-form/(:segment)', 'NabhIms::downtime_form/$1');
+
+    // Phase 2 — Step 1: Medico-Legal Case (MLC) Management (IMS.2b/4d)
+    $routes->get('mlc-register', 'NabhIms::mlc_register');
+    $routes->post('mlc-register/save', 'NabhIms::mlc_save');
+    $routes->get('mlc-register/print/(:num)', 'NabhIms::mlc_print/$1');
+
+    // Phase 2 — Step 2: Inter-Hospital Transfer & WHO MCCD Death Certificate (IMS.3c/3e)
+    $routes->get('transfer-death', 'NabhIms::transfer_death');
+    $routes->post('transfer-death/transfer-save', 'NabhIms::transfer_save');
+    $routes->get('transfer-death/transfer-print/(:num)', 'NabhIms::transfer_print/$1');
+    $routes->post('transfer-death/death-save', 'NabhIms::death_cert_save');
+    $routes->get('transfer-death/death-print/(:num)', 'NabhIms::death_cert_print/$1');
+
+    // Phase 2 — Step 3: Approved Abbreviation Master & Error-Prone Guard (IMS.2e)
+    $routes->get('abbreviations', 'NabhIms::abbreviations');
+    $routes->post('abbreviations/save', 'NabhIms::abbreviation_save');
+    $routes->post('abbreviations/toggle', 'NabhIms::abbreviation_toggle');
+
+    // Phase 2 — Step 4: Release of Information (ROI/RTI) & Physical File Tracer (IMS.4a/4e)
+    $routes->get('mrd-desk', 'NabhIms::mrd_desk');
+    $routes->post('mrd-desk/roi-save', 'NabhIms::roi_save');
+    $routes->post('mrd-desk/roi-decide', 'NabhIms::roi_decide');
+    $routes->post('mrd-desk/tracer-issue', 'NabhIms::tracer_issue');
+    $routes->post('mrd-desk/tracer-return', 'NabhIms::tracer_return');
+
+    // Phase 2 — Step 5: Management MIS Dashboard & Statutory Registers (IMS.1a/1d/1e)
+    $routes->get('mis-statutory', 'NabhIms::mis_statutory');
+    $routes->post('mis-statutory/save', 'NabhIms::statutory_save');
+    $routes->post('mis-statutory/submit', 'NabhIms::statutory_submit');
+
+    // Phase 2 — Step 6: Entry Timeliness (>1 Hr) & Emergency Break-Glass Access (IMS.2d/3f)
+    $routes->get('break-glass', 'NabhIms::break_glass');
+    $routes->get('break-glass/search', 'NabhIms::break_glass_search');
+    $routes->post('break-glass/access', 'NabhIms::break_glass_access');
 });

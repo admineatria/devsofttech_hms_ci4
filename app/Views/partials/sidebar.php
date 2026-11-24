@@ -564,6 +564,36 @@ if (! $canChargesSettings && $user && method_exists($user, 'inGroup')) {
                         <i class="bi bi-circle"></i><span>IT Backup &amp; Downtime</span>
                     </a>
                 </li>
+                <li>
+                    <a href="javascript:load_form('<?= base_url('nabh-ims/mlc-register') ?>','MLC Register (IMS.4d)')">
+                        <i class="bi bi-circle"></i><span>MLC Register (IMS.4d)</span>
+                    </a>
+                </li>
+                <li>
+                    <a href="javascript:load_form('<?= base_url('nabh-ims/transfer-death') ?>','Transfers &amp; WHO Death Cert')">
+                        <i class="bi bi-circle"></i><span>Transfer &amp; WHO Death Cert</span>
+                    </a>
+                </li>
+                <li>
+                    <a href="javascript:load_form('<?= base_url('nabh-ims/abbreviations') ?>','Approved Abbreviations (IMS.2e)')">
+                        <i class="bi bi-circle"></i><span>Abbreviations Guard (IMS.2e)</span>
+                    </a>
+                </li>
+                <li>
+                    <a href="javascript:load_form('<?= base_url('nabh-ims/mrd-desk') ?>','ROI / RTI &amp; File Tracer')">
+                        <i class="bi bi-circle"></i><span>ROI / RTI &amp; File Tracer</span>
+                    </a>
+                </li>
+                <li>
+                    <a href="javascript:load_form('<?= base_url('nabh-ims/mis-statutory') ?>','Management MIS &amp; Statutory')">
+                        <i class="bi bi-circle"></i><span>MIS &amp; Statutory Registers</span>
+                    </a>
+                </li>
+                <li>
+                    <a href="javascript:load_form('<?= base_url('nabh-ims/break-glass') ?>','Emergency Break-Glass &amp; Timeliness')">
+                        <i class="bi bi-circle"></i><span>Break-Glass &amp; Timeliness</span>
+                    </a>
+                </li>
             </ul>
         </li>
         <?php } ?>

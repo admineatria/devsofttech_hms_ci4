@@ -930,6 +930,55 @@
             }, 1000);
         })();
     </script>
+    <!-- NABH IMS.2e Global Live Error-Prone Abbreviation Guard (OPD/IPD Rx & Treatment Inputs) -->
+    <script>
+        (function() {
+            var rules = [
+                { re: /\b\d+\s*u\b/i, msg: 'Avoid "U" (misread as 0/4) — write "unit" in full.' },
+                { re: /\b\d*\s*iu\b/i, msg: 'Avoid "IU" (misread as IV/10) — write "International Unit".' },
+                { re: /\bqd\b/i, msg: 'Avoid "QD" (misread as QID) — write "once daily" or "OD".' },
+                { re: /\bqod\b/i, msg: 'Avoid "QOD" — write "every other day".' },
+                { re: /\b(ms|mso4)\b/i, msg: 'Avoid "MS/MSO4" — write "morphine sulfate" in full.' },
+                { re: /\bmgso4\b/i, msg: 'Avoid "MgSO4" — write "magnesium sulfate" in full.' },
+                { re: /\b\d+\.0+\b/, msg: 'Avoid trailing zero (e.g. 5.0) — write whole number (e.g. 5).' },
+                { re: /(?:^|[\s(,])\.[0-9]+/, msg: 'Avoid naked decimal (e.g. .5) — always add leading zero (0.5).' }
+            ];
+
+            function shouldGuard(el) {
+                if (!el || (el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA')) return false;
+                if (el.getAttribute('data-nabh-abbr-guard') === '1') return true;
+                var ident = ((el.id || '') + ' ' + (el.name || '')).toLowerCase();
+                return /(dose|dosage|med_remark|treatment_text|rx_note|drug_order|med_dose)/.test(ident);
+            }
+
+            document.addEventListener('input', function(e) {
+                var el = e.target;
+                if (!shouldGuard(el)) return;
+                var val = String(el.value || '');
+                var hits = [];
+                for (var i = 0; i < rules.length; i++) {
+                    if (rules[i].re.test(val)) {
+                        hits.push(rules[i].msg);
+                    }
+                }
+                var warnId = (el.id || el.name || 'field') + '_nabh_abbr_warn';
+                var existing = el.parentNode ? el.parentNode.querySelector('[data-nabh-abbr-warn="' + warnId + '"]') : null;
+                if (hits.length === 0) {
+                    if (existing) existing.remove();
+                    return;
+                }
+                if (!existing && el.parentNode) {
+                    existing = document.createElement('div');
+                    existing.setAttribute('data-nabh-abbr-warn', warnId);
+                    existing.className = 'text-danger small fw-semibold mt-1';
+                    el.insertAdjacentElement('afterend', existing);
+                }
+                if (existing) {
+                    existing.innerHTML = '<i class="bi bi-exclamation-triangle-fill me-1"></i>NABH IMS.2e Error-Prone Guard: ' + hits.join(' | ');
+                }
+            }, true);
+        })();
+    </script>
 </body>
 
 </html>
