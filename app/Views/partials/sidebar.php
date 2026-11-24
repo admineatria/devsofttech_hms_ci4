@@ -188,6 +188,14 @@ if (! $canChargesSettings && $user && method_exists($user, 'inGroup')) {
             </a>
         </li>
     <?php } ?>
+    <?php if ($canIpdBilling || $canPatientList || $canInsuranceCreditReport || $canAbdm || $canReports) { ?>
+        <li class="nav-item">
+            <a class="nav-link collapsed" href="javascript:load_form('<?= base_url('reception/claim-status') ?>','Live Claim Status (NHCX)');">
+                <i class="bi bi-shield-check"></i>
+                <span>Live Claim Status (NHCX)</span>
+            </a>
+        </li>
+    <?php } ?>
     <?php if ($canBilling) { ?>
     <li class="nav-heading">Billing</li>
     <?php if ($canPatientList) { ?>
@@ -219,14 +227,6 @@ if (! $canChargesSettings && $user && method_exists($user, 'inGroup')) {
         <a class="nav-link collapsed" href="javascript:load_form('<?= base_url('/billing/ipd') ?>','IPD List')">
             <i class="bi bi-hospital"></i>
             <span>IPD Billing</span>
-        </a>
-    </li>
-    <?php } ?>
-    <?php if ($canIpdBilling || $canPatientList || $canInsuranceCreditReport) { ?>
-    <li class="nav-item">
-        <a class="nav-link collapsed" href="javascript:load_form('<?= base_url('reception/claim-status') ?>','Live Claim Status (NHCX)')">
-            <i class="bi bi-shield-check"></i>
-            <span>Live Claim Status (NHCX)</span>
         </a>
     </li>
     <?php } ?>
@@ -527,12 +527,6 @@ if (! $canChargesSettings && $user && method_exists($user, 'inGroup')) {
             <a class="nav-link collapsed" href="javascript:load_form('<?= base_url('Report/insurance_credit_main') ?>','Insurance Credit')">
                 <i class="bi bi-file-medical"></i>
                 <span>Insurance Credit </span>
-            </a>
-        </li>
-        <li class="nav-item">
-            <a class="nav-link collapsed" href="javascript:load_form('<?= base_url('reception/claim-status') ?>','Live Claim Status (NHCX)')">
-                <i class="bi bi-shield-check"></i>
-                <span>Live Claim Status (NHCX)</span>
             </a>
         </li>
         <?php } ?>
