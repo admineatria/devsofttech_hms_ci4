@@ -233,7 +233,7 @@ class EAtriaBridgeConnector implements AbdmConnectorInterface
                 return '[REDACTED_IMAGE_BASE64]';
             }
 
-            if (in_array($lowerKey, ['pid_xml', 'pidxml'], true)) {
+            if (in_array($lowerKey, ['pid_xml', 'pidxml', 'fingerprintauthpid', 'rdpiddata', 'faceauthpid', 'irispid'], true)) {
                 return '[REDACTED_BIOMETRIC_PID_XML]';
             }
 
@@ -880,24 +880,32 @@ class EAtriaBridgeConnector implements AbdmConnectorInterface
     public function abhaAadhaarEnrolBiometric(array $payload): array
     {
         $authMode = strtoupper(trim((string) ($payload['auth_mode'] ?? 'FINGERPRINT')));
-        $body = [
-            'aadhaar'          => preg_replace('/\D/', '', (string) ($payload['aadhaar'] ?? '')),
-            'mobile'           => preg_replace('/\D/', '', (string) ($payload['mobile'] ?? '')),
-            'auth_mode'        => $authMode,
-            'auth_method'      => $authMode === 'FACE' ? 'face_auth' : 'bio',
-            'pid_xml'          => (string) ($payload['pid_xml'] ?? ''),
-            'face_image_data'  => (string) ($payload['face_image_data'] ?? ''),
-            'device_info'      => trim((string) ($payload['device_info'] ?? '')),
-            'consent_code'     => 'abha-enrollment',
-            'consent_version'  => '1.4',
-            'beneficiary_name' => trim((string) ($payload['beneficiary_name'] ?? '')),
-        ];
+        $aadhaar  = preg_replace('/\D/', '', (string) ($payload['aadhaar'] ?? ''));
+        $mobile   = preg_replace('/\D/', '', (string) ($payload['mobile'] ?? ''));
 
-        if ($this->hfrId !== '') {
-            $body['hfr_id'] = $this->hfrId;
+        if ($authMode === 'FACE') {
+            $body = [
+                'aadhaar'   => $aadhaar,
+                'rdPidData' => (string) ($payload['face_image_data'] ?? $payload['rdPidData'] ?? ''),
+                'mobile'    => $mobile,
+            ];
+            if ($this->hfrId !== '') {
+                $body['hfr_id'] = $this->hfrId;
+            }
+            $result = $this->post('/v3/abha/face/enrol/submit', $body);
+        } else {
+            $body = [
+                'aadhaar'            => $aadhaar,
+                'fingerPrintAuthPid' => (string) ($payload['pid_xml'] ?? $payload['fingerPrintAuthPid'] ?? ''),
+                'mobile'             => $mobile,
+                'type'               => 'fingerprint',
+            ];
+            if ($this->hfrId !== '') {
+                $body['hfr_id'] = $this->hfrId;
+            }
+            $result = $this->post('/v3/abha/bio/enrol/submit', $body);
         }
 
-        $result = $this->post('/v3/abha/aadhaar/enrol-biometric', $body);
         if (empty($result['ok']) || (int) $result['ok'] !== 1) {
             return $result;
         }

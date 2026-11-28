@@ -385,13 +385,6 @@ class Abha extends BaseController
 
         if (empty($result['ok']) || (int) $result['ok'] !== 1) {
             $httpCode = (int) ($result['http_code'] ?? 0);
-            if ($httpCode === 404) {
-                return $this->response->setStatusCode(501)->setJSON([
-                    'ok'         => 0,
-                    'error_text' => 'ABDM Bridge Gateway does not yet expose POST /api/v3/abha/aadhaar/enrol-biometric (Bridge returned HTTP 404). Add that endpoint on abdm-bridge.e-atria.in or use Aadhaar OTP for ABHA creation.',
-                    'request_id' => (string) ($result['request_id'] ?? ''),
-                ]);
-            }
             if ($httpCode < 400 || $httpCode > 599) {
                 $httpCode = 422;
             }
