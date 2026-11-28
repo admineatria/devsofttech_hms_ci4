@@ -109,6 +109,15 @@ interface AbdmConnectorInterface
     public function abhaAadhaarVerifyOtp(array $payload): array;
 
     /**
+     * ABDM M1: Create/Enrol ABHA via Aadhaar Biometric (Fingerprint PID XML or Face Auth).
+     * Calls gateway POST /api/v3/abha/aadhaar/enrol-biometric
+     * (maps to ABDM POST /abha/api/v3/enrollment/enrol/byAadhaar with authMethods ["bio"] / ["face_auth"]).
+     *
+     * @param array<string, mixed> $payload Keys: aadhaar, mobile, auth_mode, pid_xml, face_image_data, device_info
+     */
+    public function abhaAadhaarEnrolBiometric(array $payload): array;
+
+    /**
      * ABDM M1: Generate mobile OTP for ABHA verification.
      * Calls gateway POST /api/v3/abha/mobile/generate-otp
      *

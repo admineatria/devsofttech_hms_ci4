@@ -223,7 +223,7 @@ class EAtriaBridgeConnector implements AbdmConnectorInterface
 
             $lowerKey = strtolower($key);
             if (in_array($lowerKey, [
-                'token', 'refresh_token', 'refreshtoken', 'authorization', 'auth', 'otp',
+                'token', 'refresh_token', 'refreshtoken', 'authorization', 'auth', 'otp', 'aadhaar',
                 'loginid', 'login_id', 'mobile', 'mobilenumber', 'mobile_number', 'phone', 'phone_number',
             ], true)) {
                 return '[REDACTED]';
@@ -875,6 +875,34 @@ class EAtriaBridgeConnector implements AbdmConnectorInterface
         }
 
         return $this->post('/v3/abha/m1/biometric-verify', $body);
+    }
+
+    public function abhaAadhaarEnrolBiometric(array $payload): array
+    {
+        $authMode = strtoupper(trim((string) ($payload['auth_mode'] ?? 'FINGERPRINT')));
+        $body = [
+            'aadhaar'          => preg_replace('/\D/', '', (string) ($payload['aadhaar'] ?? '')),
+            'mobile'           => preg_replace('/\D/', '', (string) ($payload['mobile'] ?? '')),
+            'auth_mode'        => $authMode,
+            'auth_method'      => $authMode === 'FACE' ? 'face_auth' : 'bio',
+            'pid_xml'          => (string) ($payload['pid_xml'] ?? ''),
+            'face_image_data'  => (string) ($payload['face_image_data'] ?? ''),
+            'device_info'      => trim((string) ($payload['device_info'] ?? '')),
+            'consent_code'     => 'abha-enrollment',
+            'consent_version'  => '1.4',
+            'beneficiary_name' => trim((string) ($payload['beneficiary_name'] ?? '')),
+        ];
+
+        if ($this->hfrId !== '') {
+            $body['hfr_id'] = $this->hfrId;
+        }
+
+        $result = $this->post('/v3/abha/aadhaar/enrol-biometric', $body);
+        if (empty($result['ok']) || (int) $result['ok'] !== 1) {
+            return $result;
+        }
+
+        return $this->attachOfficialAbhaCard($result);
     }
 
     public function fetchOfficialAbhaCard(array $payload): array

@@ -466,10 +466,6 @@
                                                 <button type="button" class="btn btn-outline-primary" onclick="abhaRegSelectMethod('address')"><i class="bi bi-at me-1"></i>By ABHA Address</button>
                                                 <button type="button" class="btn btn-outline-secondary" onclick="abhaRegSelectMethod('mobile')"><i class="bi bi-phone me-1"></i>Find ABHA via Mobile</button>
                                                 <button type="button" class="btn btn-outline-info" onclick="abhaRegSelectMethod('aadhaar')"><i class="bi bi-fingerprint me-1"></i>Find ABHA via Aadhaar</button>
-                                                <div class="d-flex gap-1">
-                                                    <button type="button" class="btn btn-outline-dark btn-sm flex-fill" onclick="openAbhaBiometricVerification('FINGERPRINT')"><i class="bi bi-fingerprint me-1"></i>Verify by Fingerprint (MFS110)</button>
-                                                    <button type="button" class="btn btn-outline-success btn-sm flex-fill" onclick="openAbhaBiometricVerification('FACE')"><i class="bi bi-camera-video me-1"></i>Verify by Face (Webcam)</button>
-                                                </div>
                                             </div>
                                         </div>
                                     </div>

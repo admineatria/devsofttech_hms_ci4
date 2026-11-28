@@ -287,6 +287,277 @@ class Abha extends BaseController
     }
 
     // -------------------------------------------------------------------------
+    // Step 1b/2b — Create / Find ABHA via Aadhaar Biometric (Fingerprint / Face)
+    // POST abha/create/biometric
+    // ABDM M1 CRT_ABHA_201–211 (Fingerprint) & CRT_ABHA_101_FA–117_FA (Face)
+    // -------------------------------------------------------------------------
+    public function createBiometric()
+    {
+        $jsonBody = [];
+        try {
+            $parsed = $this->request->getJSON(true);
+            if (is_array($parsed)) {
+                $jsonBody = $parsed;
+            }
+        } catch (\Throwable $e) {
+            $jsonBody = [];
+        }
+
+        $input = $jsonBody !== [] ? $jsonBody : ($this->request->getPost() ?? []);
+
+        $aadhaar         = preg_replace('/\D/', '', trim((string) ($input['aadhaar'] ?? '')));
+        $requestMobile   = preg_replace('/\D/', '', trim((string) ($input['mobile'] ?? '')));
+        $authMode        = strtoupper(trim((string) ($input['auth_mode'] ?? 'FINGERPRINT')));
+        $pidXml          = trim((string) ($input['pid_xml'] ?? ''));
+        $faceImageData   = trim((string) ($input['face_image_data'] ?? ''));
+        $deviceInfo      = trim((string) ($input['device_info'] ?? ''));
+        $consent         = $input['consent'] ?? null;
+        $beneficiaryName = trim((string) ($input['beneficiary_name'] ?? ''));
+
+        if (strlen($aadhaar) !== 12 || ! $this->validateVerhoeff($aadhaar)) {
+            return $this->response->setStatusCode(422)->setJSON([
+                'ok'         => 0,
+                'error_text' => 'Aadhaar Number is not valid. Valid 12-digit Aadhaar number is required.',
+            ]);
+        }
+
+        if (strlen($requestMobile) !== 10 || ! preg_match('/^[6-9]\d{9}$/', $requestMobile)) {
+            return $this->response->setStatusCode(422)->setJSON([
+                'ok'         => 0,
+                'error_text' => 'Valid 10-digit mobile number is required for ABHA communication.',
+            ]);
+        }
+
+        if ($consent !== null && ! in_array($consent, ['1', 1, 'true', true], true)) {
+            return $this->response->setStatusCode(422)->setJSON([
+                'ok'         => 0,
+                'error_text' => 'Consent is mandatory. Please agree to all consent declarations before proceeding.',
+            ]);
+        }
+
+        if (! in_array($authMode, ['FINGERPRINT', 'FACE'], true)) {
+            return $this->response->setStatusCode(422)->setJSON([
+                'ok'         => 0,
+                'error_text' => 'Invalid biometric auth_mode. Must be FINGERPRINT or FACE.',
+            ]);
+        }
+
+        if ($authMode === 'FINGERPRINT' && $pidXml === '') {
+            return $this->response->setStatusCode(422)->setJSON([
+                'ok'         => 0,
+                'error_text' => 'Fingerprint PID XML is required for Aadhaar fingerprint enrolment.',
+            ]);
+        }
+
+        if ($authMode === 'FACE' && $faceImageData === '') {
+            return $this->response->setStatusCode(422)->setJSON([
+                'ok'         => 0,
+                'error_text' => 'Captured face image is required for Aadhaar face enrolment.',
+            ]);
+        }
+
+        if ($deviceInfo === '') {
+            $deviceInfo = $authMode === 'FACE' ? 'PC Webcam' : 'Mantra MFS110 L1';
+        }
+
+        try {
+            $result = AbdmConnectorFactory::make()->abhaAadhaarEnrolBiometric([
+                'aadhaar'          => $aadhaar,
+                'mobile'           => $requestMobile,
+                'auth_mode'        => $authMode,
+                'pid_xml'          => $pidXml,
+                'face_image_data'  => $faceImageData,
+                'device_info'      => $deviceInfo,
+                'beneficiary_name' => $beneficiaryName,
+            ]);
+        } catch (\Throwable $e) {
+            return $this->response->setStatusCode(502)->setJSON([
+                'ok'         => 0,
+                'error_text' => $e->getMessage(),
+            ]);
+        }
+
+        $authResult = strtolower(trim((string) ($result['authResult'] ?? $result['data']['authResult'] ?? $result['auth_result'] ?? $result['data']['auth_result'] ?? '')));
+        $status     = strtolower(trim((string) ($result['status'] ?? $result['data']['status'] ?? '')));
+        if ($authResult === 'failed' || in_array($status, ['failed', 'failure', 'error'], true)) {
+            $result['ok'] = 0;
+        }
+
+        if (empty($result['ok']) || (int) $result['ok'] !== 1) {
+            $httpCode = (int) ($result['http_code'] ?? 0);
+            if ($httpCode < 400 || $httpCode > 599) {
+                $httpCode = 422;
+            }
+            return $this->response->setStatusCode($httpCode)->setJSON([
+                'ok'         => 0,
+                'error_text' => $this->extractBridgeErrorText($result, 'Biometric ABHA creation failed. Please retry.'),
+                'request_id' => (string) ($result['request_id'] ?? ''),
+            ]);
+        }
+
+        $payload = $result;
+        if (is_array($result['data'] ?? null)) {
+            foreach ($result['data'] as $key => $value) {
+                if (! array_key_exists($key, $payload)) {
+                    $payload[$key] = $value;
+                }
+            }
+        }
+
+        $newTxnId = (string) ($payload['txnId'] ?? $payload['txn_id'] ?? '');
+        $profile  = $this->pickGatewayAbhaProfile($payload);
+
+        $abhaNum             = (string) ($profile['ABHANumber'] ?? $profile['abha_id'] ?? $payload['ABHANumber'] ?? $payload['abha_id'] ?? $payload['abha_number'] ?? '');
+        $aadhaarVerifiedAbha = preg_replace('/\D/', '', $abhaNum);
+        $abhaCreated         = strlen($aadhaarVerifiedAbha) === 14;
+        if ($newTxnId !== '' && $abhaCreated) {
+            session()->set('abha_enrol_identity_' . $newTxnId, $aadhaarVerifiedAbha);
+        }
+
+        $abhaAddress = (string) (
+            ($profile['preferredAddress'] ?? '')
+            ?: ($profile['preferredAbhaAddress'] ?? '')
+            ?: ($profile['abha_address'] ?? '')
+            ?: ($payload['preferredAddress'] ?? '')
+            ?: ($payload['preferredAbhaAddress'] ?? '')
+            ?: ($payload['abha_address'] ?? '')
+            ?: ''
+        );
+        $name   = $this->extractAbhaProfileName($profile, $payload);
+        $photo  = $this->extractAbhaProfilePhoto($profile, $payload);
+        if ($photo === '' && $authMode === 'FACE') {
+            $photo = $faceImageData;
+        }
+        $mobile = (string) ($profile['mobile'] ?? $payload['mobile'] ?? $payload['mobileNumber'] ?? '');
+        $mobileSource = $mobile === '' ? '' : 'abdm';
+        if ($mobile === '' && $abhaCreated && strlen($requestMobile) === 10) {
+            $mobile       = $requestMobile;
+            $mobileSource = 'enrolment';
+        }
+        $profileGender    = (string) ($profile['gender'] ?? $payload['gender'] ?? '');
+        $profileDob       = $this->extractAbhaProfileDob($profile, $payload);
+        $verifiedStatus   = 'VERIFIED';
+        $verificationType = $authMode === 'FACE' ? 'BIOMETRIC_FACE' : 'BIOMETRIC_FINGERPRINT';
+        $kycVerified      = $profile['kycVerified'] ?? $payload['kycVerified'] ?? 1;
+        $mobileVerified   = $profile['mobileVerified'] ?? $payload['mobileVerified'] ?? null;
+        $address          = (string) (($profile['address'] ?? '') ?: ($profile['address_line'] ?? '') ?: ($payload['address'] ?? '') ?: ($payload['address_line'] ?? '') ?: ($payload['gateway_abha_profile']['address'] ?? '') ?: ($payload['gateway_patient']['address_line'] ?? ''));
+        $zip              = (string) (($profile['pinCode'] ?? '') ?: ($profile['pin_code'] ?? '') ?: ($payload['pinCode'] ?? '') ?: ($payload['pin_code'] ?? '') ?: ($payload['gateway_abha_profile']['pin_code'] ?? '') ?: ($payload['gateway_patient']['pincode'] ?? ''));
+        $stateName        = (string) (($profile['stateName'] ?? '') ?: ($profile['state_name'] ?? '') ?: ($payload['stateName'] ?? '') ?: ($payload['state_name'] ?? '') ?: ($payload['gateway_abha_profile']['state_name'] ?? '') ?: ($payload['gateway_patient']['state_name'] ?? ''));
+        $districtName     = (string) (($profile['districtName'] ?? '') ?: ($profile['district_name'] ?? '') ?: ($payload['districtName'] ?? '') ?: ($payload['district_name'] ?? '') ?: ($payload['gateway_abha_profile']['district_name'] ?? '') ?: ($payload['gateway_patient']['district'] ?? ''));
+        $email            = (string) (($profile['email'] ?? '') ?: ($payload['email'] ?? '') ?: ($payload['gateway_abha_profile']['email'] ?? '') ?: ($payload['gateway_patient']['email'] ?? ''));
+
+        $abhaMeta = [
+            'abha_address'      => $abhaAddress,
+            'profile_photo'     => $photo,
+            'verified_status'   => $verifiedStatus,
+            'verification_type' => $verificationType,
+            'kyc_verified'      => $kycVerified,
+            'mobile_verified'   => $mobileVerified,
+            'address'           => $address,
+            'district'          => $districtName,
+            'state'             => $stateName,
+            'zip'               => $zip,
+            'email'             => $email,
+        ];
+
+        $isNewFromAbdm = null;
+        if (isset($payload['isNew'])) {
+            $isNewFromAbdm = (bool) $payload['isNew'];
+        } elseif (isset($profile['isNew'])) {
+            $isNewFromAbdm = (bool) $profile['isNew'];
+        } elseif (isset($payload['data']['isNew'])) {
+            $isNewFromAbdm = (bool) $payload['data']['isNew'];
+        }
+
+        $rawMessage = (string) ($payload['message'] ?? $result['message'] ?? '');
+        $hasAlreadyExistMsg = stripos($rawMessage, 'already exist') !== false;
+
+        $alreadyExists = false;
+        if ($isNewFromAbdm === false || $hasAlreadyExistMsg) {
+            $alreadyExists = true;
+        } elseif ($isNewFromAbdm === true) {
+            $alreadyExists = false;
+        } elseif (strlen($aadhaarVerifiedAbha) === 14 && $abhaAddress !== '') {
+            $alreadyExists = true;
+        }
+
+        $gatewayMobileClean = preg_replace('/\D/', '', $mobile);
+        $isCommMobileSame   = false;
+        if ($authMode === 'FACE') {
+            // Per ABDM M1 CRT_ABHA_110_FA: communication mobile is verified by OTP on face auth route
+            $isCommMobileSame = ($gatewayMobileClean !== '' && $gatewayMobileClean === $requestMobile && ! empty($mobileVerified));
+        } elseif ($gatewayMobileClean !== '' && strlen($gatewayMobileClean) === 10 && strlen($requestMobile) === 10) {
+            $isCommMobileSame = ($gatewayMobileClean === $requestMobile);
+        }
+
+        if ($newTxnId !== '') {
+            session()->set('abha_already_exists_' . $newTxnId, $alreadyExists);
+            session()->set('abha_existing_number_' . $newTxnId, $abhaNum);
+            session()->set('abha_comm_mobile_' . $newTxnId, $requestMobile);
+        }
+
+        $patientInfo = $this->tryAutoLinkByDirectMatch($abhaNum, $name, $mobile, $profileGender, $profileDob, $abhaMeta);
+
+        $responseBase = [
+            'ok'                  => 1,
+            'txn_id'              => $newTxnId,
+            'auth_mode'           => $authMode,
+            'device_info'         => $deviceInfo,
+            'verified_label'      => $authMode === 'FACE' ? 'Verified via Live Face Capture' : 'Verified via Mantra MFS110 L1',
+            'skip_mobile'         => $isCommMobileSame,
+            'abha_created'        => $abhaCreated,
+            'already_exists'      => $alreadyExists,
+            'is_new_abha'         => ! $alreadyExists,
+            'is_comm_mobile_same' => $isCommMobileSame,
+            'comm_mobile'         => $requestMobile,
+            'card_base64'         => $this->extractAbhaCardData($result),
+            'card_content_type'   => $this->resolveAbhaCardContentType($result),
+            'card_source'         => $this->resolveAbhaCardSource($result),
+            'card_message'        => $this->resolveAbhaCardMessage($result),
+            'abha_number'         => $abhaNum,
+            'name'                => $name,
+            'photo'               => $photo,
+            'mobile'              => $mobile,
+            'mobile_source'       => $mobileSource,
+            'gender'              => $profileGender,
+            'dob'                 => $profileDob,
+            'abha_address'        => $abhaAddress,
+            'verified_status'     => $verifiedStatus,
+            'verification_type'   => $verificationType,
+            'kyc_verified'        => $kycVerified,
+            'mobile_verified'     => $mobileVerified,
+            'address'             => $address,
+            'district'            => $districtName,
+            'state'               => $stateName,
+            'zip'                 => $zip,
+            'email'               => $email,
+        ];
+
+        if ($patientInfo !== null) {
+            return $this->response->setJSON($responseBase + [
+                'need_confirmation' => false,
+                'patient_id'        => $patientInfo['patient_id'],
+                'p_code'            => $patientInfo['p_code'],
+                'is_new_patient'    => $patientInfo['is_new'],
+            ]);
+        }
+
+        $db           = \Config\Database::connect();
+        $fields       = $db->getFieldNames('patient_master') ?? [];
+        $abhaField    = $this->resolveAbhaFieldName($fields);
+        $abhaNumClean = preg_replace('/\D/', '', $abhaNum);
+        $candidates   = $this->findMatchingCandidates($db, $fields, $name, $mobile, $profileGender, $profileDob, $aadhaar, $abhaField, $abhaNumClean);
+
+        return $this->response->setJSON($responseBase + [
+            'need_confirmation' => true,
+            'patient_id'        => 0,
+            'p_code'            => '',
+            'is_new_patient'    => null,
+            'candidates'        => $candidates,
+        ]);
+    }
+
+    // -------------------------------------------------------------------------
     // Step 3a — Send mobile OTP
     // POST abha/create/communication
     // -------------------------------------------------------------------------

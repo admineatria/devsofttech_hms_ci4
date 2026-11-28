@@ -179,7 +179,58 @@ if (function_exists('auth') && auth()->loggedIn()) {
 
                     <div class="d-flex justify-content-end gap-2 mt-4">
                         <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
-                        <button type="button" class="btn btn-primary" id="abhaCreateSendOtpBtn"><i class="bi bi-send me-1"></i>Send OTP</button>
+                    </div>
+
+                    <!-- ABDM M1 Authentication Method Selector (OTP / Fingerprint MFS110 / Face Webcam) -->
+                    <div class="mt-3 p-3 border rounded bg-light" id="abhaCreateAuthMethodBox">
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                            <span class="fw-semibold small text-dark"><i class="bi bi-shield-lock text-primary me-1"></i>Authenticate Aadhaar Via (ABDM M1)</span>
+                            <span id="abhaCreateMfsBadge" class="badge bg-secondary d-none" style="font-size:0.75rem;">Checking MFS110...</span>
+                        </div>
+                        <div class="btn-group w-100 mb-3" role="group" aria-label="ABHA Creation Auth Method">
+                            <input type="radio" class="btn-check" name="abhaCreateAuthMode" id="abhaCreateModeOtp" value="OTP" checked autocomplete="off">
+                            <label class="btn btn-outline-primary" for="abhaCreateModeOtp"><i class="bi bi-chat-dots me-1"></i>Aadhaar OTP</label>
+
+                            <input type="radio" class="btn-check" name="abhaCreateAuthMode" id="abhaCreateModeFp" value="FINGERPRINT" autocomplete="off">
+                            <label class="btn btn-outline-primary" for="abhaCreateModeFp"><i class="bi bi-fingerprint me-1"></i>Fingerprint (MFS110)</label>
+
+                            <input type="radio" class="btn-check" name="abhaCreateAuthMode" id="abhaCreateModeFace" value="FACE" autocomplete="off">
+                            <label class="btn btn-outline-primary" for="abhaCreateModeFace"><i class="bi bi-camera-video me-1"></i>Face (Webcam)</label>
+                        </div>
+
+                        <!-- Mode 1: OTP Action -->
+                        <div id="abhaCreateOtpActionWrap" class="d-flex justify-content-end">
+                            <button type="button" class="btn btn-primary" id="abhaCreateSendOtpBtn"><i class="bi bi-send me-1"></i>Send OTP</button>
+                        </div>
+
+                        <!-- Mode 2: Fingerprint (MFS110 L1) Action -->
+                        <div id="abhaCreateFpActionWrap" class="d-none">
+                            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                                <div class="small text-muted" id="abhaCreateFpHint">
+                                    <i class="bi bi-info-circle me-1"></i>Capture Aadhaar fingerprint using Mantra MFS110 L1 RD Service (<code>127.0.0.1:11100</code>).
+                                </div>
+                                <div class="d-flex gap-2">
+                                    <button type="button" class="btn btn-outline-secondary btn-sm" id="abhaCreateRecheckMfsBtn"><i class="bi bi-arrow-clockwise me-1"></i>Check MFS110</button>
+                                    <button type="button" class="btn btn-primary" id="abhaCreateScanFpBtn"><i class="bi bi-fingerprint me-1"></i>Scan Finger &amp; Create ABHA</button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Mode 3: Face (PC Webcam) Action -->
+                        <div id="abhaCreateFaceActionWrap" class="d-none">
+                            <div id="abhaCreateFacePreviewWrap" class="d-none mb-2 text-center">
+                                <div style="position:relative;max-width:420px;aspect-ratio:4/3;background:#0f172a;border-radius:8px;overflow:hidden;margin:0 auto;border:2px solid #cbd5e1;">
+                                    <video id="abhaCreateFaceVideo" autoplay playsinline muted style="width:100%;height:100%;object-fit:cover;display:block;"></video>
+                                    <canvas id="abhaCreateFaceCanvas" class="d-none" width="640" height="480" style="width:100%;height:100%;object-fit:cover;display:block;"></canvas>
+                                </div>
+                            </div>
+                            <div class="d-flex flex-wrap justify-content-end gap-2">
+                                <button type="button" class="btn btn-outline-primary" id="abhaCreateStartCamBtn"><i class="bi bi-camera-video me-1"></i>Start Webcam</button>
+                                <button type="button" class="btn btn-primary d-none" id="abhaCreateCaptureFaceBtn"><i class="bi bi-camera me-1"></i>Capture Photo</button>
+                                <button type="button" class="btn btn-outline-secondary d-none" id="abhaCreateRetakeFaceBtn"><i class="bi bi-arrow-counterclockwise me-1"></i>Retake</button>
+                                <button type="button" class="btn btn-success d-none" id="abhaCreateSubmitFaceBtn"><i class="bi bi-shield-check me-1"></i>Verify Face &amp; Create ABHA</button>
+                            </div>
+                        </div>
                     </div>
                 </section>
 
@@ -373,6 +424,10 @@ window.AbhaCreateModal = (function () {
     var mobileResendRemaining = 0;
     var aadhaarResendCount = 0;
     var mobileResendCount = 0;
+    var createRdBaseUrl = 'http://127.0.0.1:11100';
+    var createFaceStream = null;
+    var createFaceDataUrl = '';
+    var CREATE_PID_OPTIONS = '<PidOptions ver="1.0"><Opts env="P" fCount="1" fType="0" iCount="0" iType="0" pCount="0" pType="0" format="0" pidVer="2.0" timeout="10000" /></PidOptions>';
 
     function csrf() {
         var input = document.querySelector('input[name="<?= csrf_token() ?>"]');
@@ -717,6 +772,279 @@ window.AbhaCreateModal = (function () {
             button.prop('disabled', false).html('<i class="bi bi-arrow-right-circle me-1"></i>Next');
             alertBox('danger', apiMessage(xhr.responseJSON, 'OTP verification failed.'));
         });
+    }
+
+    // -------------------------------------------------------------------------
+    // ABDM M1 Biometric Enrolment (Fingerprint MFS110 L1 + PC Webcam Face)
+    // -------------------------------------------------------------------------
+    function validateCreateStep1Inputs() {
+        var aadhaar = digits($('#abhaCreateAadhaar').val());
+        var mobile = digits($('#abhaCreateMobile').val());
+        var beneficiaryName = $.trim($('#abhaCreateBeneficiaryName').val());
+        var totalConsent = $('.abha-consent-chk').length;
+        var checkedConsent = $('.abha-consent-chk:checked').length;
+        var isAllConsentChecked = (totalConsent > 0 && checkedConsent === totalConsent) || $('#abhaCreateConsentAgree').is(':checked');
+        var isHcwConsentChecked = $('#abhaCreateHcwConsent').is(':checked');
+        var isBeneficiaryConsentChecked = $('#abhaCreateBeneficiaryConsent').is(':checked');
+
+        $('#abhaCreateAadhaar,#abhaCreateMobile,#abhaCreateBeneficiaryName').removeClass('is-invalid');
+        $('#abhaCreateConsentWrap,#abhaCreateConsentAgreeWrap,#abhaCreateDeclarationWrap,#abhaCreateHcwConsentWrap,#abhaCreateBeneficiaryConsentWrap').removeClass('border-danger');
+        $('#abhaCreateConsentError').addClass('d-none');
+
+        if (aadhaar.length !== 12 || !validateVerhoeff(aadhaar)) {
+            $('#abhaCreateAadhaar').addClass('is-invalid').trigger('focus');
+            alertBox('warning', 'Aadhaar Number is not valid. Valid 12-digit Aadhaar number is required.');
+            return null;
+        }
+        if (mobile.length !== 10 || !/^[6-9]\d{9}$/.test(mobile)) {
+            $('#abhaCreateMobile').addClass('is-invalid').trigger('focus');
+            alertBox('warning', 'Please enter a valid 10-digit mobile number for ABHA communication.');
+            return null;
+        }
+        if (beneficiaryName === '') {
+            $('#abhaCreateBeneficiaryName').addClass('is-invalid').trigger('focus');
+            $('#abhaCreateBeneficiaryConsentWrap,#abhaCreateDeclarationWrap').addClass('border-danger');
+            alertBox('warning', 'While creating an ABHA, the user is required to enter their name during the consent collection process.');
+            return null;
+        }
+        if (!isHcwConsentChecked) {
+            $('#abhaCreateHcwConsentWrap,#abhaCreateDeclarationWrap').addClass('border-danger');
+            alertBox('warning', 'Please accept the healthcare worker consent declaration.');
+            return null;
+        }
+        if (!isBeneficiaryConsentChecked) {
+            $('#abhaCreateBeneficiaryConsentWrap,#abhaCreateDeclarationWrap').addClass('border-danger');
+            alertBox('warning', 'Please accept the beneficiary consent declaration.');
+            return null;
+        }
+        if (!isAllConsentChecked) {
+            $('#abhaCreateConsentWrap,#abhaCreateConsentAgreeWrap').addClass('border-danger');
+            $('#abhaCreateConsentError').removeClass('d-none');
+            alertBox('warning', 'Consent is mandatory. Please review and check "I Agree" to all consent declarations before proceeding.');
+            return null;
+        }
+
+        communicationMobile = mobile;
+        return { aadhaar: aadhaar, mobile: mobile, beneficiaryName: beneficiaryName };
+    }
+
+    function createXhrRd(method, url, body, timeoutMs) {
+        return new Promise(function (resolve, reject) {
+            var xhr = new XMLHttpRequest();
+            xhr.open(method, url, true);
+            xhr.timeout = timeoutMs || 15000;
+            xhr.onload = function () {
+                if ((xhr.status >= 200 && xhr.status < 300) || (xhr.status === 0 && xhr.responseText)) {
+                    resolve(xhr.responseText || '');
+                } else {
+                    reject(new Error('RD Service HTTP ' + (xhr.status || 0)));
+                }
+            };
+            xhr.onerror = function () { reject(new Error('Unable to reach Mantra RD Service at ' + url)); };
+            xhr.ontimeout = function () { reject(new Error('Mantra RD Service request timed out.')); };
+            try {
+                if (body !== null && body !== undefined) xhr.send(body);
+                else xhr.send();
+            } catch (e) { reject(e); }
+        });
+    }
+
+    function checkCreateMfsDevice() {
+        var $b = $('#abhaCreateMfsBadge').removeClass('d-none bg-success bg-warning text-dark').addClass('bg-secondary text-white')
+            .html('<span class="spinner-border spinner-border-sm me-1"></span>Checking MFS110...');
+        return createXhrRd('DEVICEINFO', 'http://127.0.0.1:11100/rd/info', null, 5000)
+            .then(function (xml) {
+                createRdBaseUrl = 'http://127.0.0.1:11100';
+                var doc = new DOMParser().parseFromString(xml, 'text/xml');
+                var dev = doc.querySelector('DeviceInfo');
+                var mi = dev ? (dev.getAttribute('mi') || '') : '';
+                $b.removeClass('bg-secondary bg-warning text-dark').addClass('bg-success text-white')
+                  .html('<i class="bi bi-check-circle-fill me-1"></i>MFS110 READY' + (mi ? ' (' + escapeHtml(mi) + ')' : ''));
+                return true;
+            })
+            .catch(function () {
+                $b.removeClass('bg-secondary bg-success text-white').addClass('bg-warning text-dark')
+                  .html('<i class="bi bi-exclamation-triangle-fill me-1"></i>MFS110 NOT DETECTED');
+                return false;
+            });
+    }
+
+    function stopCreateFaceCamera() {
+        if (createFaceStream) {
+            try { createFaceStream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+            createFaceStream = null;
+        }
+        var v = document.getElementById('abhaCreateFaceVideo');
+        if (v) v.srcObject = null;
+    }
+
+    function handleBiometricEnrolResponse(response) {
+        stopTimers();
+        stopCreateFaceCamera();
+        createdProfile = response;
+        createTxnId = response.txn_id || createTxnId;
+
+        var commMobileClean = digits(communicationMobile);
+        var isCommMobileSame = response.is_comm_mobile_same;
+        if (!isCommMobileSame && commMobileClean.length === 10 && createTxnId) {
+            requestMobileOtp(false);
+            return;
+        }
+        if (response.already_exists) {
+            showAbhaAccountExistDialog(response);
+            return;
+        }
+        if (createTxnId) {
+            loadAddressSuggestions();
+            alertBox('success', '<i class="bi bi-check-circle-fill me-1"></i>' + escapeHtml(response.verified_label || 'Aadhaar biometric authentication successful.') + ' Please choose your ABHA address.');
+        } else {
+            renderCreatedProfile(response);
+        }
+    }
+
+    function submitCreateBiometric(payload, $btn, origHtml) {
+        fetch('<?= base_url('abha/create/biometric') ?>', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'X-Requested-With': 'XMLHttpRequest',
+                'X-CSRF-TOKEN': csrf()
+            },
+            credentials: 'same-origin',
+            body: JSON.stringify(payload)
+        }).then(function (res) {
+            return res.json().catch(function () { return {}; }).then(function (data) {
+                $btn.prop('disabled', false).html(origHtml);
+                if (!res.ok || !data || Number(data.ok) !== 1) {
+                    alertBox('danger', apiMessage(data, 'Biometric ABHA creation failed. Please try again.'));
+                    return;
+                }
+                handleBiometricEnrolResponse(data);
+            });
+        }).catch(function () {
+            $btn.prop('disabled', false).html(origHtml);
+            alertBox('danger', 'Network error during biometric ABHA creation.');
+        });
+    }
+
+    function runCreateFingerprintEnrol() {
+        var valid = validateCreateStep1Inputs();
+        if (!valid) return;
+
+        var $btn = $('#abhaCreateScanFpBtn');
+        var origHtml = '<i class="bi bi-fingerprint me-1"></i>Scan Finger &amp; Create ABHA';
+        $btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-1"></span>Place finger on scanner...');
+        alertBox('info', '<span class="spinner-border spinner-border-sm me-2"></span>Place finger on Mantra MFS110 L1 scanner...');
+
+        createXhrRd('CAPTURE', createRdBaseUrl + '/rd/capture', CREATE_PID_OPTIONS, 18000)
+            .then(function (pidXml) {
+                var doc = new DOMParser().parseFromString(pidXml, 'text/xml');
+                var resp = doc.querySelector('Resp');
+                var errCode = resp ? String(resp.getAttribute('errCode') || '') : '';
+                var errInfo = resp ? String(resp.getAttribute('errInfo') || '') : '';
+                var qScore = resp ? String(resp.getAttribute('qScore') || '') : '';
+                if (errCode !== '0') {
+                    throw new Error('Scanner error (' + (errCode || 'unknown') + '): ' + (errInfo || 'Fingerprint capture failed.'));
+                }
+                alertBox('info', '<span class="spinner-border spinner-border-sm me-2"></span>Fingerprint captured' + (qScore ? ' (Score: ' + qScore + '%)' : '') + ' — Creating ABHA via ABDM...');
+                submitCreateBiometric({
+                    aadhaar: valid.aadhaar,
+                    mobile: valid.mobile,
+                    auth_mode: 'FINGERPRINT',
+                    pid_xml: pidXml,
+                    device_info: 'Mantra MFS110 L1',
+                    consent: 1,
+                    beneficiary_name: valid.beneficiaryName
+                }, $btn, origHtml);
+            })
+            .catch(function (err) {
+                $btn.prop('disabled', false).html(origHtml);
+                alertBox('danger', escapeHtml(err && err.message ? err.message : 'Unable to capture fingerprint from Mantra MFS110 L1.'));
+            });
+    }
+
+    function startCreateFaceWebcam() {
+        var valid = validateCreateStep1Inputs();
+        if (!valid) return;
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            alertBox('danger', 'Webcam is not supported in this browser.');
+            return;
+        }
+        stopCreateFaceCamera();
+        createFaceDataUrl = '';
+        alertBox('', '');
+        $('#abhaCreateFacePreviewWrap').removeClass('d-none');
+        $('#abhaCreateFaceVideo').removeClass('d-none');
+        $('#abhaCreateFaceCanvas').addClass('d-none');
+        $('#abhaCreateStartCamBtn,#abhaCreateRetakeFaceBtn,#abhaCreateSubmitFaceBtn').addClass('d-none');
+        $('#abhaCreateCaptureFaceBtn').removeClass('d-none').prop('disabled', true);
+
+        navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 640, height: 480 }, audio: false })
+            .then(function (stream) {
+                createFaceStream = stream;
+                var v = document.getElementById('abhaCreateFaceVideo');
+                v.srcObject = stream;
+                v.play();
+                $('#abhaCreateCaptureFaceBtn').prop('disabled', false);
+            })
+            .catch(function (err) {
+                $('#abhaCreateFacePreviewWrap').addClass('d-none');
+                $('#abhaCreateCaptureFaceBtn').addClass('d-none');
+                $('#abhaCreateStartCamBtn').removeClass('d-none');
+                alertBox('danger', 'Unable to access webcam: ' + escapeHtml(err && err.message ? err.message : 'Permission denied.'));
+            });
+    }
+
+    function captureCreateFacePhoto() {
+        var v = document.getElementById('abhaCreateFaceVideo');
+        var c = document.getElementById('abhaCreateFaceCanvas');
+        if (!v || !c) return;
+        c.width = v.videoWidth || 640;
+        c.height = v.videoHeight || 480;
+        var ctx = c.getContext('2d');
+        ctx.drawImage(v, 0, 0, c.width, c.height);
+
+        var now = new Date();
+        var pad = function (n) { return n < 10 ? '0' + n : String(n); };
+        var stamp = 'ABHA ENROL FACE | ' + pad(now.getDate()) + '-' + pad(now.getMonth() + 1) + '-' + now.getFullYear()
+            + ' ' + pad(now.getHours()) + ':' + pad(now.getMinutes()) + ':' + pad(now.getSeconds());
+        var barH = Math.max(26, Math.round(c.height * 0.07));
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+        ctx.fillRect(0, c.height - barH, c.width, barH);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold ' + Math.max(12, Math.round(barH * 0.5)) + 'px sans-serif';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(stamp, 10, c.height - Math.round(barH / 2));
+
+        createFaceDataUrl = c.toDataURL('image/jpeg', 0.88);
+        stopCreateFaceCamera();
+        $('#abhaCreateFaceVideo').addClass('d-none');
+        $('#abhaCreateFaceCanvas').removeClass('d-none');
+        $('#abhaCreateCaptureFaceBtn').addClass('d-none');
+        $('#abhaCreateRetakeFaceBtn,#abhaCreateSubmitFaceBtn').removeClass('d-none');
+    }
+
+    function runCreateFaceEnrol() {
+        var valid = validateCreateStep1Inputs();
+        if (!valid) return;
+        if (!createFaceDataUrl) {
+            alertBox('warning', 'Please capture a face photo first.');
+            return;
+        }
+        var $btn = $('#abhaCreateSubmitFaceBtn');
+        var origHtml = '<i class="bi bi-shield-check me-1"></i>Verify Face &amp; Create ABHA';
+        $btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-1"></span>Verifying Face...');
+        alertBox('info', '<span class="spinner-border spinner-border-sm me-2"></span>Submitting face capture for ABHA creation...');
+        submitCreateBiometric({
+            aadhaar: valid.aadhaar,
+            mobile: valid.mobile,
+            auth_mode: 'FACE',
+            face_image_data: createFaceDataUrl,
+            device_info: 'PC Webcam',
+            consent: 1,
+            beneficiary_name: valid.beneficiaryName
+        }, $btn, origHtml);
     }
 
     function requestMobileOtp(isResend) {
@@ -1070,6 +1398,28 @@ window.AbhaCreateModal = (function () {
         });
 
         $('#abhaCreateSendOtpBtn').on('click', function () { sendAadhaarOtp(false); });
+        $('input[name="abhaCreateAuthMode"]').on('change', function () {
+            var mode = $(this).val();
+            stopCreateFaceCamera();
+            createFaceDataUrl = '';
+            $('#abhaCreateOtpActionWrap,#abhaCreateFpActionWrap,#abhaCreateFaceActionWrap').addClass('d-none');
+            $('#abhaCreateMfsBadge').addClass('d-none');
+            if (mode === 'FINGERPRINT') {
+                $('#abhaCreateFpActionWrap').removeClass('d-none');
+                checkCreateMfsDevice();
+            } else if (mode === 'FACE') {
+                $('#abhaCreateFaceActionWrap').removeClass('d-none');
+                $('#abhaCreateFacePreviewWrap,#abhaCreateCaptureFaceBtn,#abhaCreateRetakeFaceBtn,#abhaCreateSubmitFaceBtn').addClass('d-none');
+                $('#abhaCreateStartCamBtn').removeClass('d-none');
+            } else {
+                $('#abhaCreateOtpActionWrap').removeClass('d-none');
+            }
+        });
+        $('#abhaCreateRecheckMfsBtn').on('click', checkCreateMfsDevice);
+        $('#abhaCreateScanFpBtn').on('click', runCreateFingerprintEnrol);
+        $('#abhaCreateStartCamBtn,#abhaCreateRetakeFaceBtn').on('click', startCreateFaceWebcam);
+        $('#abhaCreateCaptureFaceBtn').on('click', captureCreateFacePhoto);
+        $('#abhaCreateSubmitFaceBtn').on('click', runCreateFaceEnrol);
         $('#abhaCreateResendBtn').on('click', function () { sendAadhaarOtp(true); });
         $('#abhaCreateChangeAadhaarBtn').on('click', function () { stopTimers(); showStep(1); });
         $('#abhaCreateVerifyOtpBtn').on('click', verifyAadhaarOtp);
@@ -1107,6 +1457,7 @@ window.AbhaCreateModal = (function () {
 
         $('#abhaCreateModal').on('hidden.bs.modal', function () {
             stopTimers();
+            stopCreateFaceCamera();
             if (existModal) {
                 try { existModal.hide(); } catch (e) {}
             }
@@ -1139,6 +1490,9 @@ window.AbhaCreateModal = (function () {
             $('#abhaCreateConsentError').addClass('d-none');
             $('#abhaCreateSelectAllConsent').text('Select All');
             $('#abhaCreatePhoto,#abhaCreateDownloadCard').addClass('d-none');
+            stopCreateFaceCamera();
+            createFaceDataUrl = '';
+            $('#abhaCreateModeOtp').prop('checked', true).trigger('change');
             showStep(1);
             modal.show();
         }

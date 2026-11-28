@@ -56,6 +56,11 @@ class DreamsoftConnector implements AbdmConnectorInterface
         throw new \RuntimeException('ABHA biometric verification requires the synchronous e-Atria Bridge connector.');
     }
 
+    public function abhaAadhaarEnrolBiometric(array $payload): array
+    {
+        throw new \RuntimeException('ABHA biometric enrolment requires the synchronous e-Atria Bridge connector.');
+    }
+
     public function fetchOfficialAbhaCard(array $payload): array
     {
         return ['ok' => 0, 'error_text' => 'Official ABHA card download requires the e-Atria Bridge connector.'];
