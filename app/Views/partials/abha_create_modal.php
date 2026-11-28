@@ -898,7 +898,7 @@ window.AbhaCreateModal = (function () {
             loadAddressSuggestions();
             alertBox('success', '<i class="bi bi-check-circle-fill me-1"></i>' + escapeHtml(response.verified_label || 'Aadhaar biometric authentication successful.') + ' Please choose your ABHA address.');
         } else {
-            renderCreatedProfile(response);
+            renderProfile(response);
         }
     }
 
@@ -917,14 +917,17 @@ window.AbhaCreateModal = (function () {
             return res.json().catch(function () { return {}; }).then(function (data) {
                 $btn.prop('disabled', false).html(origHtml);
                 if (!res.ok || !data || Number(data.ok) !== 1) {
-                    alertBox('danger', apiMessage(data, 'Biometric ABHA creation failed. Please try again.'));
+                    alertBox('danger', apiMessage(data, 'Biometric ABHA creation failed (HTTP ' + res.status + '). Please try again.'));
                     return;
                 }
                 handleBiometricEnrolResponse(data);
             });
-        }).catch(function () {
+        }).catch(function (err) {
+            if (window.console && console.error) {
+                console.error('[ABHA Create Biometric] Error:', err);
+            }
             $btn.prop('disabled', false).html(origHtml);
-            alertBox('danger', 'Network error during biometric ABHA creation.');
+            alertBox('danger', 'Biometric ABHA creation error: ' + escapeHtml(err && err.message ? err.message : 'Network error.'));
         });
     }
 
