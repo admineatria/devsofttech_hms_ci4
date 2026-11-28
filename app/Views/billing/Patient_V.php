@@ -42,6 +42,7 @@
 </style>
 <?= view('partials/abha_patient_match_modal') ?>
 <?= view('partials/abha_verify_modal') ?>
+<?= view('partials/abha_biometric_modal') ?>
 <?= view('partials/abha_create_modal') ?>
 <?= view('partials/abha_qr_modal') ?>
 <?= view('partials/abha_mobile_modal') ?>
@@ -107,6 +108,15 @@
                                                     <input class="form-control" name="input_abha_id" id="input_abha_id"
                                                         placeholder="14-digit ABHA ID" type="text" autocomplete="off"
                                                         maxlength="14" data-inputmask='"mask": "99999999999999"' data-mask>
+                                                    <div class="d-flex flex-wrap gap-1 mt-1">
+                                                        <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2" id="np_btn_verify_fp" title="Verify ABHA via Mantra MFS110 L1 Fingerprint">
+                                                            <i class="bi bi-fingerprint me-1"></i>Fingerprint (MFS110)
+                                                        </button>
+                                                        <button type="button" class="btn btn-outline-success btn-sm py-0 px-2" id="np_btn_verify_face" title="Verify ABHA via PC Web Camera">
+                                                            <i class="bi bi-camera-video me-1"></i>Face (Webcam)
+                                                        </button>
+                                                    </div>
+                                                    <div id="new_person_abha_bio_badge" class="mt-1 d-none"></div>
                                                     <div id="abha_id_feedback" class="mt-1" style="display:none;"></div>
                                                 </div>
                                             </div>
@@ -456,6 +466,10 @@
                                                 <button type="button" class="btn btn-outline-primary" onclick="abhaRegSelectMethod('address')"><i class="bi bi-at me-1"></i>By ABHA Address</button>
                                                 <button type="button" class="btn btn-outline-secondary" onclick="abhaRegSelectMethod('mobile')"><i class="bi bi-phone me-1"></i>Find ABHA via Mobile</button>
                                                 <button type="button" class="btn btn-outline-info" onclick="abhaRegSelectMethod('aadhaar')"><i class="bi bi-fingerprint me-1"></i>Find ABHA via Aadhaar</button>
+                                                <div class="d-flex gap-1">
+                                                    <button type="button" class="btn btn-outline-dark btn-sm flex-fill" onclick="openAbhaBiometricVerification('FINGERPRINT')"><i class="bi bi-fingerprint me-1"></i>Verify by Fingerprint (MFS110)</button>
+                                                    <button type="button" class="btn btn-outline-success btn-sm flex-fill" onclick="openAbhaBiometricVerification('FACE')"><i class="bi bi-camera-video me-1"></i>Verify by Face (Webcam)</button>
+                                                </div>
                                             </div>
                                         </div>
                                     </div>
@@ -1504,6 +1518,95 @@
                     });
                 }, lookupType || 'number');
             }
+
+            function applyAbhaProfileToNewPersonForm(profile) {
+                if (!profile) return;
+                var p = profile.abha_profile || profile;
+                var abhaDigits = String(p.abha_number || profile.abha_number || '').replace(/\D/g, '');
+                if (abhaDigits.length === 14) {
+                    $('#input_abha_id').val(abhaDigits).removeClass('is-invalid').addClass('is-valid');
+                }
+                if (p.abha_address || profile.abha_address) {
+                    $('#input_abha_address').val(p.abha_address || profile.abha_address);
+                }
+                if (p.name || profile.name) {
+                    $('#input_name').val(p.name || profile.name);
+                }
+                var mobDigits = String(p.mobile || profile.mobile || '').replace(/\D/g, '').slice(-10);
+                if (mobDigits.length === 10) {
+                    $('#input_mphone1').val(mobDigits);
+                }
+                var g = String(p.gender || profile.gender || '').toUpperCase();
+                if (g === 'M' || g === 'MALE' || g === '1') {
+                    $('#options_gender1').prop('checked', true);
+                } else if (g === 'F' || g === 'FEMALE' || g === '2') {
+                    $('#options_gender2').prop('checked', true);
+                }
+                var dobRaw = String(p.dob || profile.dob || '').trim();
+                if (dobRaw) {
+                    var dobIso = '';
+                    var mIso = dobRaw.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+                    var mDmy = dobRaw.match(/^(\d{1,2})[-\/](\d{1,2})[-\/](\d{4})$/);
+                    if (mIso) {
+                        dobIso = mIso[1] + '-' + ('0' + mIso[2]).slice(-2) + '-' + ('0' + mIso[3]).slice(-2);
+                    } else if (mDmy) {
+                        dobIso = mDmy[3] + '-' + ('0' + mDmy[2]).slice(-2) + '-' + ('0' + mDmy[1]).slice(-2);
+                    }
+                    if (dobIso) {
+                        $('#chk_age').prop('checked', false);
+                        $('#age_input_1').hide();
+                        $('#age_input_2').show();
+                        $('#datepicker_dob').val(dobIso);
+                    }
+                }
+                if (p.address || profile.address) {
+                    $('input[name="input_address"]').val(p.address || profile.address);
+                }
+                if (p.district || profile.district) {
+                    $('#input_district').val(p.district || profile.district);
+                }
+                if (p.zip || profile.zip) {
+                    $('#input_zip').val(p.zip || profile.zip);
+                }
+                var badgeText = profile.verified_label || (String(profile.auth_mode || '').toUpperCase() === 'FACE' ? 'Verified via Live Face Capture' : 'Verified via Mantra MFS110 L1');
+                $('#new_person_abha_bio_badge')
+                    .removeClass('d-none')
+                    .html('<span class="badge bg-success"><i class="bi bi-patch-check-fill me-1"></i>' + $('<div>').text(badgeText).html() + '</span>');
+            }
+
+            window.openAbhaBiometricVerification = function(autoMode, abhaNumber, customCallback) {
+                if (!window.AbhaBiometricModal) {
+                    alert('ABHA biometric verification modal is unavailable. Reload the page and try again.');
+                    return;
+                }
+                window.AbhaBiometricModal.open({
+                    autoMode: autoMode || '',
+                    abhaNumber: abhaNumber || '',
+                    onVerified: function(profile) {
+                        if (typeof customCallback === 'function') {
+                            customCallback(profile);
+                            return;
+                        }
+                        if (profile && profile.need_confirmation === false && Number(profile.patient_id || 0) > 0) {
+                            showRegResult(profile);
+                            return;
+                        }
+                        if (window.AbhaPatientMatchModal) {
+                            window.AbhaPatientMatchModal.open(profile, profile.candidates || [], function(finalResponse) {
+                                showRegResult(finalResponse);
+                            });
+                        } else {
+                            showRegResult(profile);
+                        }
+                    }
+                });
+            };
+
+            $(document).off('click.npAbhaBio').on('click.npAbhaBio', '#np_btn_verify_fp', function() {
+                window.openAbhaBiometricVerification('FINGERPRINT', $('#input_abha_id').val(), applyAbhaProfileToNewPersonForm);
+            }).on('click.npAbhaBio', '#np_btn_verify_face', function() {
+                window.openAbhaBiometricVerification('FACE', $('#input_abha_id').val(), applyAbhaProfileToNewPersonForm);
+            });
 
             $(document).off('click.abhaLauncher').on('click.abhaLauncher', '#abha_open_create_modal_btn', function() {
                 if (!window.AbhaCreateModal) {

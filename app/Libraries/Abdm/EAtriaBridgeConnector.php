@@ -229,8 +229,12 @@ class EAtriaBridgeConnector implements AbdmConnectorInterface
                 return '[REDACTED]';
             }
 
-            if (in_array($lowerKey, ['photo', 'profilephoto', 'profile_photo'], true)) {
+            if (in_array($lowerKey, ['photo', 'profilephoto', 'profile_photo', 'face_image_data', 'faceimagedata'], true)) {
                 return '[REDACTED_IMAGE_BASE64]';
+            }
+
+            if (in_array($lowerKey, ['pid_xml', 'pidxml'], true)) {
+                return '[REDACTED_BIOMETRIC_PID_XML]';
             }
 
             if (is_string($value)) {
@@ -853,6 +857,24 @@ class EAtriaBridgeConnector implements AbdmConnectorInterface
         }
 
         return $this->attachOfficialAbhaCard($result);
+    }
+
+    public function abhaBiometricVerify(array $payload): array
+    {
+        $authMode = strtoupper(trim((string) ($payload['auth_mode'] ?? '')));
+        $body = [
+            'abha_number'     => trim((string) ($payload['abha_number'] ?? '')),
+            'auth_mode'       => $authMode,
+            'pid_xml'         => (string) ($payload['pid_xml'] ?? ''),
+            'face_image_data' => (string) ($payload['face_image_data'] ?? ''),
+            'device_info'     => trim((string) ($payload['device_info'] ?? '')),
+        ];
+
+        if ($this->hfrId !== '') {
+            $body['hfr_id'] = $this->hfrId;
+        }
+
+        return $this->post('/v3/abha/m1/biometric-verify', $body);
     }
 
     public function fetchOfficialAbhaCard(array $payload): array

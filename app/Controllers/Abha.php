@@ -4179,6 +4179,337 @@ class Abha extends BaseController
     }
 
     // -------------------------------------------------------------------------
+    // ABDM M1 Biometric Verification Proxy (Mantra MFS110 L1 Fingerprint + Webcam Face)
+    // POST abdm/m1/biometric-verify
+    // -------------------------------------------------------------------------
+    public function biometricVerify()
+    {
+        $jsonBody = [];
+        try {
+            $parsed = $this->request->getJSON(true);
+            if (is_array($parsed)) {
+                $jsonBody = $parsed;
+            }
+        } catch (\Throwable $e) {
+            $jsonBody = [];
+        }
+
+        $input = $jsonBody !== [] ? $jsonBody : ($this->request->getPost() ?? []);
+
+        $abhaRaw       = trim((string) ($input['abha_number'] ?? $input['abhaNumber'] ?? $input['abha_id'] ?? ''));
+        $abhaDigits    = preg_replace('/\D/', '', $abhaRaw);
+        $authMode      = strtoupper(trim((string) ($input['auth_mode'] ?? $input['authMode'] ?? '')));
+        $pidXml        = trim((string) ($input['pid_xml'] ?? $input['pidXml'] ?? ''));
+        $faceImageData = trim((string) ($input['face_image_data'] ?? $input['faceImageData'] ?? ''));
+        $deviceInfo    = trim((string) ($input['device_info'] ?? $input['deviceInfo'] ?? ''));
+        $patientId     = (int) ($input['patient_id'] ?? 0);
+
+        if ($abhaRaw === '' || strlen($abhaDigits) !== 14) {
+            return $this->response->setStatusCode(422)->setJSON([
+                'ok'         => 0,
+                'verified'   => false,
+                'error_text' => 'Valid 14-digit ABHA Number is required for biometric verification.',
+            ]);
+        }
+
+        if (! in_array($authMode, ['FINGERPRINT', 'FACE'], true)) {
+            return $this->response->setStatusCode(422)->setJSON([
+                'ok'         => 0,
+                'verified'   => false,
+                'error_text' => 'Invalid auth_mode. Must be FINGERPRINT or FACE.',
+            ]);
+        }
+
+        if ($authMode === 'FINGERPRINT' && $pidXml === '') {
+            return $this->response->setStatusCode(422)->setJSON([
+                'ok'         => 0,
+                'verified'   => false,
+                'error_text' => 'Fingerprint PID XML (pid_xml) is required for FINGERPRINT verification.',
+            ]);
+        }
+
+        if ($authMode === 'FACE' && $faceImageData === '') {
+            return $this->response->setStatusCode(422)->setJSON([
+                'ok'         => 0,
+                'verified'   => false,
+                'error_text' => 'Captured face image (face_image_data) is required for FACE verification.',
+            ]);
+        }
+
+        if ($deviceInfo === '') {
+            $deviceInfo = $authMode === 'FACE' ? 'PC Webcam' : 'Mantra MFS110 L1';
+        }
+
+        try {
+            $result = AbdmConnectorFactory::make()->abhaBiometricVerify([
+                'abha_number'     => $abhaDigits,
+                'auth_mode'       => $authMode,
+                'pid_xml'         => $pidXml,
+                'face_image_data' => $faceImageData,
+                'device_info'     => $deviceInfo,
+            ]);
+        } catch (\Throwable $e) {
+            return $this->response->setStatusCode(502)->setJSON([
+                'ok'         => 0,
+                'verified'   => false,
+                'error_text' => $e->getMessage(),
+            ]);
+        }
+
+        $okFlag = ! empty($result['ok']) && (int) $result['ok'] === 1;
+        $rawVerified = $result['verified'] ?? $result['data']['verified'] ?? false;
+        $isVerified = ($rawVerified === true || $rawVerified === 1 || $rawVerified === '1' || strtolower((string) $rawVerified) === 'true');
+
+        if (! $okFlag || ! $isVerified) {
+            $httpCode = (int) ($result['http_code'] ?? 0);
+            if ($httpCode < 400 || $httpCode > 599) {
+                $httpCode = 422;
+            }
+
+            return $this->response->setStatusCode($httpCode)->setJSON([
+                'ok'         => 0,
+                'verified'   => false,
+                'error_text' => $this->extractBridgeErrorText($result, 'Biometric verification failed. Please retry.'),
+                'request_id' => (string) ($result['request_id'] ?? ''),
+            ]);
+        }
+
+        // Merge top-level and nested data payload
+        $payload = $result;
+        if (is_array($result['data'] ?? null)) {
+            foreach ($result['data'] as $key => $value) {
+                if (! array_key_exists($key, $payload)) {
+                    $payload[$key] = $value;
+                }
+            }
+        }
+
+        $profile = [];
+        if (is_array($result['abha_profile'] ?? null)) {
+            $profile = $result['abha_profile'];
+        } elseif (is_array($result['data']['abha_profile'] ?? null)) {
+            $profile = $result['data']['abha_profile'];
+        } else {
+            $profile = $this->pickGatewayAbhaProfile($payload);
+        }
+
+        $firstNonEmpty = static function (array $values): string {
+            foreach ($values as $value) {
+                if (is_scalar($value) && trim((string) $value) !== '') {
+                    return trim((string) $value);
+                }
+            }
+            return '';
+        };
+
+        $abhaNumber = preg_replace('/\D/', '', $firstNonEmpty([
+            $profile['abha_number'] ?? null,
+            $profile['ABHANumber'] ?? null,
+            $profile['abhaNumber'] ?? null,
+            $profile['abha_id'] ?? null,
+            $payload['abha_number'] ?? null,
+            $payload['ABHANumber'] ?? null,
+            $abhaDigits,
+        ]));
+        if ($abhaNumber === '') {
+            $abhaNumber = $abhaDigits;
+        }
+
+        $abhaAddress = $firstNonEmpty([
+            $profile['abha_address'] ?? null,
+            $profile['preferredAbhaAddress'] ?? null,
+            $profile['preferredAddress'] ?? null,
+            $profile['abhaAddress'] ?? null,
+            $payload['abha_address'] ?? null,
+            $payload['preferredAbhaAddress'] ?? null,
+            $payload['preferredAddress'] ?? null,
+        ]);
+
+        $name   = $this->extractAbhaProfileName($profile, $payload);
+        $mobile = $firstNonEmpty([
+            $profile['mobile'] ?? null,
+            $profile['mobileNumber'] ?? null,
+            $profile['mobile_number'] ?? null,
+            $payload['mobile'] ?? null,
+            $payload['mobileNumber'] ?? null,
+        ]);
+        $gender = $firstNonEmpty([
+            $profile['gender'] ?? null,
+            $payload['gender'] ?? null,
+        ]);
+        $dob = $this->extractAbhaProfileDob($profile, $payload);
+        if ($dob === '') {
+            $dob = $firstNonEmpty([
+                $profile['dob'] ?? null,
+                $profile['dateOfBirth'] ?? null,
+                $profile['date_of_birth'] ?? null,
+                $payload['dob'] ?? null,
+            ]);
+        }
+
+        $address = $firstNonEmpty([
+            $profile['address'] ?? null,
+            $profile['addressLine'] ?? null,
+            $profile['address_line'] ?? null,
+            $payload['address'] ?? null,
+        ]);
+        $district = $firstNonEmpty([
+            $profile['districtName'] ?? null,
+            $profile['district_name'] ?? null,
+            $profile['district'] ?? null,
+            $payload['district'] ?? null,
+        ]);
+        $state = $firstNonEmpty([
+            $profile['stateName'] ?? null,
+            $profile['state_name'] ?? null,
+            $profile['state'] ?? null,
+            $payload['state'] ?? null,
+        ]);
+        $zip = $firstNonEmpty([
+            $profile['pinCode'] ?? null,
+            $profile['pincode'] ?? null,
+            $profile['pin_code'] ?? null,
+            $profile['zip'] ?? null,
+            $payload['zip'] ?? null,
+        ]);
+        $email = $firstNonEmpty([
+            $profile['email'] ?? null,
+            $payload['email'] ?? null,
+        ]);
+        $photo = $this->extractAbhaProfilePhoto($profile, $payload);
+        if ($photo === '' && $authMode === 'FACE') {
+            $photo = $faceImageData;
+        }
+        $cardData = $this->extractAbhaCardData($payload);
+
+        $verificationType = $authMode === 'FACE' ? 'BIOMETRIC_FACE' : 'BIOMETRIC_FINGERPRINT';
+        $abhaMeta = [
+            'abha_address'      => $abhaAddress,
+            'profile_photo'     => $photo,
+            'verified_status'   => 'VERIFIED',
+            'verification_type' => $verificationType,
+            'kyc_verified'      => 1,
+            'address'           => $address,
+            'district'          => $district,
+            'state'             => $state,
+            'zip'               => $zip,
+            'email'             => $email,
+            'card_base64'       => $cardData,
+        ];
+
+        $db = \Config\Database::connect();
+        $fields = $db->getFieldNames('patient_master') ?? [];
+        $abhaField = $this->resolveAbhaFieldName($fields);
+
+        $patientUpdated  = false;
+        $linkedPatientId = 0;
+        $linkedPCode     = '';
+        $conflictPatient = null;
+
+        if ($patientId > 0) {
+            $linked = $this->linkAbhaToPatient(
+                $db,
+                $patientId,
+                $name,
+                $mobile,
+                $gender,
+                $dob,
+                $abhaMeta,
+                $abhaNumber,
+                $abhaAddress,
+                $fields,
+                $abhaField,
+                false
+            );
+            $patientUpdated  = true;
+            $linkedPatientId = (int) ($linked['patient_id'] ?? $patientId);
+            $linkedPCode     = (string) ($linked['p_code'] ?? '');
+        } else {
+            // Check if patient already exists in patient_master with this ABHA number
+            $patientController = new Patient();
+            $direct = $patientController->findPatientByAbha($abhaNumber);
+            if ($direct !== null && ! empty($direct['id'])) {
+                $existingId = (int) $direct['id'];
+                $linked = $this->linkAbhaToPatient(
+                    $db,
+                    $existingId,
+                    $name,
+                    $mobile,
+                    $gender,
+                    $dob,
+                    $abhaMeta,
+                    $abhaNumber,
+                    $abhaAddress,
+                    $fields,
+                    $abhaField,
+                    false
+                );
+                $patientUpdated  = true;
+                $linkedPatientId = (int) ($linked['patient_id'] ?? $existingId);
+                $linkedPCode     = (string) ($linked['p_code'] ?? ($direct['p_code'] ?? ''));
+                $conflictPatient = [
+                    'id'      => $linkedPatientId,
+                    'p_code'  => $linkedPCode,
+                    'p_fname' => (string) ($direct['p_fname'] ?? $name),
+                    'name'    => (string) ($direct['p_fname'] ?? $name),
+                ];
+            }
+        }
+
+        $candidates = $this->findMatchingCandidates($db, $fields, $name, $mobile, $gender, $dob, '', $abhaField, $abhaNumber);
+
+        return $this->response->setJSON([
+            'ok'                 => 1,
+            'verified'           => true,
+            'auth_mode'          => $authMode,
+            'device_info'        => $deviceInfo,
+            'verified_label'     => $authMode === 'FACE' ? 'Verified via Live Face Capture' : 'Verified via Mantra MFS110 L1',
+            'message'            => (string) ($result['message'] ?? $result['data']['message'] ?? 'ABHA verified successfully.'),
+            'patient_updated'    => $patientUpdated,
+            'patient_id'         => $linkedPatientId,
+            'p_code'             => $linkedPCode,
+            'is_new_patient'     => false,
+            'need_confirmation'  => $linkedPatientId <= 0,
+            'already_registered' => $linkedPatientId > 0,
+            'conflict_patient'   => $conflictPatient,
+            'abha_number'        => $abhaNumber,
+            'abha_address'       => $abhaAddress,
+            'name'               => $name,
+            'gender'             => $gender,
+            'dob'                => $dob,
+            'mobile'             => $mobile,
+            'address'            => $address,
+            'district'           => $district,
+            'state'              => $state,
+            'zip'                => $zip,
+            'email'              => $email,
+            'photo'              => $photo,
+            'verified_status'    => 'VERIFIED',
+            'verification_type'  => $verificationType,
+            'abha_profile'       => [
+                'abha_number'  => $abhaNumber,
+                'abha_address' => $abhaAddress,
+                'name'         => $name,
+                'gender'       => $gender,
+                'dob'          => $dob,
+                'mobile'       => $mobile,
+                'address'      => $address,
+                'district'     => $district,
+                'state'        => $state,
+                'zip'          => $zip,
+                'email'        => $email,
+                'photo'        => $photo,
+            ],
+            'card_base64'        => $cardData,
+            'card_content_type'  => $this->resolveAbhaCardContentType($payload),
+            'card_source'        => $this->resolveAbhaCardSource($payload),
+            'card_message'       => $this->resolveAbhaCardMessage($payload),
+            'candidates'         => $candidates,
+            'request_id'         => (string) ($result['request_id'] ?? ''),
+        ]);
+    }
+
+    // -------------------------------------------------------------------------
     // ABHA QR scan — POST abha/register/qr_scan
     // Accepts the JSON payload printed on an ABHA card / PHR app QR code and
     // returns the demographics plus possible existing HMS patients. The QR is a

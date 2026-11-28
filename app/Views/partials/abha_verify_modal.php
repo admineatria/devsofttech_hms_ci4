@@ -44,6 +44,19 @@
                         <button type="button" class="btn btn-primary" id="abhaVerifyLookupBtn"><i class="bi bi-search me-1"></i>Find Account</button>
                     </div>
                     <div class="form-text" id="abhaVerifyIdentifierHelp">Enter the patient's 14-digit ABHA Number or ID. A mobile number is not required for account lookup.</div>
+                    <div class="border-top mt-3 pt-3">
+                        <div class="small text-muted fw-semibold mb-2">
+                            <i class="bi bi-shield-lock me-1"></i>Or Verify Directly via Biometric (No OTP Required)
+                        </div>
+                        <div class="d-flex flex-wrap gap-2">
+                            <button type="button" class="btn btn-outline-primary" id="abhaVerifyBiometricFpBtn">
+                                <i class="bi bi-fingerprint me-1"></i>Verify by Fingerprint (MFS110)
+                            </button>
+                            <button type="button" class="btn btn-outline-success" id="abhaVerifyBiometricFaceBtn">
+                                <i class="bi bi-camera-video me-1"></i>Verify by Face (Webcam)
+                            </button>
+                        </div>
+                    </div>
                 </section>
 
                 <section id="abhaVerifyStep2" class="d-none">
@@ -365,6 +378,24 @@ window.AbhaVerifyModal = (function () {
         $('#abhaVerifyOtpBtn').on('click', verifyOtp);
         $('#abhaVerifyOtp').on('keydown', function (event) { if (event.key === 'Enter') { event.preventDefault(); verifyOtp(); } });
         $('#abhaVerifyResendBtn').on('click', requestOtp);
+        function launchBiometricFromVerifyModal(mode) {
+            if (!window.AbhaBiometricModal) {
+                alertBox('warning', 'Biometric verification module is unavailable.');
+                return;
+            }
+            var identifier = $('#abhaVerifyIdentifier').val().trim();
+            var cb = onVerified;
+            $('#abhaVerifyModal').one('hidden.bs.modal', function () {
+                window.AbhaBiometricModal.open({
+                    autoMode: mode,
+                    abhaNumber: identifier,
+                    onVerified: cb
+                });
+            });
+            modal.hide();
+        }
+        $('#abhaVerifyBiometricFpBtn').on('click', function () { launchBiometricFromVerifyModal('FINGERPRINT'); });
+        $('#abhaVerifyBiometricFaceBtn').on('click', function () { launchBiometricFromVerifyModal('FACE'); });
         $('#abhaVerifyCompareBtn').on('click', function () {
             if (!verifiedProfile) return;
             var profile = verifiedProfile;

@@ -54,6 +54,15 @@ interface AbdmConnectorInterface
     public function abhaLoginVerifyOtp(array $payload): array;
 
     /**
+     * ABDM M1: Verify ABHA using biometric capture (Mantra MFS110 L1 Fingerprint
+     * PID XML or PC Webcam live face image).
+     * Calls gateway POST /api/v3/abha/m1/biometric-verify
+     *
+     * @param array<string, mixed> $payload Keys: abha_number, auth_mode, pid_xml, face_image_data, device_info
+     */
+    public function abhaBiometricVerify(array $payload): array;
+
+    /**
      * Fetch the official ABHA card from the Bridge card endpoint.
      *
      * @param array<string, mixed> $payload Must contain abha_number or abha_address.
