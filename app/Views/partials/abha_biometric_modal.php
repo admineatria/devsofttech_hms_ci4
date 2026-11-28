@@ -271,16 +271,13 @@ window.AbhaBiometricModal = (function () {
             var xhr = new XMLHttpRequest();
             xhr.open(method, url, true);
             xhr.timeout = timeoutMs || 15000;
-            if (body) {
-                xhr.setRequestHeader('Content-Type', 'text/xml; charset=utf-8');
-            }
-            xhr.onreadystatechange = function () {
-                if (xhr.readyState === 4) {
-                    if (xhr.status >= 200 && xhr.status < 300) {
-                        resolve(xhr.responseText || '');
-                    } else {
-                        reject(new Error('RD Service HTTP ' + (xhr.status || 0)));
-                    }
+            // Do NOT set custom Content-Type header (e.g. text/xml) because it
+            // triggers a CORS preflight OPTIONS call that Mantra RD Service rejects.
+            xhr.onload = function () {
+                if ((xhr.status >= 200 && xhr.status < 300) || (xhr.status === 0 && xhr.responseText)) {
+                    resolve(xhr.responseText || '');
+                } else {
+                    reject(new Error('RD Service HTTP ' + (xhr.status || 0)));
                 }
             };
             xhr.onerror = function () {
@@ -290,7 +287,11 @@ window.AbhaBiometricModal = (function () {
                 reject(new Error('Mantra RD Service request timed out.'));
             };
             try {
-                xhr.send(body || null);
+                if (body !== null && body !== undefined) {
+                    xhr.send(body);
+                } else {
+                    xhr.send();
+                }
             } catch (err) {
                 reject(err);
             }

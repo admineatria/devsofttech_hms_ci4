@@ -52,7 +52,7 @@ class SecureHeadersFilter implements FilterInterface
                                                "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdn.datatables.net https://fonts.googleapis.com https://cdnjs.cloudflare.com; " .
                                                "font-src 'self' data: https://cdn.jsdelivr.net https://fonts.gstatic.com; " .
                                                "img-src 'self' data: blob: https://api.qrserver.com https://*.openstreetmap.org; " .
-                                               "connect-src 'self' blob: data: https://nominatim.openstreetmap.org https://api.bigdatacloud.net https://photon.komoot.io; " .
+                                               "connect-src 'self' blob: data: http://127.0.0.1:11100 https://127.0.0.1:11100 http://127.0.0.1:11101 https://127.0.0.1:11101 http://127.0.0.1:11102 https://127.0.0.1:11102 http://127.0.0.1:11103 https://127.0.0.1:11103 http://127.0.0.1:11104 https://127.0.0.1:11104 http://127.0.0.1:11105 https://127.0.0.1:11105 http://localhost:11100 https://localhost:11100 https://nominatim.openstreetmap.org https://api.bigdatacloud.net https://photon.komoot.io; " .
                                                "frame-src 'self' data: blob:; " .
                                                "media-src 'self' data: blob:; " .
                                                "object-src 'none'; " .
