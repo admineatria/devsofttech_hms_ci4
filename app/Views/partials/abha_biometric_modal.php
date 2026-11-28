@@ -444,24 +444,44 @@ window.AbhaBiometricModal = (function () {
 
         var captureUrl = (rdBaseUrl || 'http://127.0.0.1:11100') + '/rd/capture';
 
-        fetchGatewayStatus(false).then(function () {
-            var rdEnv = getActiveRdEnv();
+        function parseCaptureXml(pidXml) {
+            var parser = new DOMParser();
+            var doc = parser.parseFromString(pidXml, 'text/xml');
+            var respNode = doc.querySelector('Resp');
+            return {
+                pidXml: pidXml,
+                errCode: respNode ? String(respNode.getAttribute('errCode') || '') : '',
+                errInfo: respNode ? String(respNode.getAttribute('errInfo') || '') : '',
+                qScore: respNode ? String(respNode.getAttribute('qScore') || '') : ''
+            };
+        }
+
+        function captureWithEnvFallback(rdEnv, allowFallback) {
             var pidOptionsXml = buildPidOptionsXml(rdEnv);
             $('#abhaBioFpSubtitle').text('Waiting for Mantra MFS110 L1 capture (env=' + rdEnv + ', timeout 10s)...');
-            return xhrRdRequest('CAPTURE', captureUrl, pidOptionsXml, 18000);
-        })
-            .then(function (pidXml) {
-                var parser = new DOMParser();
-                var doc = parser.parseFromString(pidXml, 'text/xml');
-                var respNode = doc.querySelector('Resp');
-                var errCode = respNode ? String(respNode.getAttribute('errCode') || '') : '';
-                var errInfo = respNode ? String(respNode.getAttribute('errInfo') || '') : '';
-                var qScore = respNode ? String(respNode.getAttribute('qScore') || '') : '';
+            return xhrRdRequest('CAPTURE', captureUrl, pidOptionsXml, 18000).then(function (pidXml) {
+                var parsed = parseCaptureXml(pidXml);
+                // Mantra L1 Production-registered RD Service rejects env="PP" with errCode -1524 ("Invalid value for Env")
+                if (allowFallback && (parsed.errCode === '-1524' || /invalid value for env/i.test(parsed.errInfo))) {
+                    var fallbackEnv = (rdEnv === 'P') ? 'PP' : 'P';
+                    gatewayStatus.rd_service_env = fallbackEnv;
+                    updateEnvBadge();
+                    $('#abhaBioFpSubtitle').text('Device rejected env=' + rdEnv + ' (-1524). Retrying automatically with env=' + fallbackEnv + '...');
+                    return captureWithEnvFallback(fallbackEnv, false);
+                }
+                return parsed;
+            });
+        }
 
-                if (errCode !== '0') {
-                    throw new Error('Scanner error (' + (errCode || 'unknown') + '): ' + (errInfo || 'Fingerprint capture failed. Please try again.'));
+        fetchGatewayStatus(false).then(function () {
+            return captureWithEnvFallback(getActiveRdEnv(), true);
+        })
+            .then(function (parsed) {
+                if (parsed.errCode !== '0') {
+                    throw new Error('Scanner error (' + (parsed.errCode || 'unknown') + '): ' + (parsed.errInfo || 'Fingerprint capture failed. Please try again.'));
                 }
 
+                var qScore = parsed.qScore;
                 $('#abhaBioFpTitle').text('Fingerprint captured' + (qScore ? ' (Quality: ' + qScore + '%)' : '') + ' — Verifying with ABDM...');
                 $('#abhaBioFpSubtitle').text('Sending encrypted biometric PID XML to HIMS ABDM Bridge Gateway...');
                 setStatusBadge('info', '<span class="spinner-border spinner-border-sm me-1"></span>Verifying fingerprint with ABDM...');
@@ -469,7 +489,7 @@ window.AbhaBiometricModal = (function () {
                 return postBiometricVerify({
                     abha_number: abhaDigits,
                     auth_mode: 'FINGERPRINT',
-                    pid_xml: pidXml,
+                    pid_xml: parsed.pidXml,
                     device_info: 'Mantra MFS110 L1',
                     patient_id: currentPatientId || 0
                 }, qScore);

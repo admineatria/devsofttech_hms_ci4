@@ -1010,27 +1010,48 @@ window.AbhaCreateModal = (function () {
         $btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-1"></span>Place finger on scanner...');
         alertBox('info', '<span class="spinner-border spinner-border-sm me-2"></span>Place finger on Mantra MFS110 L1 scanner...');
 
-        fetchCreateGatewayStatus(false).then(function () {
-            var rdEnv = getCreateRdEnv();
+        function parseCreatePid(pidXml) {
+            var doc = new DOMParser().parseFromString(pidXml, 'text/xml');
+            var resp = doc.querySelector('Resp');
+            return {
+                pidXml: pidXml,
+                errCode: resp ? String(resp.getAttribute('errCode') || '') : '',
+                errInfo: resp ? String(resp.getAttribute('errInfo') || '') : '',
+                qScore: resp ? String(resp.getAttribute('qScore') || '') : ''
+            };
+        }
+
+        function captureCreateWithEnvFallback(rdEnv, allowFallback) {
             var pidOptions = buildCreatePidOptions(rdEnv);
             alertBox('info', '<span class="spinner-border spinner-border-sm me-2"></span>Place finger on Mantra MFS110 L1 scanner (env=' + escapeHtml(rdEnv) + ')...');
-            return createXhrRd('CAPTURE', createRdBaseUrl + '/rd/capture', pidOptions, 18000);
-        })
-            .then(function (pidXml) {
-                var doc = new DOMParser().parseFromString(pidXml, 'text/xml');
-                var resp = doc.querySelector('Resp');
-                var errCode = resp ? String(resp.getAttribute('errCode') || '') : '';
-                var errInfo = resp ? String(resp.getAttribute('errInfo') || '') : '';
-                var qScore = resp ? String(resp.getAttribute('qScore') || '') : '';
-                if (errCode !== '0') {
-                    throw new Error('Scanner error (' + (errCode || 'unknown') + '): ' + (errInfo || 'Fingerprint capture failed.'));
+            return createXhrRd('CAPTURE', createRdBaseUrl + '/rd/capture', pidOptions, 18000).then(function (pidXml) {
+                var parsed = parseCreatePid(pidXml);
+                // Mantra L1 Production-registered RD Service rejects env="PP" with errCode -1524 ("Invalid value for Env")
+                if (allowFallback && (parsed.errCode === '-1524' || /invalid value for env/i.test(parsed.errInfo))) {
+                    var fallbackEnv = (rdEnv === 'P') ? 'PP' : 'P';
+                    createGatewayStatus.rd_service_env = fallbackEnv;
+                    updateCreateEnvBadge();
+                    alertBox('info', '<span class="spinner-border spinner-border-sm me-2"></span>MFS110 RD Service rejected env=' + escapeHtml(rdEnv) + ' (-1524). Retrying with env=' + escapeHtml(fallbackEnv) + '...');
+                    return captureCreateWithEnvFallback(fallbackEnv, false);
                 }
+                return parsed;
+            });
+        }
+
+        fetchCreateGatewayStatus(false).then(function () {
+            return captureCreateWithEnvFallback(getCreateRdEnv(), true);
+        })
+            .then(function (parsed) {
+                if (parsed.errCode !== '0') {
+                    throw new Error('Scanner error (' + (parsed.errCode || 'unknown') + '): ' + (parsed.errInfo || 'Fingerprint capture failed.'));
+                }
+                var qScore = parsed.qScore;
                 alertBox('info', '<span class="spinner-border spinner-border-sm me-2"></span>Fingerprint captured' + (qScore ? ' (Score: ' + qScore + '%)' : '') + ' — Creating ABHA via ABDM...');
                 submitCreateBiometric({
                     aadhaar: valid.aadhaar,
                     mobile: valid.mobile,
                     auth_mode: 'FINGERPRINT',
-                    pid_xml: pidXml,
+                    pid_xml: parsed.pidXml,
                     device_info: 'Mantra MFS110 L1',
                     consent: 1,
                     beneficiary_name: valid.beneficiaryName
