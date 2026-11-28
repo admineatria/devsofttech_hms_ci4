@@ -279,6 +279,18 @@
         };
     }
 
+    // Helper: only attach CSRF headers to same-origin requests (never leak token
+    // or break CORS preflight on cross-origin/local RD Service calls like 127.0.0.1:11100)
+    function isSameOriginUrl(url) {
+        if (!url) return true;
+        try {
+            var parsed = new URL(String(url), window.location.href);
+            return parsed.origin === window.location.origin;
+        } catch (e) {
+            return true;
+        }
+    }
+
     // 3. Hook Raw XMLHttpRequest
     if (window.XMLHttpRequest) {
         var originalOpen = XMLHttpRequest.prototype.open;
@@ -286,11 +298,12 @@
 
         XMLHttpRequest.prototype.open = function(method, url) {
             this._csrfMethod = (method || 'GET').toUpperCase();
+            this._csrfSameOrigin = isSameOriginUrl(url);
             return originalOpen.apply(this, arguments);
         };
 
         XMLHttpRequest.prototype.send = function(body) {
-            if (this._csrfMethod && this._csrfMethod !== 'GET' && this._csrfMethod !== 'HEAD' && this._csrfMethod !== 'OPTIONS') {
+            if (this._csrfSameOrigin !== false && this._csrfMethod && this._csrfMethod !== 'GET' && this._csrfMethod !== 'HEAD' && this._csrfMethod !== 'OPTIONS') {
                 var token = CsrfGuard.getToken();
                 if (token) {
                     try {
@@ -300,19 +313,21 @@
             }
 
             var self = this;
-            var onReadyHandler = function() {
-                if (self.readyState === 4) {
-                    try {
-                        var newToken = self.getResponseHeader(headerName) ||
-                                       self.getResponseHeader('X-CSRF-TOKEN') ||
-                                       self.getResponseHeader('x-csrf-token');
-                        if (newToken) {
-                            updateToken(newToken);
-                        }
-                    } catch (e) {}
-                }
-            };
-            this.addEventListener('readystatechange', onReadyHandler, false);
+            if (this._csrfSameOrigin !== false) {
+                var onReadyHandler = function() {
+                    if (self.readyState === 4) {
+                        try {
+                            var newToken = self.getResponseHeader(headerName) ||
+                                           self.getResponseHeader('X-CSRF-TOKEN') ||
+                                           self.getResponseHeader('x-csrf-token');
+                            if (newToken) {
+                                updateToken(newToken);
+                            }
+                        } catch (e) {}
+                    }
+                };
+                this.addEventListener('readystatechange', onReadyHandler, false);
+            }
 
             return originalSend.apply(this, arguments);
         };
