@@ -405,9 +405,19 @@ window.AbhaBiometricModal = (function () {
                 if (lastCspViolation) {
                     hint = '<div class="small mt-1"><strong>' + escapeHtml(lastCspViolation) + '</strong> — Press <strong>Ctrl+F5</strong> to reload the full browser tab so the updated CSP header takes effect.</div>';
                 } else if (window.location.protocol === 'https:' && captureUrl.indexOf('http://') === 0) {
-                    hint = '<div class="small mt-1">Allow <strong>Local network access / Insecure content</strong> for this site in Chrome Site Settings (icon next to URL) and press <strong>Ctrl+F5</strong>.</div>';
+                    hint = '<div class="small mt-1">Open Chrome <strong>Site Settings</strong> (icon left of the URL) → set <strong>Local network access</strong> and <strong>Insecure content</strong> to <strong>Allow</strong> for this HIMS domain, then press <strong>Ctrl+F5</strong>.</div>';
                 }
                 showAlert('danger', escapeHtml(msg) + hint);
+                // Check Chrome Local Network Access permission state if supported
+                if (navigator.permissions && navigator.permissions.query) {
+                    try {
+                        navigator.permissions.query({ name: 'local-network-access' }).then(function (perm) {
+                            if (perm && perm.state === 'denied') {
+                                showAlert('danger', escapeHtml(msg) + '<div class="small mt-1"><strong>Chrome blocked Local Network Access</strong> for this HIMS site. Click the site-settings icon left of the URL → set <strong>Local network access</strong> to <strong>Allow</strong>, then reload (<strong>Ctrl+F5</strong>).</div>');
+                            }
+                        }).catch(function () {});
+                    } catch (e) {}
+                }
             })
             .finally(function () {
                 $('#abhaBioFingerprintBtn, #abhaBioFaceBtn').prop('disabled', false);

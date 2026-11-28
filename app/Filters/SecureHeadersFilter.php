@@ -41,10 +41,10 @@ class SecureHeadersFilter implements FilterInterface
         // Restrict unnecessary browser device capabilities (allow same-origin camera, microphone & geolocation for HMS scan/speech/GPS photo)
         'Permissions-Policy'                => 'camera=(self), microphone=(self), geolocation=(self), payment=()',
 
-        // Cross-Origin isolation protections
+        // Cross-Origin isolation protections (unsafe-none required so local loopback RD Services like Mantra MFS110 at 127.0.0.1:11100 are not blocked)
         'Cross-Origin-Opener-Policy'        => 'same-origin-allow-popups',
         'Cross-Origin-Resource-Policy'      => 'same-origin',
-        'Cross-Origin-Embedder-Policy'      => 'credentialless',
+        'Cross-Origin-Embedder-Policy'      => 'unsafe-none',
 
         // Content Security Policy (strict sources, trusted CDNs, preventing wildcards and injection)
         'Content-Security-Policy'           => "default-src 'self'; " .
