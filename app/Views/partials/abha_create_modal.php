@@ -185,7 +185,10 @@ if (function_exists('auth') && auth()->loggedIn()) {
                     <div class="mt-3 p-3 border rounded bg-light" id="abhaCreateAuthMethodBox">
                         <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
                             <span class="fw-semibold small text-dark"><i class="bi bi-shield-lock text-primary me-1"></i>Authenticate Aadhaar Via (ABDM M1)</span>
-                            <span id="abhaCreateMfsBadge" class="badge bg-secondary d-none" style="font-size:0.75rem;">Checking MFS110...</span>
+                            <div class="d-flex align-items-center gap-2 flex-wrap">
+                                <span id="abhaCreateEnvBadge" class="badge bg-secondary d-none" style="font-size:0.75rem;">Checking Mode...</span>
+                                <span id="abhaCreateMfsBadge" class="badge bg-secondary d-none" style="font-size:0.75rem;">Checking MFS110...</span>
+                            </div>
                         </div>
                         <div class="btn-group w-100 mb-3" role="group" aria-label="ABHA Creation Auth Method">
                             <input type="radio" class="btn-check" name="abhaCreateAuthMode" id="abhaCreateModeOtp" value="OTP" checked autocomplete="off">
@@ -209,7 +212,12 @@ if (function_exists('auth') && auth()->loggedIn()) {
                                 <div class="small text-muted" id="abhaCreateFpHint">
                                     <i class="bi bi-info-circle me-1"></i>Capture Aadhaar fingerprint using Mantra MFS110 L1 RD Service (<code>127.0.0.1:11100</code>).
                                 </div>
-                                <div class="d-flex gap-2">
+                                <div class="d-flex flex-wrap align-items-center gap-2">
+                                    <select id="abhaCreateRdEnvSelect" class="form-select form-select-sm" style="width:auto;" title="Override Mantra RD Service env (optional troubleshooting)">
+                                        <option value="AUTO" selected>RD Env: Auto</option>
+                                        <option value="PP">PP (Sandbox)</option>
+                                        <option value="P">P (Live)</option>
+                                    </select>
                                     <button type="button" class="btn btn-outline-secondary btn-sm" id="abhaCreateRecheckMfsBtn"><i class="bi bi-arrow-clockwise me-1"></i>Check MFS110</button>
                                     <button type="button" class="btn btn-primary" id="abhaCreateScanFpBtn"><i class="bi bi-fingerprint me-1"></i>Scan Finger &amp; Create ABHA</button>
                                 </div>
@@ -427,7 +435,66 @@ window.AbhaCreateModal = (function () {
     var createRdBaseUrl = 'http://127.0.0.1:11100';
     var createFaceStream = null;
     var createFaceDataUrl = '';
-    var CREATE_PID_OPTIONS = '<PidOptions ver="1.0"><Opts env="P" fCount="1" fType="0" iCount="0" iType="0" pCount="0" pType="0" format="0" pidVer="2.0" timeout="10000" /></PidOptions>';
+    var createGatewayStatus = { mode: 'live', is_test_mode: false, rd_service_env: 'P', loaded: false };
+    var CREATE_GATEWAY_STATUS_URL = '<?= base_url('abdm/m1/gateway-status') ?>';
+
+    function getCreateRdEnv() {
+        var manual = ($('#abhaCreateRdEnvSelect').val() || 'AUTO').toUpperCase();
+        if (manual === 'PP' || manual === 'P') {
+            return manual;
+        }
+        return createGatewayStatus.rd_service_env || (createGatewayStatus.mode === 'test' ? 'PP' : 'P');
+    }
+
+    function buildCreatePidOptions(rdEnv) {
+        var envAttr = (rdEnv === 'PP' || rdEnv === 'S') ? rdEnv : 'P';
+        return '<PidOptions ver="1.0">' +
+            '<Opts fCount="1" fType="0" iCount="0" pCount="0" format="0" pidVer="2.0" timeout="10000" posh="UNKNOWN" env="' + envAttr + '" />' +
+            '</PidOptions>';
+    }
+
+    function updateCreateEnvBadge() {
+        var rdEnv = getCreateRdEnv();
+        var manual = ($('#abhaCreateRdEnvSelect').val() || 'AUTO').toUpperCase();
+        var isSandbox = (rdEnv === 'PP' || (manual === 'AUTO' && createGatewayStatus.mode === 'test'));
+        var $b = $('#abhaCreateEnvBadge').removeClass('d-none bg-secondary bg-warning bg-success text-dark text-white');
+        if (isSandbox) {
+            $b.addClass('bg-warning text-dark').html('<i class="bi bi-flask me-1"></i>SANDBOX (env=' + escapeHtml(rdEnv) + ')');
+        } else {
+            $b.addClass('bg-success text-white').html('<i class="bi bi-broadcast me-1"></i>LIVE (env=' + escapeHtml(rdEnv) + ')');
+        }
+        var autoOpt = document.querySelector('#abhaCreateRdEnvSelect option[value="AUTO"]');
+        if (autoOpt) {
+            autoOpt.textContent = 'RD Env: Auto (' + (createGatewayStatus.rd_service_env || 'P') + ')';
+        }
+    }
+
+    function fetchCreateGatewayStatus(force) {
+        if (createGatewayStatus.loaded && !force) {
+            updateCreateEnvBadge();
+            return Promise.resolve(createGatewayStatus);
+        }
+        return fetch(CREATE_GATEWAY_STATUS_URL, {
+            method: 'GET',
+            headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+            credentials: 'same-origin'
+        }).then(function (r) {
+            return r.json().catch(function () { return {}; });
+        }).then(function (data) {
+            var mode = (data && data.mode === 'test') || (data && data.is_test_mode === true) ? 'test' : 'live';
+            var rdEnv = (data && data.rd_service_env) ? String(data.rd_service_env).toUpperCase() : (mode === 'test' ? 'PP' : 'P');
+            if (rdEnv !== 'PP' && rdEnv !== 'P' && rdEnv !== 'S') {
+                rdEnv = mode === 'test' ? 'PP' : 'P';
+            }
+            createGatewayStatus = { mode: mode, is_test_mode: mode === 'test', rd_service_env: rdEnv, loaded: true };
+            updateCreateEnvBadge();
+            return createGatewayStatus;
+        }).catch(function () {
+            createGatewayStatus = { mode: 'live', is_test_mode: false, rd_service_env: 'P', loaded: true };
+            updateCreateEnvBadge();
+            return createGatewayStatus;
+        });
+    }
 
     function csrf() {
         var input = document.querySelector('input[name="<?= csrf_token() ?>"]');
@@ -917,7 +984,10 @@ window.AbhaCreateModal = (function () {
             return res.json().catch(function () { return {}; }).then(function (data) {
                 $btn.prop('disabled', false).html(origHtml);
                 if (!res.ok || !data || Number(data.ok) !== 1) {
-                    alertBox('danger', apiMessage(data, 'Biometric ABHA creation failed (HTTP ' + res.status + '). Please try again.'));
+                    var errCode = (data && data.error && data.error.code) || (data && data.error_code) || '';
+                    var errMsg  = (data && data.error && data.error.message) || (data && (data.error_text || data.message)) || ('Biometric ABHA creation failed (HTTP ' + res.status + ').');
+                    var display = (errCode && String(errMsg).indexOf(errCode) === -1) ? (errCode + ': ' + errMsg) : errMsg;
+                    alertBox('danger', escapeHtml(display));
                     return;
                 }
                 handleBiometricEnrolResponse(data);
@@ -940,7 +1010,12 @@ window.AbhaCreateModal = (function () {
         $btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-1"></span>Place finger on scanner...');
         alertBox('info', '<span class="spinner-border spinner-border-sm me-2"></span>Place finger on Mantra MFS110 L1 scanner...');
 
-        createXhrRd('CAPTURE', createRdBaseUrl + '/rd/capture', CREATE_PID_OPTIONS, 18000)
+        fetchCreateGatewayStatus(false).then(function () {
+            var rdEnv = getCreateRdEnv();
+            var pidOptions = buildCreatePidOptions(rdEnv);
+            alertBox('info', '<span class="spinner-border spinner-border-sm me-2"></span>Place finger on Mantra MFS110 L1 scanner (env=' + escapeHtml(rdEnv) + ')...');
+            return createXhrRd('CAPTURE', createRdBaseUrl + '/rd/capture', pidOptions, 18000);
+        })
             .then(function (pidXml) {
                 var doc = new DOMParser().parseFromString(pidXml, 'text/xml');
                 var resp = doc.querySelector('Resp');
@@ -1406,9 +1481,10 @@ window.AbhaCreateModal = (function () {
             stopCreateFaceCamera();
             createFaceDataUrl = '';
             $('#abhaCreateOtpActionWrap,#abhaCreateFpActionWrap,#abhaCreateFaceActionWrap').addClass('d-none');
-            $('#abhaCreateMfsBadge').addClass('d-none');
+            $('#abhaCreateMfsBadge,#abhaCreateEnvBadge').addClass('d-none');
             if (mode === 'FINGERPRINT') {
                 $('#abhaCreateFpActionWrap').removeClass('d-none');
+                fetchCreateGatewayStatus(true);
                 checkCreateMfsDevice();
             } else if (mode === 'FACE') {
                 $('#abhaCreateFaceActionWrap').removeClass('d-none');
@@ -1419,6 +1495,7 @@ window.AbhaCreateModal = (function () {
             }
         });
         $('#abhaCreateRecheckMfsBtn').on('click', checkCreateMfsDevice);
+        $('#abhaCreateRdEnvSelect').on('change', updateCreateEnvBadge);
         $('#abhaCreateScanFpBtn').on('click', runCreateFingerprintEnrol);
         $('#abhaCreateStartCamBtn,#abhaCreateRetakeFaceBtn').on('click', startCreateFaceWebcam);
         $('#abhaCreateCaptureFaceBtn').on('click', captureCreateFacePhoto);

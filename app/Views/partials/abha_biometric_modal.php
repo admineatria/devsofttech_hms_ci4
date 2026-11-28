@@ -87,11 +87,21 @@
                         <span id="abhaBioDeviceBadge" class="badge bg-secondary abha-bio-badge">
                             <i class="bi bi-usb-symbol me-1"></i>Checking MFS110...
                         </span>
+                        <span id="abhaBioEnvBadge" class="badge bg-secondary abha-bio-badge" title="ABDM Bridge Gateway Mode & RD Service Environment">
+                            <i class="bi bi-cloud-check me-1"></i>Checking Mode...
+                        </span>
                         <span id="abhaBioStatusBadge" class="badge bg-light text-dark border abha-bio-badge d-none"></span>
                     </div>
-                    <button type="button" class="btn btn-outline-secondary btn-sm" id="abhaBioRecheckDeviceBtn">
-                        <i class="bi bi-arrow-clockwise me-1"></i>Check MFS110
-                    </button>
+                    <div class="d-flex align-items-center gap-2">
+                        <select id="abhaBioEnvSelect" class="form-select form-select-sm" style="width:auto;" title="Override Mantra RD Service env (optional troubleshooting)">
+                            <option value="AUTO" selected>RD Env: Auto</option>
+                            <option value="PP">PP (Sandbox)</option>
+                            <option value="P">P (Live)</option>
+                        </select>
+                        <button type="button" class="btn btn-outline-secondary btn-sm" id="abhaBioRecheckDeviceBtn">
+                            <i class="bi bi-arrow-clockwise me-1"></i>Check MFS110
+                        </button>
+                    </div>
                 </div>
 
                 <div id="abhaBioAlert"></div>
@@ -217,9 +227,71 @@ window.AbhaBiometricModal = (function () {
     var verifiedProfile = null;
     var onVerifiedCallback = null;
     var currentPatientId = 0;
+    var gatewayStatus = { mode: 'live', is_test_mode: false, rd_service_env: 'P', loaded: false };
 
-    var PID_OPTIONS_XML = '<PidOptions ver="1.0"><Opts env="P" fCount="1" fType="0" iCount="0" iType="0" pCount="0" pType="0" format="0" pidVer="2.0" timeout="10000" /></PidOptions>';
     var VERIFY_ENDPOINT = '<?= base_url('abdm/m1/biometric-verify') ?>';
+    var GATEWAY_STATUS_ENDPOINT = '<?= base_url('abdm/m1/gateway-status') ?>';
+
+    function getActiveRdEnv() {
+        var manual = ($('#abhaBioEnvSelect').val() || 'AUTO').toUpperCase();
+        if (manual === 'PP' || manual === 'P') {
+            return manual;
+        }
+        return gatewayStatus.rd_service_env || (gatewayStatus.mode === 'test' ? 'PP' : 'P');
+    }
+
+    function buildPidOptionsXml(rdEnv) {
+        var envAttr = (rdEnv === 'PP' || rdEnv === 'S') ? rdEnv : 'P';
+        return '<PidOptions ver="1.0">' +
+            '<Opts fCount="1" fType="0" iCount="0" pCount="0" format="0" pidVer="2.0" timeout="10000" posh="UNKNOWN" env="' + envAttr + '" />' +
+            '</PidOptions>';
+    }
+
+    function updateEnvBadge() {
+        var rdEnv = getActiveRdEnv();
+        var manual = ($('#abhaBioEnvSelect').val() || 'AUTO').toUpperCase();
+        var isSandbox = (rdEnv === 'PP' || (manual === 'AUTO' && gatewayStatus.mode === 'test'));
+        var $el = $('#abhaBioEnvBadge');
+        $el.removeClass('bg-secondary bg-warning bg-success text-dark text-white');
+        if (isSandbox) {
+            $el.addClass('bg-warning text-dark')
+               .html('<i class="bi bi-flask me-1"></i>SANDBOX (env=' + escapeHtml(rdEnv) + ')');
+        } else {
+            $el.addClass('bg-success text-white')
+               .html('<i class="bi bi-broadcast me-1"></i>LIVE (env=' + escapeHtml(rdEnv) + ')');
+        }
+        var autoOpt = document.querySelector('#abhaBioEnvSelect option[value="AUTO"]');
+        if (autoOpt) {
+            autoOpt.textContent = 'RD Env: Auto (' + (gatewayStatus.rd_service_env || 'P') + ')';
+        }
+    }
+
+    function fetchGatewayStatus(force) {
+        if (gatewayStatus.loaded && !force) {
+            updateEnvBadge();
+            return Promise.resolve(gatewayStatus);
+        }
+        return fetch(GATEWAY_STATUS_ENDPOINT, {
+            method: 'GET',
+            headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+            credentials: 'same-origin'
+        }).then(function (r) {
+            return r.json().catch(function () { return {}; });
+        }).then(function (data) {
+            var mode = (data && data.mode === 'test') || (data && data.is_test_mode === true) ? 'test' : 'live';
+            var rdEnv = (data && data.rd_service_env) ? String(data.rd_service_env).toUpperCase() : (mode === 'test' ? 'PP' : 'P');
+            if (rdEnv !== 'PP' && rdEnv !== 'P' && rdEnv !== 'S') {
+                rdEnv = mode === 'test' ? 'PP' : 'P';
+            }
+            gatewayStatus = { mode: mode, is_test_mode: mode === 'test', rd_service_env: rdEnv, loaded: true };
+            updateEnvBadge();
+            return gatewayStatus;
+        }).catch(function () {
+            gatewayStatus = { mode: 'live', is_test_mode: false, rd_service_env: 'P', loaded: true };
+            updateEnvBadge();
+            return gatewayStatus;
+        });
+    }
 
     function csrfTokenValue() {
         var inp = document.querySelector('input[name="<?= csrf_token() ?>"]');
@@ -372,7 +444,12 @@ window.AbhaBiometricModal = (function () {
 
         var captureUrl = (rdBaseUrl || 'http://127.0.0.1:11100') + '/rd/capture';
 
-        xhrRdRequest('CAPTURE', captureUrl, PID_OPTIONS_XML, 18000)
+        fetchGatewayStatus(false).then(function () {
+            var rdEnv = getActiveRdEnv();
+            var pidOptionsXml = buildPidOptionsXml(rdEnv);
+            $('#abhaBioFpSubtitle').text('Waiting for Mantra MFS110 L1 capture (env=' + rdEnv + ', timeout 10s)...');
+            return xhrRdRequest('CAPTURE', captureUrl, pidOptionsXml, 18000);
+        })
             .then(function (pidXml) {
                 var parser = new DOMParser();
                 var doc = parser.parseFromString(pidXml, 'text/xml');
@@ -574,8 +651,10 @@ window.AbhaBiometricModal = (function () {
         }).then(function (response) {
             return response.json().catch(function () { return {}; }).then(function (data) {
                 if (!response.ok || !data || Number(data.ok) !== 1 || data.verified !== true) {
-                    var msg = (data && (data.error_text || data.message)) || ('Biometric verification failed (HTTP ' + response.status + ').');
-                    throw new Error(msg);
+                    var errCode = (data && data.error && data.error.code) || (data && data.error_code) || '';
+                    var errMsg  = (data && data.error && data.error.message) || (data && (data.error_text || data.message)) || ('Biometric verification failed (HTTP ' + response.status + ').');
+                    var fullMsg = (errCode && String(errMsg).indexOf(errCode) === -1) ? (errCode + ': ' + errMsg) : errMsg;
+                    throw new Error(fullMsg);
                 }
                 renderVerifiedProfile(data, qScore);
                 return data;
@@ -647,6 +726,7 @@ window.AbhaBiometricModal = (function () {
         modal = new bootstrap.Modal(el);
 
         $('#abhaBioRecheckDeviceBtn').on('click', checkMantraDeviceInfo);
+        $('#abhaBioEnvSelect').on('change', updateEnvBadge);
         $('#abhaBioFingerprintBtn').on('click', captureFingerprintAndVerify);
         $('#abhaBioFaceBtn').on('click', openWebcamPreview);
         $('#abhaBioCapturePhotoBtn').on('click', captureWebcamPhoto);
@@ -682,7 +762,7 @@ window.AbhaBiometricModal = (function () {
             if (modal) {
                 modal.show();
             }
-            checkMantraDeviceInfo().then(function () {
+            Promise.all([fetchGatewayStatus(true), checkMantraDeviceInfo()]).then(function () {
                 if (opts.autoMode === 'FACE' && $('#abhaBioNumberInput').val().replace(/\D/g, '').length === 14) {
                     openWebcamPreview();
                 } else if (opts.autoMode === 'FINGERPRINT' && $('#abhaBioNumberInput').val().replace(/\D/g, '').length === 14) {

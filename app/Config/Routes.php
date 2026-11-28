@@ -919,6 +919,7 @@ $routes->post('abha/register/qr_scan', 'Abha::qrScan', ['filter' => 'permission:
 $routes->post('abha/register/login/request-otp', 'Abha::loginRequestOtp', ['filter' => 'permission:abdm.abha.create']);
 $routes->post('abha/register/login/verify-otp', 'Abha::loginVerifyOtp', ['filter' => 'permission:abdm.abha.create']);
 $routes->post('abdm/m1/biometric-verify', 'Abha::biometricVerify', ['filter' => 'permission:abdm.abha.create,abdm.access,abdm.gateway.use']);
+$routes->get('abdm/m1/gateway-status', 'Abha::gatewayStatus', ['filter' => 'permission:abdm.abha.create,abdm.access,abdm.gateway.use']);
 $routes->get('abha/register/facility_qr', 'Abha::facilityQr', ['filter' => 'permission:abdm.abha.create']);
 $routes->get('AbdmTaskBoard', 'AbdmTaskBoard::index', ['filter' => $abdmPermFilter]);
 $routes->get('AbdmTaskBoard/list', 'AbdmTaskBoard::list', ['filter' => $abdmPermFilter]);

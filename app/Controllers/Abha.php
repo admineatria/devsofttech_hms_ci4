@@ -379,18 +379,24 @@ class Abha extends BaseController
 
         $authResult = strtolower(trim((string) ($result['authResult'] ?? $result['data']['authResult'] ?? $result['auth_result'] ?? $result['data']['auth_result'] ?? '')));
         $status     = strtolower(trim((string) ($result['status'] ?? $result['data']['status'] ?? '')));
-        if ($authResult === 'failed' || in_array($status, ['failed', 'failure', 'error'], true)) {
+        $httpCode   = (int) ($result['http_code'] ?? 0);
+        if ($authResult === 'failed' || in_array($status, ['failed', 'failure', 'error'], true) || ($httpCode >= 400 && $httpCode <= 599)) {
             $result['ok'] = 0;
         }
 
         if (empty($result['ok']) || (int) $result['ok'] !== 1) {
-            $httpCode = (int) ($result['http_code'] ?? 0);
+            $errDetails = $this->extractUpstreamErrorDetails($result, 'Biometric ABHA creation failed. Please retry.');
             if ($httpCode < 400 || $httpCode > 599) {
                 $httpCode = 422;
             }
             return $this->response->setStatusCode($httpCode)->setJSON([
                 'ok'         => 0,
-                'error_text' => $this->extractBridgeErrorText($result, 'Biometric ABHA creation failed. Please retry.'),
+                'error'      => [
+                    'code'    => $errDetails['code'],
+                    'message' => $errDetails['message'],
+                ],
+                'error_code' => $errDetails['code'],
+                'error_text' => $errDetails['formatted'],
                 'request_id' => (string) ($result['request_id'] ?? ''),
             ]);
         }
@@ -410,6 +416,19 @@ class Abha extends BaseController
         $abhaNum             = (string) ($profile['ABHANumber'] ?? $profile['abha_id'] ?? $payload['ABHANumber'] ?? $payload['abha_id'] ?? $payload['abha_number'] ?? '');
         $aadhaarVerifiedAbha = preg_replace('/\D/', '', $abhaNum);
         $abhaCreated         = strlen($aadhaarVerifiedAbha) === 14;
+        if (! $abhaCreated && $newTxnId === '' && trim((string) ($profile['name'] ?? $payload['name'] ?? '')) === '') {
+            $errDetails = $this->extractUpstreamErrorDetails($result, 'ABDM did not return a valid ABHA profile for this biometric capture.');
+            return $this->response->setStatusCode(502)->setJSON([
+                'ok'         => 0,
+                'error'      => [
+                    'code'    => $errDetails['code'],
+                    'message' => $errDetails['message'],
+                ],
+                'error_code' => $errDetails['code'],
+                'error_text' => $errDetails['formatted'],
+                'request_id' => (string) ($result['request_id'] ?? ''),
+            ]);
+        }
         if ($newTxnId !== '' && $abhaCreated) {
             session()->set('abha_enrol_identity_' . $newTxnId, $aadhaarVerifiedAbha);
         }
@@ -4530,9 +4549,10 @@ class Abha extends BaseController
         $okFlag = ! empty($result['ok']) && (int) $result['ok'] === 1;
         $rawVerified = $result['verified'] ?? $result['data']['verified'] ?? false;
         $isVerified = ($rawVerified === true || $rawVerified === 1 || $rawVerified === '1' || strtolower((string) $rawVerified) === 'true');
+        $httpCode = (int) ($result['http_code'] ?? 0);
 
-        if (! $okFlag || ! $isVerified) {
-            $httpCode = (int) ($result['http_code'] ?? 0);
+        if (! $okFlag || ! $isVerified || ($httpCode >= 400 && $httpCode <= 599)) {
+            $errDetails = $this->extractUpstreamErrorDetails($result, 'Biometric verification failed. Please retry.');
             if ($httpCode < 400 || $httpCode > 599) {
                 $httpCode = 422;
             }
@@ -4540,7 +4560,12 @@ class Abha extends BaseController
             return $this->response->setStatusCode($httpCode)->setJSON([
                 'ok'         => 0,
                 'verified'   => false,
-                'error_text' => $this->extractBridgeErrorText($result, 'Biometric verification failed. Please retry.'),
+                'error'      => [
+                    'code'    => $errDetails['code'],
+                    'message' => $errDetails['message'],
+                ],
+                'error_code' => $errDetails['code'],
+                'error_text' => $errDetails['formatted'],
                 'request_id' => (string) ($result['request_id'] ?? ''),
             ]);
         }
@@ -4778,6 +4803,138 @@ class Abha extends BaseController
             'candidates'         => $candidates,
             'request_id'         => (string) ($result['request_id'] ?? ''),
         ]);
+    }
+
+    // -------------------------------------------------------------------------
+    // ABDM M1 Gateway Status Proxy (detects test/sandbox vs live mode + RD env)
+    // GET abdm/m1/gateway-status
+    // -------------------------------------------------------------------------
+    public function gatewayStatus()
+    {
+        $fallback = [
+            'ok'               => 1,
+            'mode'             => 'live',
+            'is_test_mode'     => false,
+            'rd_service_env'   => 'P',
+            'biometric_config' => [
+                'mode'             => 'live',
+                'rd_service_env'   => 'P',
+                'abdm_m1_base_url' => '',
+            ],
+            'fallback'         => true,
+        ];
+
+        try {
+            $connector = AbdmConnectorFactory::make();
+            if (! method_exists($connector, 'gatewayStatus')) {
+                return $this->response->setJSON($fallback);
+            }
+            $result = $connector->gatewayStatus();
+        } catch (\Throwable $e) {
+            log_message('warning', '[ABHA] gatewayStatus proxy failed, using live/P fallback: ' . $e->getMessage());
+            return $this->response->setJSON($fallback);
+        }
+
+        if (! is_array($result) || empty($result['ok']) || (int) $result['ok'] !== 1) {
+            return $this->response->setJSON($fallback);
+        }
+
+        $data   = is_array($result['data'] ?? null) ? $result['data'] : [];
+        $bioCfg = is_array($result['biometric_config'] ?? null)
+            ? $result['biometric_config']
+            : (is_array($data['biometric_config'] ?? null) ? $data['biometric_config'] : []);
+
+        $modeRaw = strtolower(trim((string) (
+            $result['mode']
+            ?? $bioCfg['mode']
+            ?? $data['mode']
+            ?? 'live'
+        )));
+        $isTestMode = array_key_exists('is_test_mode', $result)
+            ? (bool) $result['is_test_mode']
+            : (array_key_exists('is_test_mode', $data)
+                ? (bool) $data['is_test_mode']
+                : in_array($modeRaw, ['test', 'sandbox', 'sbx', 'preprod', 'pp'], true));
+
+        $mode = $isTestMode ? 'test' : 'live';
+        $rdEnvRaw = strtoupper(trim((string) (
+            $result['rd_service_env']
+            ?? $bioCfg['rd_service_env']
+            ?? $data['rd_service_env']
+            ?? ''
+        )));
+        $rdEnv = in_array($rdEnvRaw, ['PP', 'P', 'S'], true)
+            ? $rdEnvRaw
+            : ($isTestMode ? 'PP' : 'P');
+
+        return $this->response->setJSON([
+            'ok'               => 1,
+            'mode'             => $mode,
+            'is_test_mode'     => $isTestMode,
+            'rd_service_env'   => $rdEnv,
+            'biometric_config' => [
+                'mode'             => $mode,
+                'rd_service_env'   => $rdEnv,
+                'abdm_m1_base_url' => (string) ($bioCfg['abdm_m1_base_url'] ?? $result['abdm_m1_base_url'] ?? ''),
+            ],
+            'fallback'         => false,
+        ]);
+    }
+
+    /**
+     * Extract structured upstream ABDM error code and message (e.g. ABDM-1206).
+     *
+     * @param array<string, mixed> $result
+     * @return array{code:string,message:string,formatted:string}
+     */
+    private function extractUpstreamErrorDetails(array $result, string $fallback): array
+    {
+        $codeCandidates = [
+            $result['error']['code'] ?? null,
+            $result['data']['error']['code'] ?? null,
+            $result['upstream']['error']['code'] ?? null,
+            $result['response']['error']['code'] ?? null,
+            $result['error_code'] ?? null,
+            $result['code'] ?? null,
+            $result['data']['code'] ?? null,
+        ];
+        $code = '';
+        foreach ($codeCandidates as $c) {
+            if (is_scalar($c) && trim((string) $c) !== '' && ! is_numeric($c)) {
+                $code = trim((string) $c);
+                break;
+            }
+        }
+
+        $msgCandidates = [
+            $result['error']['message'] ?? null,
+            $result['data']['error']['message'] ?? null,
+            $result['upstream']['error']['message'] ?? null,
+            $result['response']['error']['message'] ?? null,
+            $result['message'] ?? null,
+            $result['data']['message'] ?? null,
+            $result['error_text'] ?? null,
+        ];
+        $message = '';
+        foreach ($msgCandidates as $m) {
+            if (is_scalar($m) && trim((string) $m) !== '') {
+                $message = trim((string) $m);
+                break;
+            }
+        }
+        if ($message === '') {
+            $message = $this->extractBridgeErrorText($result, $fallback);
+        }
+
+        $formatted = ($code !== '' && stripos($message, $code) === false)
+            ? ($code . ': ' . $message)
+            : $message;
+
+        return [
+            'code'      => $code,
+            'message'   => $message,
+            'formatted' => $formatted,
+        ];
     }
 
     // -------------------------------------------------------------------------
