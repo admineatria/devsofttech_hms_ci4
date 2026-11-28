@@ -304,16 +304,22 @@ window.AbhaBiometricModal = (function () {
             .addClass('bg-secondary text-white')
             .html('<span class="spinner-border spinner-border-sm me-1"></span>Checking MFS110...');
 
+        // Mantra MFS110 L1 RD Service runs on plain HTTP 127.0.0.1:11100 (no SSL) by default.
         return xhrRdRequest('DEVICEINFO', 'http://127.0.0.1:11100/rd/info', null, 5000)
             .then(function (xmlText) {
                 rdBaseUrl = 'http://127.0.0.1:11100';
                 return xmlText;
             })
-            .catch(function () {
-                return xhrRdRequest('DEVICEINFO', 'https://127.0.0.1:11100/rd/info', null, 5000)
+            .catch(function (httpErr) {
+                // Only fall back to https if http fails (some installations enable RD SSL).
+                return xhrRdRequest('DEVICEINFO', 'https://127.0.0.1:11100/rd/info', null, 4000)
                     .then(function (xmlText) {
                         rdBaseUrl = 'https://127.0.0.1:11100';
                         return xmlText;
+                    })
+                    .catch(function () {
+                        rdBaseUrl = 'http://127.0.0.1:11100';
+                        throw httpErr;
                     });
             })
             .then(function (xmlText) {
@@ -329,9 +335,12 @@ window.AbhaBiometricModal = (function () {
                 setDeviceBadge(true, 'MFS110 READY');
                 return { ready: true, xml: xmlText };
             })
-            .catch(function () {
+            .catch(function (err) {
+                if (window.console && console.warn) {
+                    console.warn('[ABHA MFS110] DEVICEINFO failed:', err && err.message ? err.message : err);
+                }
                 setDeviceBadge(false, 'MFS110 NOT DETECTED');
-                return { ready: false };
+                return { ready: false, error: err && err.message ? err.message : '' };
             });
     }
 
@@ -350,17 +359,13 @@ window.AbhaBiometricModal = (function () {
 
         $('#abhaBioFpPanel').removeClass('d-none');
         $('#abhaBioFpTitle').text('Place finger on scanner...');
-        $('#abhaBioFpSubtitle').text('Waiting for Mantra MFS110 L1 fingerprint capture (timeout 10s)...');
+        $('#abhaBioFpSubtitle').text('Waiting for Mantra MFS110 L1 fingerprint capture (http://127.0.0.1:11100/rd/capture, timeout 10s)...');
         setStatusBadge('info', '<span class="spinner-border spinner-border-sm me-1"></span>Place finger on scanner...');
         $('#abhaBioFingerprintBtn, #abhaBioFaceBtn').prop('disabled', true);
 
-        var primaryCaptureUrl = rdBaseUrl + '/rd/capture';
-        var fallbackCaptureUrl = (rdBaseUrl.indexOf('https://') === 0 ? 'http://127.0.0.1:11100' : 'https://127.0.0.1:11100') + '/rd/capture';
+        var captureUrl = (rdBaseUrl || 'http://127.0.0.1:11100') + '/rd/capture';
 
-        xhrRdRequest('CAPTURE', primaryCaptureUrl, PID_OPTIONS_XML, 18000)
-            .catch(function () {
-                return xhrRdRequest('CAPTURE', fallbackCaptureUrl, PID_OPTIONS_XML, 18000);
-            })
+        xhrRdRequest('CAPTURE', captureUrl, PID_OPTIONS_XML, 18000)
             .then(function (pidXml) {
                 var parser = new DOMParser();
                 var doc = parser.parseFromString(pidXml, 'text/xml');
@@ -388,7 +393,12 @@ window.AbhaBiometricModal = (function () {
             .catch(function (err) {
                 $('#abhaBioFpPanel').addClass('d-none');
                 setStatusBadge('danger', '<i class="bi bi-x-circle me-1"></i>Fingerprint Capture Failed');
-                showAlert('danger', escapeHtml(err && err.message ? err.message : 'Fingerprint capture failed. Ensure Mantra MFS110 L1 RD Service is running on port 11100.'));
+                var msg = err && err.message ? err.message : ('Unable to reach Mantra RD Service at ' + captureUrl);
+                var hint = '';
+                if (window.location.protocol === 'https:' && captureUrl.indexOf('http://') === 0) {
+                    hint = '<div class="small mt-1">If HIMS is open over <strong>HTTPS</strong>, allow <strong>Insecure content / Local network access</strong> for this site in Chrome Site Settings (lock icon next to URL) so the browser can call <code>http://127.0.0.1:11100</code>.</div>';
+                }
+                showAlert('danger', escapeHtml(msg) + hint);
             })
             .finally(function () {
                 $('#abhaBioFingerprintBtn, #abhaBioFaceBtn').prop('disabled', false);
