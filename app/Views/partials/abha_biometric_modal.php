@@ -205,7 +205,14 @@ window.AbhaBiometricModal = (function () {
     var modal = null;
     var rdBaseUrl = 'http://127.0.0.1:11100';
     var rdReady = false;
+    var lastCspViolation = '';
     var activeStream = null;
+
+    document.addEventListener('securitypolicyviolation', function (e) {
+        if (e && e.blockedURI && /127\.0\.0\.1|localhost/.test(String(e.blockedURI))) {
+            lastCspViolation = 'Blocked by Content-Security-Policy (' + (e.violatedDirective || 'connect-src') + '): ' + e.blockedURI;
+        }
+    });
     var capturedFaceDataUrl = '';
     var verifiedProfile = null;
     var onVerifiedCallback = null;
@@ -395,8 +402,10 @@ window.AbhaBiometricModal = (function () {
                 setStatusBadge('danger', '<i class="bi bi-x-circle me-1"></i>Fingerprint Capture Failed');
                 var msg = err && err.message ? err.message : ('Unable to reach Mantra RD Service at ' + captureUrl);
                 var hint = '';
-                if (window.location.protocol === 'https:' && captureUrl.indexOf('http://') === 0) {
-                    hint = '<div class="small mt-1">If HIMS is open over <strong>HTTPS</strong>, allow <strong>Insecure content / Local network access</strong> for this site in Chrome Site Settings (lock icon next to URL) so the browser can call <code>http://127.0.0.1:11100</code>.</div>';
+                if (lastCspViolation) {
+                    hint = '<div class="small mt-1"><strong>' + escapeHtml(lastCspViolation) + '</strong> — Press <strong>Ctrl+F5</strong> to reload the full browser tab so the updated CSP header takes effect.</div>';
+                } else if (window.location.protocol === 'https:' && captureUrl.indexOf('http://') === 0) {
+                    hint = '<div class="small mt-1">Allow <strong>Local network access / Insecure content</strong> for this site in Chrome Site Settings (icon next to URL) and press <strong>Ctrl+F5</strong>.</div>';
                 }
                 showAlert('danger', escapeHtml(msg) + hint);
             })
