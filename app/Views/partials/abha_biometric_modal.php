@@ -243,7 +243,7 @@ window.AbhaBiometricModal = (function () {
     function buildPidOptionsXml(rdEnv) {
         var envAttr = (rdEnv === 'PP' || rdEnv === 'S') ? rdEnv : 'P';
         return '<PidOptions ver="1.0">' +
-            '<Opts fCount="1" fType="0" iCount="0" pCount="0" format="0" pidVer="2.0" timeout="10000" posh="UNKNOWN" env="' + envAttr + '" />' +
+            '<Opts fCount="1" fType="2" iCount="0" pCount="0" format="0" pidVer="2.0" timeout="20000" posh="UNKNOWN" env="' + envAttr + '" />' +
             '</PidOptions>';
     }
 
@@ -438,7 +438,7 @@ window.AbhaBiometricModal = (function () {
 
         $('#abhaBioFpPanel').removeClass('d-none');
         $('#abhaBioFpTitle').text('Place finger on scanner...');
-        $('#abhaBioFpSubtitle').text('Waiting for Mantra MFS110 L1 fingerprint capture (http://127.0.0.1:11100/rd/capture, timeout 10s)...');
+        $('#abhaBioFpSubtitle').text('Waiting for Mantra MFS110 L1 fingerprint capture (http://127.0.0.1:11100/rd/capture, timeout 20s)...');
         setStatusBadge('info', '<span class="spinner-border spinner-border-sm me-1"></span>Place finger on scanner...');
         $('#abhaBioFingerprintBtn, #abhaBioFaceBtn').prop('disabled', true);
 
@@ -452,14 +452,15 @@ window.AbhaBiometricModal = (function () {
                 pidXml: pidXml,
                 errCode: respNode ? String(respNode.getAttribute('errCode') || '') : '',
                 errInfo: respNode ? String(respNode.getAttribute('errInfo') || '') : '',
-                qScore: respNode ? String(respNode.getAttribute('qScore') || '') : ''
+                qScore: respNode ? String(respNode.getAttribute('qScore') || '') : '',
+                fType: respNode ? String(respNode.getAttribute('fType') || '') : ''
             };
         }
 
         function captureWithEnvFallback(rdEnv, allowFallback) {
             var pidOptionsXml = buildPidOptionsXml(rdEnv);
-            $('#abhaBioFpSubtitle').text('Waiting for Mantra MFS110 L1 capture (env=' + rdEnv + ', timeout 10s)...');
-            return xhrRdRequest('CAPTURE', captureUrl, pidOptionsXml, 18000).then(function (pidXml) {
+            $('#abhaBioFpSubtitle').text('Waiting for Mantra MFS110 L1 capture (env=' + rdEnv + ', fType=2, timeout 20s)...');
+            return xhrRdRequest('CAPTURE', captureUrl, pidOptionsXml, 28000).then(function (pidXml) {
                 var parsed = parseCaptureXml(pidXml);
                 // Mantra L1 Production-registered RD Service rejects env="PP" with errCode -1524 ("Invalid value for Env")
                 if (allowFallback && (parsed.errCode === '-1524' || /invalid value for env/i.test(parsed.errInfo))) {
@@ -479,6 +480,9 @@ window.AbhaBiometricModal = (function () {
             .then(function (parsed) {
                 if (parsed.errCode !== '0') {
                     throw new Error('Scanner error (' + (parsed.errCode || 'unknown') + '): ' + (parsed.errInfo || 'Fingerprint capture failed. Please try again.'));
+                }
+                if (parsed.fType !== '' && parsed.fType !== '2') {
+                    throw new Error('Scanner returned fType="' + parsed.fType + '" instead of fType="2" (FMR+FIR required by ABDM v3). Please update Mantra L1 RD Service.');
                 }
 
                 var qScore = parsed.qScore;

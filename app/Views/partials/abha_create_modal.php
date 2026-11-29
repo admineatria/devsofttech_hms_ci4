@@ -449,7 +449,7 @@ window.AbhaCreateModal = (function () {
     function buildCreatePidOptions(rdEnv) {
         var envAttr = (rdEnv === 'PP' || rdEnv === 'S') ? rdEnv : 'P';
         return '<PidOptions ver="1.0">' +
-            '<Opts fCount="1" fType="0" iCount="0" pCount="0" format="0" pidVer="2.0" timeout="10000" posh="UNKNOWN" env="' + envAttr + '" />' +
+            '<Opts fCount="1" fType="2" iCount="0" pCount="0" format="0" pidVer="2.0" timeout="20000" posh="UNKNOWN" env="' + envAttr + '" />' +
             '</PidOptions>';
     }
 
@@ -1017,14 +1017,15 @@ window.AbhaCreateModal = (function () {
                 pidXml: pidXml,
                 errCode: resp ? String(resp.getAttribute('errCode') || '') : '',
                 errInfo: resp ? String(resp.getAttribute('errInfo') || '') : '',
-                qScore: resp ? String(resp.getAttribute('qScore') || '') : ''
+                qScore: resp ? String(resp.getAttribute('qScore') || '') : '',
+                fType: resp ? String(resp.getAttribute('fType') || '') : ''
             };
         }
 
         function captureCreateWithEnvFallback(rdEnv, allowFallback) {
             var pidOptions = buildCreatePidOptions(rdEnv);
-            alertBox('info', '<span class="spinner-border spinner-border-sm me-2"></span>Place finger on Mantra MFS110 L1 scanner (env=' + escapeHtml(rdEnv) + ')...');
-            return createXhrRd('CAPTURE', createRdBaseUrl + '/rd/capture', pidOptions, 18000).then(function (pidXml) {
+            alertBox('info', '<span class="spinner-border spinner-border-sm me-2"></span>Place finger on Mantra MFS110 L1 scanner (env=' + escapeHtml(rdEnv) + ', fType=2)...');
+            return createXhrRd('CAPTURE', createRdBaseUrl + '/rd/capture', pidOptions, 28000).then(function (pidXml) {
                 var parsed = parseCreatePid(pidXml);
                 // Mantra L1 Production-registered RD Service rejects env="PP" with errCode -1524 ("Invalid value for Env")
                 if (allowFallback && (parsed.errCode === '-1524' || /invalid value for env/i.test(parsed.errInfo))) {
@@ -1044,6 +1045,9 @@ window.AbhaCreateModal = (function () {
             .then(function (parsed) {
                 if (parsed.errCode !== '0') {
                     throw new Error('Scanner error (' + (parsed.errCode || 'unknown') + '): ' + (parsed.errInfo || 'Fingerprint capture failed.'));
+                }
+                if (parsed.fType !== '' && parsed.fType !== '2') {
+                    throw new Error('Scanner returned fType="' + parsed.fType + '" instead of fType="2" (FMR+FIR required by ABDM v3). Please update Mantra L1 RD Service.');
                 }
                 var qScore = parsed.qScore;
                 alertBox('info', '<span class="spinner-border spinner-border-sm me-2"></span>Fingerprint captured' + (qScore ? ' (Score: ' + qScore + '%)' : '') + ' — Creating ABHA via ABDM...');
