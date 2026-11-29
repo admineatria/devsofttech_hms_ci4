@@ -436,11 +436,12 @@ window.AbhaCreateModal = (function () {
     var createFaceStream = null;
     var createFaceDataUrl = '';
     var DEFAULT_CREATE_WADH_EKYC_FP = 'RZ+k4w9ySTzOibQdDHPzCFqrKScZ74b3EibKYy1WyGw=';
+    var DEFAULT_CREATE_F_TYPE = '2';
     var createGatewayStatus = {
         mode: 'live',
         is_test_mode: false,
         rd_service_env: 'P',
-        biometric_config: { wadh_ekyc_fp: DEFAULT_CREATE_WADH_EKYC_FP },
+        biometric_config: { f_type: DEFAULT_CREATE_F_TYPE, wadh_ekyc_fp: DEFAULT_CREATE_WADH_EKYC_FP },
         loaded: false
     };
     var CREATE_GATEWAY_STATUS_URL = '<?= base_url('abdm/m1/gateway-status') ?>';
@@ -453,11 +454,17 @@ window.AbhaCreateModal = (function () {
         return createGatewayStatus.rd_service_env || (createGatewayStatus.mode === 'test' ? 'PP' : 'P');
     }
 
+    function getCreateFType() {
+        var ft = String((createGatewayStatus && createGatewayStatus.biometric_config && createGatewayStatus.biometric_config.f_type) || DEFAULT_CREATE_F_TYPE).trim();
+        return (ft === '0' || ft === '1' || ft === '2') ? ft : DEFAULT_CREATE_F_TYPE;
+    }
+
     function buildCreatePidOptions(rdEnv) {
         var envAttr = (rdEnv === 'PP' || rdEnv === 'S') ? rdEnv : 'P';
+        var fType = getCreateFType();
         var wadh = (createGatewayStatus && createGatewayStatus.biometric_config && createGatewayStatus.biometric_config.wadh_ekyc_fp) || DEFAULT_CREATE_WADH_EKYC_FP;
         return '<PidOptions ver="1.0">' +
-            '<Opts fCount="1" fType="2" iCount="0" pCount="0" format="0" pidVer="2.0" timeout="20000" posh="UNKNOWN" env="' + envAttr + '" wadh="' + wadh + '" />' +
+            '<Opts fCount="1" fType="' + fType + '" iCount="0" pCount="0" format="0" pidVer="2.0" timeout="20000" posh="UNKNOWN" env="' + envAttr + '" wadh="' + wadh + '" />' +
             '</PidOptions>';
     }
 
@@ -484,6 +491,7 @@ window.AbhaCreateModal = (function () {
         }
         return fetch(CREATE_GATEWAY_STATUS_URL, {
             method: 'GET',
+            cache: 'no-store',
             headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
             credentials: 'same-origin'
         }).then(function (r) {
@@ -494,12 +502,14 @@ window.AbhaCreateModal = (function () {
             if (rdEnv !== 'PP' && rdEnv !== 'P' && rdEnv !== 'S') {
                 rdEnv = mode === 'test' ? 'PP' : 'P';
             }
+            var fType = String((data && data.biometric_config && data.biometric_config.f_type) || DEFAULT_CREATE_F_TYPE).trim();
+            if (fType !== '0' && fType !== '1' && fType !== '2') fType = DEFAULT_CREATE_F_TYPE;
             var wadh = (data && data.biometric_config && data.biometric_config.wadh_ekyc_fp) || DEFAULT_CREATE_WADH_EKYC_FP;
-            createGatewayStatus = { mode: mode, is_test_mode: mode === 'test', rd_service_env: rdEnv, biometric_config: { wadh_ekyc_fp: wadh }, loaded: true };
+            createGatewayStatus = { mode: mode, is_test_mode: mode === 'test', rd_service_env: rdEnv, biometric_config: { f_type: fType, wadh_ekyc_fp: wadh }, loaded: true };
             updateCreateEnvBadge();
             return createGatewayStatus;
         }).catch(function () {
-            createGatewayStatus = { mode: 'live', is_test_mode: false, rd_service_env: 'P', biometric_config: { wadh_ekyc_fp: DEFAULT_CREATE_WADH_EKYC_FP }, loaded: true };
+            createGatewayStatus = { mode: 'live', is_test_mode: false, rd_service_env: 'P', biometric_config: { f_type: DEFAULT_CREATE_F_TYPE, wadh_ekyc_fp: DEFAULT_CREATE_WADH_EKYC_FP }, loaded: true };
             updateCreateEnvBadge();
             return createGatewayStatus;
         });

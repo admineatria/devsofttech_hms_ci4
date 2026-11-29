@@ -4820,11 +4820,14 @@ class Abha extends BaseController
             'biometric_config' => [
                 'mode'             => 'live',
                 'rd_service_env'   => 'P',
+                'f_type'           => '2',
                 'wadh_ekyc_fp'     => $defaultWadh,
                 'abdm_m1_base_url' => '',
             ],
             'fallback'         => true,
         ];
+
+        $this->response->setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
 
         try {
             $connector = AbdmConnectorFactory::make();
@@ -4869,6 +4872,16 @@ class Abha extends BaseController
             ? $rdEnvRaw
             : ($isTestMode ? 'PP' : 'P');
 
+        $fType = trim((string) (
+            $bioCfg['f_type']
+            ?? $result['f_type']
+            ?? $data['f_type']
+            ?? ''
+        ));
+        if (! in_array($fType, ['0', '1', '2'], true)) {
+            $fType = '2';
+        }
+
         $wadhEkycFp = trim((string) (
             $bioCfg['wadh_ekyc_fp']
             ?? $result['wadh_ekyc_fp']
@@ -4887,6 +4900,7 @@ class Abha extends BaseController
             'biometric_config' => [
                 'mode'             => $mode,
                 'rd_service_env'   => $rdEnv,
+                'f_type'           => $fType,
                 'wadh_ekyc_fp'     => $wadhEkycFp,
                 'abdm_m1_base_url' => (string) ($bioCfg['abdm_m1_base_url'] ?? $result['abdm_m1_base_url'] ?? ''),
             ],

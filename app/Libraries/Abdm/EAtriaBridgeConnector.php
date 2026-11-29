@@ -874,7 +874,12 @@ class EAtriaBridgeConnector implements AbdmConnectorInterface
             $body['hfr_id'] = $this->hfrId;
         }
 
-        return $this->post('/v3/abha/m1/biometric-verify', $body);
+        $result = $this->post('/v3/abha/m1/biometric-verify', $body);
+        if (empty($result['ok']) || (int) $result['ok'] !== 1) {
+            return $result;
+        }
+
+        return $this->attachOfficialAbhaCard($result);
     }
 
     public function abhaAadhaarEnrolBiometric(array $payload): array
@@ -974,9 +979,15 @@ class EAtriaBridgeConnector implements AbdmConnectorInterface
             : (is_array($data['account'] ?? null) ? $data['account'] : (is_array($data['accounts'][0] ?? null) ? $data['accounts'][0] : []));
         $profile = is_array($data['ABHAProfile'] ?? null)
             ? $data['ABHAProfile']
-            : (is_array($data['profile'] ?? null) ? $data['profile'] : []);
-        $abhaNumber = trim((string) ($account['ABHANumber'] ?? $account['abhaNumber'] ?? $account['abha_id'] ?? $data['ABHANumber'] ?? $data['abhaNumber'] ?? $data['abha_id'] ?? $profile['ABHANumber'] ?? $profile['abhaNumber'] ?? $profile['abha_id'] ?? ''));
-        $abhaAddress = trim((string) ($account['abhaAddress'] ?? $account['preferredAddress'] ?? $account['preferredAbhaAddress'] ?? $account['abha_address'] ?? $data['abhaAddress'] ?? $data['preferredAddress'] ?? $data['abha_address'] ?? $profile['preferredAbhaAddress'] ?? $profile['preferredAddress'] ?? $profile['abhaAddress'] ?? ''));
+            : (is_array($result['ABHAProfile'] ?? null)
+                ? $result['ABHAProfile']
+                : (is_array($result['abha_profile'] ?? null)
+                    ? $result['abha_profile']
+                    : (is_array($data['abha_profile'] ?? null)
+                        ? $data['abha_profile']
+                        : (is_array($data['profile'] ?? null) ? $data['profile'] : []))));
+        $abhaNumber = trim((string) ($account['ABHANumber'] ?? $account['abhaNumber'] ?? $account['abha_number'] ?? $account['abha_id'] ?? $data['ABHANumber'] ?? $data['abhaNumber'] ?? $data['abha_number'] ?? $data['abha_id'] ?? $profile['ABHANumber'] ?? $profile['abhaNumber'] ?? $profile['abha_number'] ?? $profile['abha_id'] ?? $result['abha_number'] ?? ''));
+        $abhaAddress = trim((string) ($account['abhaAddress'] ?? $account['preferredAddress'] ?? $account['preferredAbhaAddress'] ?? $account['abha_address'] ?? $data['abhaAddress'] ?? $data['preferredAddress'] ?? $data['abha_address'] ?? $profile['preferredAbhaAddress'] ?? $profile['preferredAddress'] ?? $profile['abhaAddress'] ?? $profile['abha_address'] ?? $result['abha_address'] ?? ''));
 
         $card = $this->extractOfficialCard($result)
             ?: $this->extractOfficialCard($data)
