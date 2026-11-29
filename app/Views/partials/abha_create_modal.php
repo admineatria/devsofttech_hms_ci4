@@ -435,7 +435,14 @@ window.AbhaCreateModal = (function () {
     var createRdBaseUrl = 'http://127.0.0.1:11100';
     var createFaceStream = null;
     var createFaceDataUrl = '';
-    var createGatewayStatus = { mode: 'live', is_test_mode: false, rd_service_env: 'P', loaded: false };
+    var DEFAULT_CREATE_WADH_EKYC_FP = 'E0jzJ/P8UopUHAieZn8CKqS4WPMi5ZSYXgfnlfkWjrc=';
+    var createGatewayStatus = {
+        mode: 'live',
+        is_test_mode: false,
+        rd_service_env: 'P',
+        biometric_config: { wadh_ekyc_fp: DEFAULT_CREATE_WADH_EKYC_FP },
+        loaded: false
+    };
     var CREATE_GATEWAY_STATUS_URL = '<?= base_url('abdm/m1/gateway-status') ?>';
 
     function getCreateRdEnv() {
@@ -448,8 +455,9 @@ window.AbhaCreateModal = (function () {
 
     function buildCreatePidOptions(rdEnv) {
         var envAttr = (rdEnv === 'PP' || rdEnv === 'S') ? rdEnv : 'P';
+        var wadh = (createGatewayStatus && createGatewayStatus.biometric_config && createGatewayStatus.biometric_config.wadh_ekyc_fp) || DEFAULT_CREATE_WADH_EKYC_FP;
         return '<PidOptions ver="1.0">' +
-            '<Opts fCount="1" fType="2" iCount="0" pCount="0" format="0" pidVer="2.0" timeout="20000" posh="UNKNOWN" env="' + envAttr + '" />' +
+            '<Opts fCount="1" fType="2" iCount="0" pCount="0" format="0" pidVer="2.0" timeout="20000" posh="UNKNOWN" env="' + envAttr + '" wadh="' + wadh + '" />' +
             '</PidOptions>';
     }
 
@@ -486,11 +494,12 @@ window.AbhaCreateModal = (function () {
             if (rdEnv !== 'PP' && rdEnv !== 'P' && rdEnv !== 'S') {
                 rdEnv = mode === 'test' ? 'PP' : 'P';
             }
-            createGatewayStatus = { mode: mode, is_test_mode: mode === 'test', rd_service_env: rdEnv, loaded: true };
+            var wadh = (data && data.biometric_config && data.biometric_config.wadh_ekyc_fp) || DEFAULT_CREATE_WADH_EKYC_FP;
+            createGatewayStatus = { mode: mode, is_test_mode: mode === 'test', rd_service_env: rdEnv, biometric_config: { wadh_ekyc_fp: wadh }, loaded: true };
             updateCreateEnvBadge();
             return createGatewayStatus;
         }).catch(function () {
-            createGatewayStatus = { mode: 'live', is_test_mode: false, rd_service_env: 'P', loaded: true };
+            createGatewayStatus = { mode: 'live', is_test_mode: false, rd_service_env: 'P', biometric_config: { wadh_ekyc_fp: DEFAULT_CREATE_WADH_EKYC_FP }, loaded: true };
             updateCreateEnvBadge();
             return createGatewayStatus;
         });

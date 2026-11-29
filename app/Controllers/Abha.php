@@ -4811,6 +4811,7 @@ class Abha extends BaseController
     // -------------------------------------------------------------------------
     public function gatewayStatus()
     {
+        $defaultWadh = 'E0jzJ/P8UopUHAieZn8CKqS4WPMi5ZSYXgfnlfkWjrc=';
         $fallback = [
             'ok'               => 1,
             'mode'             => 'live',
@@ -4819,6 +4820,7 @@ class Abha extends BaseController
             'biometric_config' => [
                 'mode'             => 'live',
                 'rd_service_env'   => 'P',
+                'wadh_ekyc_fp'     => $defaultWadh,
                 'abdm_m1_base_url' => '',
             ],
             'fallback'         => true,
@@ -4867,6 +4869,16 @@ class Abha extends BaseController
             ? $rdEnvRaw
             : ($isTestMode ? 'PP' : 'P');
 
+        $wadhEkycFp = trim((string) (
+            $bioCfg['wadh_ekyc_fp']
+            ?? $result['wadh_ekyc_fp']
+            ?? $data['wadh_ekyc_fp']
+            ?? ''
+        ));
+        if ($wadhEkycFp === '') {
+            $wadhEkycFp = $defaultWadh;
+        }
+
         return $this->response->setJSON([
             'ok'               => 1,
             'mode'             => $mode,
@@ -4875,6 +4887,7 @@ class Abha extends BaseController
             'biometric_config' => [
                 'mode'             => $mode,
                 'rd_service_env'   => $rdEnv,
+                'wadh_ekyc_fp'     => $wadhEkycFp,
                 'abdm_m1_base_url' => (string) ($bioCfg['abdm_m1_base_url'] ?? $result['abdm_m1_base_url'] ?? ''),
             ],
             'fallback'         => false,
