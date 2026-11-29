@@ -1033,6 +1033,9 @@ window.AbhaCreateModal = (function () {
 
         function captureCreateWithEnvFallback(rdEnv, allowFallback) {
             var pidOptions = buildCreatePidOptions(rdEnv);
+            if (window.console && console.info) {
+                console.info('[ABHA MFS110] Create PidOptions:', pidOptions);
+            }
             alertBox('info', '<span class="spinner-border spinner-border-sm me-2"></span>Place finger on Mantra MFS110 L1 scanner (env=' + escapeHtml(rdEnv) + ', fType=2)...');
             return createXhrRd('CAPTURE', createRdBaseUrl + '/rd/capture', pidOptions, 28000).then(function (pidXml) {
                 var parsed = parseCreatePid(pidXml);
@@ -1048,7 +1051,7 @@ window.AbhaCreateModal = (function () {
             });
         }
 
-        fetchCreateGatewayStatus(false).then(function () {
+        fetchCreateGatewayStatus(true).then(function () {
             return captureCreateWithEnvFallback(getCreateRdEnv(), true);
         })
             .then(function (parsed) {

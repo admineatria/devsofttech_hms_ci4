@@ -468,6 +468,9 @@ window.AbhaBiometricModal = (function () {
 
         function captureWithEnvFallback(rdEnv, allowFallback) {
             var pidOptionsXml = buildPidOptionsXml(rdEnv);
+            if (window.console && console.info) {
+                console.info('[ABHA MFS110] Verify PidOptions:', pidOptionsXml);
+            }
             $('#abhaBioFpSubtitle').text('Waiting for Mantra MFS110 L1 capture (env=' + rdEnv + ', fType=2, timeout 20s)...');
             return xhrRdRequest('CAPTURE', captureUrl, pidOptionsXml, 28000).then(function (pidXml) {
                 var parsed = parseCaptureXml(pidXml);
@@ -483,7 +486,7 @@ window.AbhaBiometricModal = (function () {
             });
         }
 
-        fetchGatewayStatus(false).then(function () {
+        fetchGatewayStatus(true).then(function () {
             return captureWithEnvFallback(getActiveRdEnv(), true);
         })
             .then(function (parsed) {
