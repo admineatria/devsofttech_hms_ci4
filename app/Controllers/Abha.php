@@ -4811,7 +4811,7 @@ class Abha extends BaseController
     // -------------------------------------------------------------------------
     public function gatewayStatus()
     {
-        $defaultWadh = 'E0jzJ/P8UopUHAieZn8CKqS4WPMi5ZSYXgfnlfkWjrc=';
+        $defaultWadh = 'RZ+k4w9ySTzOibQdDHPzCFqrKScZ74b3EibKYy1WyGw=';
         $fallback = [
             'ok'               => 1,
             'mode'             => 'live',

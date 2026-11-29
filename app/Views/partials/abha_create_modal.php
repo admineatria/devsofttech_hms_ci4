@@ -435,7 +435,7 @@ window.AbhaCreateModal = (function () {
     var createRdBaseUrl = 'http://127.0.0.1:11100';
     var createFaceStream = null;
     var createFaceDataUrl = '';
-    var DEFAULT_CREATE_WADH_EKYC_FP = 'E0jzJ/P8UopUHAieZn8CKqS4WPMi5ZSYXgfnlfkWjrc=';
+    var DEFAULT_CREATE_WADH_EKYC_FP = 'RZ+k4w9ySTzOibQdDHPzCFqrKScZ74b3EibKYy1WyGw=';
     var createGatewayStatus = {
         mode: 'live',
         is_test_mode: false,

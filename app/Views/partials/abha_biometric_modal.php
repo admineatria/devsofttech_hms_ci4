@@ -227,7 +227,7 @@ window.AbhaBiometricModal = (function () {
     var verifiedProfile = null;
     var onVerifiedCallback = null;
     var currentPatientId = 0;
-    var DEFAULT_WADH_EKYC_FP = 'E0jzJ/P8UopUHAieZn8CKqS4WPMi5ZSYXgfnlfkWjrc=';
+    var DEFAULT_WADH_EKYC_FP = 'RZ+k4w9ySTzOibQdDHPzCFqrKScZ74b3EibKYy1WyGw=';
     var gatewayStatus = {
         mode: 'live',
         is_test_mode: false,
