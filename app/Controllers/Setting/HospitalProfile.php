@@ -61,6 +61,7 @@ class HospitalProfile extends BaseController
             'idle_logoff_minutes' => $this->readSettingValue('HMS_IDLE_LOGOFF_MINUTES') !== ''
                 ? $this->readSettingValue('HMS_IDLE_LOGOFF_MINUTES')
                 : '20',
+            'nhcx_enabled' => $this->readSettingValue('HMS_NHCX_ENABLED') === '1' ? '1' : '0',
             'allow_image_preupload_edit' => $this->readSettingValue('ALLOW_IMAGE_PREUPLOAD_EDIT') === '1' ? '1' : '0',
         ]);
     }
@@ -104,6 +105,7 @@ class HospitalProfile extends BaseController
         $sidebarAutoHideSeconds = $sidebarAutoHideSecondsRaw === '' ? 7 : (int) $sidebarAutoHideSecondsRaw;
         $idleLogoffRaw = trim((string) $this->request->getPost('idle_logoff_minutes'));
         $idleLogoffMinutes = $idleLogoffRaw === '' ? 20 : max(0, min(240, (int) $idleLogoffRaw));
+        $nhcxEnabled = $this->request->getPost('nhcx_enabled') === '1' ? '1' : '0';
         $allowImagePreuploadEdit = $this->request->getPost('allow_image_preupload_edit') === '1' ? '1' : '0';
 
         if ($name === '' || $address === '') {
@@ -180,6 +182,9 @@ class HospitalProfile extends BaseController
             $savedCount++;
         }
         if ($this->upsertSettingValue('HMS_IDLE_LOGOFF_MINUTES', (string) $idleLogoffMinutes)) {
+            $savedCount++;
+        }
+        if ($this->upsertSettingValue('HMS_NHCX_ENABLED', $nhcxEnabled)) {
             $savedCount++;
         }
         if ($this->upsertSettingValue('ALLOW_IMAGE_PREUPLOAD_EDIT', $allowImagePreuploadEdit)) {

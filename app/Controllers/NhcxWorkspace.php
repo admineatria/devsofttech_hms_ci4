@@ -42,6 +42,14 @@ class NhcxWorkspace extends BaseController
             return $denied;
         }
 
+        if (hospital_setting_value('HMS_NHCX_ENABLED', '0') !== '1') {
+            return '<div class="card border-0 shadow-sm"><div class="card-body py-5 text-center">'
+                . '<i class="bi bi-shield-slash fs-1 text-secondary mb-3 d-block"></i>'
+                . '<h5 class="fw-bold mb-2">NHCX / PMJAY Workspace is Disabled</h5>'
+                . '<p class="text-muted mb-0">NHCX integration is currently disabled in Hospital Profile. Enable <strong>NHCX / PMJAY Integration</strong> under <em>Admin &rarr; Hospital Profile</em> when NHCX goes live.</p>'
+                . '</div></div>';
+        }
+
         $cfg = $this->resolveBridgeConfig();
 
         return view('nhcx/workspace', [

@@ -80,6 +80,14 @@
                 <div class="form-text">Automatically logs out inactive users with a 60-second warning. Set 0 to disable.</div>
             </div>
             <div class="col-md-6">
+                <label class="form-label d-block">NHCX / PMJAY Integration <span class="badge bg-secondary-subtle text-secondary">Sandbox / Live Toggle</span></label>
+                <div class="form-check form-switch mt-2">
+                    <input class="form-check-input" type="checkbox" id="nhcx_enabled" <?= ($nhcx_enabled ?? '0') === '1' ? 'checked' : '' ?>>
+                    <label class="form-check-label" for="nhcx_enabled">Enable NHCX Workspace &amp; Live Claim Status</label>
+                </div>
+                <div class="form-text">Default: <strong>Disabled</strong>. Keeps ABDM M1/M2/M3 active while hiding NHCX Workspace and Live Claim Status links until NHCX goes live. Refresh browser after saving.</div>
+            </div>
+            <div class="col-md-6">
                 <label class="form-label d-block">Image Edit Permission</label>
                 <div class="form-check form-switch mt-2">
                     <input class="form-check-input" type="checkbox" id="allow_image_preupload_edit" <?= ($allow_image_preupload_edit ?? '0') === '1' ? 'checked' : '' ?>>
@@ -255,6 +263,7 @@
         fd.append('footer_version', ($('#footer_version').val() || '').trim());
         fd.append('sidebar_auto_hide_seconds', ($('#sidebar_auto_hide_seconds').val() || '').trim());
         fd.append('idle_logoff_minutes', ($('#idle_logoff_minutes').val() || '20').trim());
+        fd.append('nhcx_enabled', $('#nhcx_enabled').is(':checked') ? '1' : '0');
         fd.append('allow_image_preupload_edit', $('#allow_image_preupload_edit').is(':checked') ? '1' : '0');
         fd.append('pharmacy_name', ($('#pharmacy_name').val() || '').trim());
         fd.append('pharmacy_address', ($('#pharmacy_address').val() || '').trim());

@@ -198,7 +198,8 @@ if (! $canChargesSettings && $user && method_exists($user, 'inGroup')) {
             </a>
         </li>
     <?php } ?>
-    <?php if ($canIpdBilling || $canPatientList || $canInsuranceCreditReport || $canAbdm || $canReports) { ?>
+    <?php $isNhcxEnabled = function_exists('hospital_setting_value') && hospital_setting_value('HMS_NHCX_ENABLED', '0') === '1'; ?>
+    <?php if ($isNhcxEnabled && ($canIpdBilling || $canPatientList || $canInsuranceCreditReport || $canAbdm || $canReports)) { ?>
         <li class="nav-item">
             <a class="nav-link collapsed d-flex align-items-center" href="javascript:load_form('<?= base_url('reception/claim-status') ?>','Live Claim Status (NHCX)');">
                 <i class="bi bi-shield-check"></i>
@@ -207,7 +208,7 @@ if (! $canChargesSettings && $user && method_exists($user, 'inGroup')) {
             </a>
         </li>
     <?php } ?>
-    <?php if ($canNhcxWorkspace) { ?>
+    <?php if ($isNhcxEnabled && $canNhcxWorkspace) { ?>
         <li class="nav-item">
             <a class="nav-link collapsed d-flex align-items-center" href="javascript:load_form('<?= base_url('nhcx/workspace') ?>','NHCX / PMJAY Workspace');">
                 <i class="bi bi-file-earmark-medical"></i>
@@ -706,7 +707,7 @@ if (! $canChargesSettings && $user && method_exists($user, 'inGroup')) {
     <?php } ?>
 
 </ul>
-<?php if ($canIpdBilling || $canPatientList || $canInsuranceCreditReport || $canAbdm || $canReports) { ?>
+<?php if (! empty($isNhcxEnabled) && ($canIpdBilling || $canPatientList || $canInsuranceCreditReport || $canAbdm || $canReports)) { ?>
 <script>
 (function () {
     'use strict';
