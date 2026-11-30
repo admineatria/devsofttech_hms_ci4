@@ -154,17 +154,39 @@ $csrfTokenName   = csrf_token();
         color: #ffffff;
     }
 
+    .nhcx-ws-table {
+        width: 100%;
+        table-layout: auto;
+    }
     .nhcx-ws-table th {
-        font-size: 12px;
+        font-size: 11.25px;
         text-transform: uppercase;
         letter-spacing: 0.02em;
         color: #475569;
         white-space: nowrap;
         background: #f8fafc;
+        padding: 0.45rem 0.5rem;
     }
     .nhcx-ws-table td {
-        font-size: 12.75px;
+        font-size: 12.5px;
         vertical-align: middle;
+        padding: 0.45rem 0.5rem;
+        word-break: break-word;
+    }
+    .nhcx-ws-table .nhcx-cell-meta {
+        font-size: 11px;
+        color: #64748b;
+        line-height: 1.3;
+    }
+    .nhcx-ws-table .nhcx-ws-primary-act {
+        font-size: 11.75px;
+        padding: 0.22rem 0.5rem;
+        line-height: 1.3;
+    }
+    .nhcx-ws-table .nhcx-ws-quick-btns .btn {
+        font-size: 11.5px;
+        padding: 0.22rem 0.38rem;
+        line-height: 1.3;
     }
 
     #nhcxWsToastStack {
@@ -335,22 +357,19 @@ $csrfTokenName   = csrf_token();
             <table class="table table-hover table-bordered align-middle mb-0 nhcx-ws-table">
                 <thead>
                     <tr>
-                        <th style="width: 44px;" class="text-center">#</th>
-                        <th style="min-width: 195px;">Patient</th>
-                        <th style="min-width: 155px;">Ref. No</th>
-                        <th style="min-width: 105px;">Date</th>
-                        <th style="min-width: 165px;">Scheme / Payer</th>
-                        <th style="min-width: 145px;">Policy / Member ID</th>
-                        <th style="min-width: 115px;" class="text-end">Amount (&#8377;)</th>
-                        <th style="min-width: 110px;">Exp. Admission</th>
-                        <th style="min-width: 140px;">Status</th>
-                        <th style="min-width: 130px;">Admission</th>
-                        <th style="min-width: 225px;">Action</th>
+                        <th style="width: 34px;" class="text-center">#</th>
+                        <th style="width: 17%;">Patient</th>
+                        <th style="width: 13%;">Ref. No &amp; Date</th>
+                        <th style="width: 17%;">Scheme / Payer &amp; Policy</th>
+                        <th style="width: 9%;" class="text-end">Amount (&#8377;)</th>
+                        <th style="width: 13%;">Status</th>
+                        <th style="width: 12%;">Admission</th>
+                        <th style="width: 16%;">Action</th>
                     </tr>
                 </thead>
                 <tbody id="nhcxWsTableBody">
                     <tr>
-                        <td colspan="11" class="text-center text-muted py-4">
+                        <td colspan="8" class="text-center text-muted py-4">
                             <div class="spinner-border spinner-border-sm text-primary me-2" role="status"></div>
                             Loading NHCX / PMJAY Insurance Workspace...
                         </td>
@@ -601,10 +620,18 @@ $csrfTokenName   = csrf_token();
         var stateKey = allowed[rawState] ? rawState : 'not_admitted';
         var label = (row && row.admission_state_label) ? String(row.admission_state_label) : allowed[stateKey];
         var dateStr = (row && row.admission_state_date) ? String(row.admission_state_date) : '';
+        var expAdm = (row && (row.expected_admission_date || row.exp_admission || row.planned_admission_date || row.admission_date)) || '';
+        var subDateHtml = '';
+        if (dateStr) {
+            subDateHtml += '<div class="nhcx-age-meta">' + esc(dateStr) + '</div>';
+        }
+        if (expAdm && String(expAdm) !== String(dateStr)) {
+            subDateHtml += '<div class="nhcx-age-meta" title="Expected Admission">Exp: ' + esc(expAdm) + '</div>';
+        }
 
         return '<div>' +
             '<span class="nhcx-adm-pill nhcx-adm-' + esc(stateKey) + '">' + esc(label) + '</span>' +
-            (dateStr ? '<div class="nhcx-age-meta">' + esc(dateStr) + '</div>' : '') +
+            subDateHtml +
         '</div>';
     }
 
@@ -664,7 +691,7 @@ $csrfTokenName   = csrf_token();
 
         if (rows.length === 0) {
             tbody.innerHTML =
-                '<tr><td colspan="11" class="text-center text-muted py-5">' +
+                '<tr><td colspan="8" class="text-center text-muted py-5">' +
                     '<i class="bi bi-inbox fs-4 d-block mb-1 text-secondary"></i>' +
                     'No insurance cases match the selected stage and filters.' +
                 '</td></tr>';
@@ -672,38 +699,37 @@ $csrfTokenName   = csrf_token();
         }
 
         tbody.innerHTML = rows.map(function (row, idx) {
-            var caseId = row.id !== undefined && row.id !== null ? row.id : (row.case_id || row.claim_id || '');
+            var caseId = (row.id !== undefined && row.id !== null && row.id !== '') ? row.id : (row.case_id || row.claim_id || '');
             var patientName = row.patient_name || row.beneficiary_name || 'Unknown Patient';
             var uhid = row.uhid || row.p_code || '';
             var abha = row.abha_number || row.abha_id || '';
             var ipdNo = row.ipd_no || '';
 
             var patientHtml =
-                '<div class="fw-bold text-dark">' + esc(patientName) + '</div>' +
-                '<div class="small text-muted">' +
+                '<div class="fw-bold text-dark lh-sm">' + esc(patientName) + '</div>' +
+                '<div class="nhcx-cell-meta mt-1">' +
                     (uhid ? 'UHID: <strong class="text-dark">' + esc(uhid) + '</strong>' : '') +
                     (ipdNo ? (uhid ? ' &middot; ' : '') + 'IPD: <strong class="text-primary">' + esc(ipdNo) + '</strong>' : '') +
                 '</div>' +
-                (abha ? '<div class="text-muted" style="font-size:11px;">ABHA: ' + esc(abha) + '</div>' : '');
+                (abha ? '<div class="nhcx-cell-meta">ABHA: ' + esc(abha) + '</div>' : '');
 
             var claimNo = row.claim_no || '';
             var payerRef = row.payer_ref || row.payer_reference || '';
-            var refHtml =
-                (claimNo ? '<div class="fw-semibold"><code>' + esc(claimNo) + '</code></div>' : '<div class="text-muted small">—</div>') +
-                (payerRef ? '<div class="text-muted" style="font-size:11px;" title="Payer Reference">Ref: ' + esc(payerRef) + '</div>' : '');
-
-            var dateVal = row.date || row.created_at || row.updated_at || '—';
-
-            var schemeHtml =
-                '<div class="mb-1">' + renderSchemeBadge(row.scheme_code || row.scheme) + '</div>' +
-                '<div class="small text-muted">' + esc(row.payer_name || row.tpa_name || '—') + '</div>';
+            var dateVal = row.date || row.created_at || row.updated_at || '';
+            var refDateHtml =
+                (claimNo ? '<div class="fw-semibold lh-sm"><code>' + esc(claimNo) + '</code></div>' : '<div class="text-muted small">—</div>') +
+                (payerRef ? '<div class="nhcx-cell-meta" title="Payer Reference">Ref: ' + esc(payerRef) + '</div>' : '') +
+                (dateVal ? '<div class="nhcx-cell-meta mt-1"><i class="bi bi-calendar3 me-1"></i>' + esc(dateVal) + '</div>' : '');
 
             var policyNo = row.policy_no || row.policy_number || '';
             var memberId = row.member_id || row.pmjay_id || row.beneficiary_id || '';
-            var policyHtml =
-                (policyNo ? '<div class="fw-semibold text-dark">' + esc(policyNo) + '</div>' : '') +
-                (memberId ? '<div class="small text-muted">' + esc(memberId) + '</div>' : '') +
-                (!policyNo && !memberId ? '<span class="text-muted">—</span>' : '');
+            var policyLine = [policyNo, memberId].filter(function (v) { return v !== ''; }).join(' · ');
+            var schemePolicyHtml =
+                '<div class="d-flex align-items-center flex-wrap gap-1 mb-1">' +
+                    renderSchemeBadge(row.scheme_code || row.scheme) +
+                    '<span class="fw-semibold text-dark lh-sm">' + esc(row.payer_name || row.tpa_name || '—') + '</span>' +
+                '</div>' +
+                (policyLine ? '<div class="nhcx-cell-meta" title="Policy / Member ID"><i class="bi bi-credit-card-2-front me-1"></i>' + esc(policyLine) + '</div>' : '');
 
             var amountVal = row.amount !== undefined && row.amount !== null
                 ? row.amount
@@ -713,10 +739,8 @@ $csrfTokenName   = csrf_token();
                 amountHtml += '<div class="text-success" style="font-size:11px;">Appr: ' + fmtMoney(row.approved_amount) + '</div>';
             }
 
-            var expAdm = row.expected_admission_date || row.exp_admission || row.planned_admission_date || row.admission_date || '—';
-
             var primary = resolvePrimaryAction(row);
-            var actionBtns = '<div class="d-flex align-items-center gap-1 flex-nowrap">';
+            var actionBtns = '<div class="d-flex flex-wrap align-items-center gap-1">';
             if (primary && caseId !== '') {
                 actionBtns +=
                     '<button type="button" class="btn btn-sm ' + primary.cls + ' text-nowrap nhcx-ws-primary-act"' +
@@ -727,7 +751,7 @@ $csrfTokenName   = csrf_token();
                     '</button>';
             }
 
-            actionBtns += '<div class="btn-group btn-group-sm" role="group">';
+            actionBtns += '<div class="btn-group btn-group-sm nhcx-ws-quick-btns" role="group">';
             if (caseId !== '') {
                 actionBtns +=
                     '<button type="button" class="btn btn-outline-secondary nhcx-ws-open-details"' +
@@ -749,12 +773,9 @@ $csrfTokenName   = csrf_token();
             return '<tr data-case-id="' + esc(caseId) + '">' +
                 '<td class="text-center text-muted fw-semibold">' + (idx + 1) + '</td>' +
                 '<td>' + patientHtml + '</td>' +
-                '<td>' + refHtml + '</td>' +
-                '<td class="text-nowrap small text-muted">' + esc(dateVal) + '</td>' +
-                '<td>' + schemeHtml + '</td>' +
-                '<td>' + policyHtml + '</td>' +
+                '<td>' + refDateHtml + '</td>' +
+                '<td>' + schemePolicyHtml + '</td>' +
                 '<td class="text-end text-nowrap">' + amountHtml + '</td>' +
-                '<td class="text-nowrap small text-muted">' + esc(expAdm) + '</td>' +
                 '<td>' + renderStatusPill(row) + '</td>' +
                 '<td>' + renderAdmissionPill(row) + '</td>' +
                 '<td>' + actionBtns + '</td>' +
@@ -817,7 +838,7 @@ $csrfTokenName   = csrf_token();
                     errEl.classList.remove('d-none');
                 }
                 if (tbody) {
-                    tbody.innerHTML = '<tr><td colspan="11" class="text-center text-danger py-4">' + esc(msg) + '</td></tr>';
+                    tbody.innerHTML = '<tr><td colspan="8" class="text-center text-danger py-4">' + esc(msg) + '</td></tr>';
                 }
                 return;
             }
@@ -847,7 +868,7 @@ $csrfTokenName   = csrf_token();
                 errEl.classList.remove('d-none');
             }
             if (tbody) {
-                tbody.innerHTML = '<tr><td colspan="11" class="text-center text-danger py-4">Unable to reach workspace endpoint.</td></tr>';
+                tbody.innerHTML = '<tr><td colspan="8" class="text-center text-danger py-4">Unable to reach workspace endpoint.</td></tr>';
             }
         })
         .finally(function () {

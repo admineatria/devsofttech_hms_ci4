@@ -78,108 +78,143 @@ class NhcxWorkspace extends BaseController
     }
 
     /**
-     * Route: GET nhcx/api/case/(:num)/snapshot
+     * Route: GET nhcx/api/case/(:segment)/snapshot
      * Proxies: GET /api/v3/nhcx/case/{id}/snapshot
      */
-    public function caseSnapshot(int $id): ResponseInterface
+    public function caseSnapshot(string $id): ResponseInterface
     {
         $denied = $this->authorizeAccess(true);
         if ($denied !== null) {
             return $denied;
         }
 
-        return $this->proxyJsonRequest('GET', '/api/v3/nhcx/case/' . $id . '/snapshot');
+        $encodedId = $this->encodeCaseId($id);
+        if ($encodedId === null) {
+            return $this->jsonError(400, 'Invalid case ID.');
+        }
+
+        return $this->proxyJsonRequest('GET', '/api/v3/nhcx/case/' . $encodedId . '/snapshot');
     }
 
     /**
-     * Route: GET nhcx/api/case/(:num)/history
+     * Route: GET nhcx/api/case/(:segment)/history
      * Proxies: GET /api/v3/nhcx/case/{id}/history
      */
-    public function caseHistory(int $id): ResponseInterface
+    public function caseHistory(string $id): ResponseInterface
     {
         $denied = $this->authorizeAccess(true);
         if ($denied !== null) {
             return $denied;
         }
 
-        return $this->proxyJsonRequest('GET', '/api/v3/nhcx/case/' . $id . '/history');
+        $encodedId = $this->encodeCaseId($id);
+        if ($encodedId === null) {
+            return $this->jsonError(400, 'Invalid case ID.');
+        }
+
+        return $this->proxyJsonRequest('GET', '/api/v3/nhcx/case/' . $encodedId . '/history');
     }
 
     /**
-     * Route: POST nhcx/api/case/(:num)/discard
+     * Route: POST nhcx/api/case/(:segment)/discard
      * Proxies: POST /api/v3/nhcx/case/{id}/discard
      */
-    public function caseDiscard(int $id): ResponseInterface
+    public function caseDiscard(string $id): ResponseInterface
     {
         $denied = $this->authorizeAccess(true);
         if ($denied !== null) {
             return $denied;
         }
 
+        $encodedId = $this->encodeCaseId($id);
+        if ($encodedId === null) {
+            return $this->jsonError(400, 'Invalid case ID.');
+        }
+
         $payload = $this->readRequestPayload();
 
-        return $this->proxyJsonRequest('POST', '/api/v3/nhcx/case/' . $id . '/discard', $payload);
+        return $this->proxyJsonRequest('POST', '/api/v3/nhcx/case/' . $encodedId . '/discard', $payload);
     }
 
     /**
-     * Route: POST nhcx/api/case/(:num)/kyc/search
+     * Route: POST nhcx/api/case/(:segment)/kyc/search
      * Proxies: POST /api/v3/nhcx/case/{id}/kyc/search
      */
-    public function kycSearch(int $id): ResponseInterface
+    public function kycSearch(string $id): ResponseInterface
     {
         $denied = $this->authorizeAccess(true);
         if ($denied !== null) {
             return $denied;
         }
 
+        $encodedId = $this->encodeCaseId($id);
+        if ($encodedId === null) {
+            return $this->jsonError(400, 'Invalid case ID.');
+        }
+
         $payload = $this->readRequestPayload();
 
-        return $this->proxyJsonRequest('POST', '/api/v3/nhcx/case/' . $id . '/kyc/search', $payload);
+        return $this->proxyJsonRequest('POST', '/api/v3/nhcx/case/' . $encodedId . '/kyc/search', $payload);
     }
 
     /**
-     * Route: POST nhcx/api/case/(:num)/kyc/otp/generate
+     * Route: POST nhcx/api/case/(:segment)/kyc/otp/generate
      * Proxies: POST /api/v3/nhcx/case/{id}/kyc/otp/generate
      */
-    public function kycOtpGenerate(int $id): ResponseInterface
+    public function kycOtpGenerate(string $id): ResponseInterface
     {
         $denied = $this->authorizeAccess(true);
         if ($denied !== null) {
             return $denied;
         }
 
+        $encodedId = $this->encodeCaseId($id);
+        if ($encodedId === null) {
+            return $this->jsonError(400, 'Invalid case ID.');
+        }
+
         $payload = $this->readRequestPayload();
 
-        return $this->proxyJsonRequest('POST', '/api/v3/nhcx/case/' . $id . '/kyc/otp/generate', $payload);
+        return $this->proxyJsonRequest('POST', '/api/v3/nhcx/case/' . $encodedId . '/kyc/otp/generate', $payload);
     }
 
     /**
-     * Route: POST nhcx/api/case/(:num)/kyc/otp/verify
+     * Route: POST nhcx/api/case/(:segment)/kyc/otp/verify
      * Proxies: POST /api/v3/nhcx/case/{id}/kyc/otp/verify
      */
-    public function kycOtpVerify(int $id): ResponseInterface
+    public function kycOtpVerify(string $id): ResponseInterface
     {
         $denied = $this->authorizeAccess(true);
         if ($denied !== null) {
             return $denied;
         }
 
+        $encodedId = $this->encodeCaseId($id);
+        if ($encodedId === null) {
+            return $this->jsonError(400, 'Invalid case ID.');
+        }
+
         $payload = $this->readRequestPayload();
 
-        return $this->proxyJsonRequest('POST', '/api/v3/nhcx/case/' . $id . '/kyc/otp/verify', $payload);
+        return $this->proxyJsonRequest('POST', '/api/v3/nhcx/case/' . $encodedId . '/kyc/otp/verify', $payload);
     }
 
     /**
-     * Route: POST nhcx/api/case/(:num)/kyc/direct
+     * Route: POST nhcx/api/case/(:segment)/kyc/direct
      * Proxies: POST /api/v3/nhcx/case/{id}/kyc/direct
      *
      * Supports BOTH JSON and multipart/form-data (with optional uploaded consent_file).
      */
-    public function kycDirect(int $id): ResponseInterface
+    public function kycDirect(string $id): ResponseInterface
     {
         $denied = $this->authorizeAccess(true);
         if ($denied !== null) {
             return $denied;
+        }
+
+        $encodedId = $this->encodeCaseId($id);
+        if ($encodedId === null) {
+            return $this->jsonError(400, 'Invalid case ID.');
         }
 
         $contentType = strtolower($this->request->getHeaderLine('Content-Type'));
@@ -202,25 +237,30 @@ class NhcxWorkspace extends BaseController
                 );
             }
 
-            return $this->proxyMultipartRequest('/api/v3/nhcx/case/' . $id . '/kyc/direct', $postFields);
+            return $this->proxyMultipartRequest('/api/v3/nhcx/case/' . $encodedId . '/kyc/direct', $postFields);
         }
 
         $payload = $this->readRequestPayload();
 
-        return $this->proxyJsonRequest('POST', '/api/v3/nhcx/case/' . $id . '/kyc/direct', $payload);
+        return $this->proxyJsonRequest('POST', '/api/v3/nhcx/case/' . $encodedId . '/kyc/direct', $payload);
     }
 
     /**
-     * Route: POST nhcx/api/case/(:num)/documents/upload
+     * Route: POST nhcx/api/case/(:segment)/documents/upload
      * Proxies: POST /api/v3/nhcx/case/{id}/documents/upload
      *
      * Multipart/form-data: file, doc_code, doc_title, stage
      */
-    public function uploadDocument(int $id): ResponseInterface
+    public function uploadDocument(string $id): ResponseInterface
     {
         $denied = $this->authorizeAccess(true);
         if ($denied !== null) {
             return $denied;
+        }
+
+        $encodedId = $this->encodeCaseId($id);
+        if ($encodedId === null) {
+            return $this->jsonError(400, 'Invalid case ID.');
         }
 
         $file = $this->request->getFile('file');
@@ -242,37 +282,47 @@ class NhcxWorkspace extends BaseController
             $file->getClientName()
         );
 
-        return $this->proxyMultipartRequest('/api/v3/nhcx/case/' . $id . '/documents/upload', $postFields);
+        return $this->proxyMultipartRequest('/api/v3/nhcx/case/' . $encodedId . '/documents/upload', $postFields);
     }
 
     /**
-     * Route: POST nhcx/api/case/(:num)/share-fhir-record
+     * Route: POST nhcx/api/case/(:segment)/share-fhir-record
      * Proxies: POST /api/v3/nhcx/case/{id}/share-fhir-record
      */
-    public function shareFhirRecord(int $id): ResponseInterface
+    public function shareFhirRecord(string $id): ResponseInterface
     {
         $denied = $this->authorizeAccess(true);
         if ($denied !== null) {
             return $denied;
         }
 
+        $encodedId = $this->encodeCaseId($id);
+        if ($encodedId === null) {
+            return $this->jsonError(400, 'Invalid case ID.');
+        }
+
         $payload = $this->readRequestPayload();
 
-        return $this->proxyJsonRequest('POST', '/api/v3/nhcx/case/' . $id . '/share-fhir-record', $payload);
+        return $this->proxyJsonRequest('POST', '/api/v3/nhcx/case/' . $encodedId . '/share-fhir-record', $payload);
     }
 
     /**
-     * Route: POST nhcx/api/case/(:num)/wizard/save
+     * Route: POST nhcx/api/case/(:segment)/wizard/save
      * Proxies: POST /api/v3/nhcx/case/{id}/wizard/save
      *
      * Server-side guardrail: if mode is 'preauth' or 'enhancement', strip
      * 'discharge_date' and 'treatment_stage_at_discharge' from the forwarded JSON payload.
      */
-    public function wizardSave(int $id): ResponseInterface
+    public function wizardSave(string $id): ResponseInterface
     {
         $denied = $this->authorizeAccess(true);
         if ($denied !== null) {
             return $denied;
+        }
+
+        $encodedId = $this->encodeCaseId($id);
+        if ($encodedId === null) {
+            return $this->jsonError(400, 'Invalid case ID.');
         }
 
         $payload = $this->readRequestPayload();
@@ -282,7 +332,7 @@ class NhcxWorkspace extends BaseController
             unset($payload['discharge_date'], $payload['treatment_stage_at_discharge']);
         }
 
-        return $this->proxyJsonRequest('POST', '/api/v3/nhcx/case/' . $id . '/wizard/save', $payload);
+        return $this->proxyJsonRequest('POST', '/api/v3/nhcx/case/' . $encodedId . '/wizard/save', $payload);
     }
 
     /**
@@ -377,7 +427,7 @@ class NhcxWorkspace extends BaseController
             $statusCode = $res->getStatusCode();
             $body       = (string) $res->getBody();
 
-            return $this->buildProxyResponse($statusCode, $body);
+            return $this->buildProxyResponse($statusCode, $body, $path);
         } catch (\Throwable $e) {
             log_message('error', '[NhcxWorkspace::proxyJsonRequest] {method} {path} failed: {msg}', [
                 'method' => $method,
@@ -445,22 +495,81 @@ class NhcxWorkspace extends BaseController
             );
         }
 
-        return $this->buildProxyResponse($statusCode, (string) $body);
+        return $this->buildProxyResponse($statusCode, (string) $body, $path);
+    }
+
+    /**
+     * Trims and URL-encodes a case identifier segment so both numeric and
+     * non-numeric IDs (e.g. eligible case IDs, UUIDs) proxy safely.
+     */
+    private function encodeCaseId(string $id): ?string
+    {
+        $clean = trim($id);
+        if ($clean === '' || str_contains($clean, '/') || str_contains($clean, '\\')) {
+            return null;
+        }
+
+        return rawurlencode($clean);
     }
 
     /**
      * Formats upstream response as JSON and attaches refreshed X-CSRF-TOKEN header
      * so csrf-guard.js stays synchronized across SPA requests.
+     *
+     * When upstream returns 4xx/5xx with an empty or non-JSON body, returns a
+     * structured JSON error object (never leaking credentials).
      */
-    private function buildProxyResponse(int $statusCode, string $body): ResponseInterface
+    private function buildProxyResponse(int $statusCode, string $body, string $path = ''): ResponseInterface
     {
+        $httpCode = $statusCode > 0 ? $statusCode : 502;
+        $trimmed  = trim($body);
+        $decoded  = $trimmed !== '' ? json_decode($trimmed, true) : null;
+        $isJson   = is_array($decoded);
+
+        if ($httpCode >= 400) {
+            log_message('warning', '[NhcxWorkspace::buildProxyResponse] Upstream HTTP {code} on {path} (json={isJson})', [
+                'code'   => $httpCode,
+                'path'   => $path !== '' ? $path : 'unknown',
+                'isJson' => $isJson ? 'yes' : 'no',
+            ]);
+
+            if (! $isJson) {
+                $detail = $httpCode === 404
+                    ? 'Requested NHCX case or endpoint was not found on ABDM Bridge (HTTP 404).'
+                    : 'ABDM Bridge returned HTTP ' . $httpCode . '.';
+
+                return $this->response
+                    ->setStatusCode($httpCode)
+                    ->setHeader(csrf_header(), csrf_hash())
+                    ->setJSON([
+                        'status'          => 'error',
+                        'message'         => $detail,
+                        'upstream_status' => $httpCode,
+                        'csrf_hash'       => csrf_hash(),
+                    ]);
+            }
+
+            if (! isset($decoded['status'])) {
+                $decoded['status'] = 'error';
+            }
+            if (! isset($decoded['message']) || trim((string) $decoded['message']) === '') {
+                $decoded['message'] = 'ABDM Bridge returned HTTP ' . $httpCode . '.';
+            }
+            $decoded['upstream_status'] = $httpCode;
+
+            return $this->response
+                ->setStatusCode($httpCode)
+                ->setHeader(csrf_header(), csrf_hash())
+                ->setJSON($decoded);
+        }
+
         $response = $this->response
-            ->setStatusCode($statusCode > 0 ? $statusCode : 502)
+            ->setStatusCode($httpCode)
             ->setHeader(csrf_header(), csrf_hash())
             ->setContentType('application/json');
 
-        if (trim($body) === '') {
-            return $response->setBody(json_encode(['status' => $statusCode >= 200 && $statusCode < 300 ? 'ok' : 'error']));
+        if ($trimmed === '') {
+            return $response->setBody(json_encode(['status' => 'ok']));
         }
 
         return $response->setBody($body);
