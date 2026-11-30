@@ -164,6 +164,16 @@
                 <label class="form-label">Pharmacy GST</label>
                 <input type="text" class="form-control" id="pharmacy_gst" value="<?= esc($pharmacy_gst ?? '') ?>" placeholder="GSTIN">
             </div>
+            <div class="col-md-6">
+                <label class="form-label">Pharmacy Drug License (DL No.)</label>
+                <input type="text" class="form-control" id="pharmacy_dl" value="<?= esc($pharmacy_dl ?? '') ?>" placeholder="e.g. UK-20B/12345, 21B/12346">
+                <div class="form-text">Used on Pharmacy Bills / Procurement headers (<code>H_Med_DL</code> / <code>M_DL_NO</code>).</div>
+            </div>
+            <div class="col-md-6">
+                <label class="form-label">Pharmacy ABDM HFR ID</label>
+                <input type="text" class="form-control" id="pharmacy_hfr_id" value="<?= esc($pharmacy_hfr_id ?? '') ?>" placeholder="e.g. IN0510000123">
+                <div class="form-text">ABDM Health Facility Registry (HFR) ID for the Pharmacy (<code>H_Med_HFR_ID</code>).</div>
+            </div>
             <div class="col-md-7">
                 <label class="form-label">Pharmacy Logo</label>
                 <input type="file" class="form-control" id="pharmacy_logo" accept=".png,.jpg,.jpeg,.webp">
@@ -269,6 +279,8 @@
         fd.append('pharmacy_address', ($('#pharmacy_address').val() || '').trim());
         fd.append('pharmacy_phone', ($('#pharmacy_phone').val() || '').trim());
         fd.append('pharmacy_gst', ($('#pharmacy_gst').val() || '').trim());
+        fd.append('pharmacy_dl', ($('#pharmacy_dl').val() || '').trim());
+        fd.append('pharmacy_hfr_id', ($('#pharmacy_hfr_id').val() || '').trim());
         fd.append(csrf.name, csrf.value);
 
         var fileInput = document.getElementById('hospital_logo');

@@ -53,6 +53,10 @@ class HospitalProfile extends BaseController
             'pharmacy_address' => $this->readSettingValue('H_Med_address_1'),
             'pharmacy_phone' => $this->readSettingValue('H_Med_phone_No'),
             'pharmacy_gst' => $this->readSettingValue('H_Med_GST'),
+            'pharmacy_dl' => $this->readSettingValue('H_Med_DL') !== ''
+                ? $this->readSettingValue('H_Med_DL')
+                : $this->readSettingValue('M_DL_NO'),
+            'pharmacy_hfr_id' => $this->readSettingValue('H_Med_HFR_ID'),
             'pharmacy_logo' => $pharmacyLogo,
             'pharmacy_logo_url' => $pharmacyLogo !== '' ? base_url('assets/images/' . rawurlencode($pharmacyLogo)) : '',
             'sidebar_auto_hide_seconds' => $this->readSettingValue('SIDEBAR_AUTO_HIDE_SECONDS') !== ''
@@ -101,6 +105,8 @@ class HospitalProfile extends BaseController
         $pharmacyAddress = trim((string) $this->request->getPost('pharmacy_address'));
         $pharmacyPhone = trim((string) $this->request->getPost('pharmacy_phone'));
         $pharmacyGst = trim((string) $this->request->getPost('pharmacy_gst'));
+        $pharmacyDl = trim((string) $this->request->getPost('pharmacy_dl'));
+        $pharmacyHfrId = strtoupper(trim((string) $this->request->getPost('pharmacy_hfr_id')));
         $sidebarAutoHideSecondsRaw = trim((string) $this->request->getPost('sidebar_auto_hide_seconds'));
         $sidebarAutoHideSeconds = $sidebarAutoHideSecondsRaw === '' ? 7 : (int) $sidebarAutoHideSecondsRaw;
         $idleLogoffRaw = trim((string) $this->request->getPost('idle_logoff_minutes'));
@@ -121,6 +127,15 @@ class HospitalProfile extends BaseController
             return $this->response->setJSON([
                 'update' => 0,
                 'error_text' => 'HFR ID format is invalid. Use alphanumeric characters with / or -',
+                'csrfName' => csrf_token(),
+                'csrfHash' => csrf_hash(),
+            ]);
+        }
+
+        if ($pharmacyHfrId !== '' && preg_match('/^[A-Z0-9\/-]{6,40}$/', $pharmacyHfrId) !== 1) {
+            return $this->response->setJSON([
+                'update' => 0,
+                'error_text' => 'Pharmacy ABDM HFR ID format is invalid. Use alphanumeric characters with / or -',
                 'csrfName' => csrf_token(),
                 'csrfHash' => csrf_hash(),
             ]);
@@ -176,6 +191,13 @@ class HospitalProfile extends BaseController
             $savedCount++;
         }
         if ($this->upsertSettingValue('H_Med_GST', $pharmacyGst)) {
+            $savedCount++;
+        }
+        if ($this->upsertSettingValue('H_Med_DL', $pharmacyDl)) {
+            $savedCount++;
+        }
+        $this->upsertSettingValue('M_DL_NO', $pharmacyDl);
+        if ($this->upsertSettingValue('H_Med_HFR_ID', $pharmacyHfrId)) {
             $savedCount++;
         }
         if ($this->upsertSettingValue('SIDEBAR_AUTO_HIDE_SECONDS', (string) $sidebarAutoHideSeconds)) {
