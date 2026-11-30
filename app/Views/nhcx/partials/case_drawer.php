@@ -142,7 +142,8 @@ $caseApiBaseUrl = base_url('nhcx/api/case');
         caseId: null,
         activeTab: 'details',
         loadedDetailsFor: null,
-        loadedHistoryFor: null
+        loadedHistoryFor: null,
+        rowFallback: null
     };
 
     function esc(str) {
@@ -206,6 +207,86 @@ $caseApiBaseUrl = base_url('nhcx/api/case');
         }
     }
 
+    function collectSources(snap, rowFallback) {
+        var list = [];
+        var add = function (obj) {
+            if (obj && typeof obj === 'object' && !Array.isArray(obj) && list.indexOf(obj) === -1) {
+                list.push(obj);
+            }
+        };
+        if (snap && typeof snap === 'object') {
+            add(snap);
+            var subKeys = [
+                'wizard_draft', 'draft', 'wizard', 'form', 'form_data', 'preauth',
+                'case', 'claim', 'claim_data', 'policy', 'coverage', 'insurance',
+                'patient', 'beneficiary', 'kyc', 'admission', 'clinical', 'doctor'
+            ];
+            subKeys.forEach(function (k) { add(snap[k]); });
+            var nestedParents = [snap.case, snap.claim, snap.wizard_draft, snap.draft, snap.wizard, snap.form];
+            nestedParents.forEach(function (parent) {
+                if (parent && typeof parent === 'object' && !Array.isArray(parent)) {
+                    ['policy', 'coverage', 'insurance', 'patient', 'beneficiary', 'kyc', 'admission', 'clinical', 'doctor'].forEach(function (k) {
+                        add(parent[k]);
+                    });
+                }
+            });
+        }
+        add(rowFallback);
+        return list;
+    }
+
+    function pickVal(sources, keys) {
+        for (var i = 0; i < sources.length; i++) {
+            var src = sources[i];
+            for (var j = 0; j < keys.length; j++) {
+                var val = src[keys[j]];
+                if (val !== undefined && val !== null && val !== '' && typeof val !== 'object') {
+                    return val;
+                }
+            }
+        }
+        return '';
+    }
+
+    function pickObj(sources, keys) {
+        for (var i = 0; i < sources.length; i++) {
+            var src = sources[i];
+            for (var j = 0; j < keys.length; j++) {
+                var val = src[keys[j]];
+                if (val && typeof val === 'object' && !Array.isArray(val)) {
+                    return val;
+                }
+            }
+        }
+        return null;
+    }
+
+    function pickArr(sources, keys) {
+        for (var i = 0; i < sources.length; i++) {
+            var src = sources[i];
+            for (var j = 0; j < keys.length; j++) {
+                var val = src[keys[j]];
+                if (Array.isArray(val) && val.length > 0) {
+                    return val;
+                }
+            }
+        }
+        return [];
+    }
+
+    function pickFlag(sources, keys) {
+        for (var i = 0; i < sources.length; i++) {
+            var src = sources[i];
+            for (var j = 0; j < keys.length; j++) {
+                var val = src[keys[j]];
+                if (val === true || val === 1 || val === '1' || val === 'true' || val === 'yes' || val === 'Y') {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     function renderSnapshot(snap) {
         var pane = document.getElementById('nhcxDrawerPaneDetails');
         var titleEl = document.getElementById('nhcxCaseDrawerTitle');
@@ -213,19 +294,16 @@ $caseApiBaseUrl = base_url('nhcx/api/case');
         if (!pane) return;
 
         snap = snap || {};
-        var c = snap.case || snap.claim || snap;
-        var patient = snap.patient || c.patient || {};
-        var policy = snap.policy || c.policy || {};
-        var clinical = snap.clinical || c.clinical || {};
-        var admission = snap.admission || c.admission || {};
-        var kyc = snap.kyc || c.kyc || {};
-        var procedures = snap.procedures || c.procedures || [];
-        var documents = snap.documents || c.documents || [];
-        var questionnaire = snap.questionnaire || c.questionnaire || null;
+        var sources = collectSources(snap, drawerState.rowFallback);
+        var procedures = pickArr(sources, ['procedures', 'packages', 'items']);
+        var documents = pickArr(sources, ['documents', 'attachments']);
+        var questionnaire = pickObj(sources, ['questionnaire', 'questionnaires']);
+        var statusBadge = pickObj(sources, ['status_badge']);
 
-        var patientName = patient.beneficiary_name || patient.patient_name || patient.name || c.beneficiary_name || c.patient_name || ('Case #' + drawerState.caseId);
-        var claimNo = c.claim_no || policy.claim_no || '';
-        var scheme = c.scheme_code || c.scheme || policy.scheme_code || policy.scheme || '';
+        var patientName = pickVal(sources, ['beneficiary_name', 'patient_name', 'name']) || ('Case #' + drawerState.caseId);
+        var claimNo = pickVal(sources, ['claim_no', 'ref_no']);
+        var scheme = pickVal(sources, ['scheme_code', 'scheme', 'scheme_name']);
+        var payerRef = pickVal(sources, ['payer_ref', 'payer_reference']);
 
         if (titleEl) {
             titleEl.innerHTML = '<i class="bi bi-file-earmark-medical me-1"></i>' + esc(patientName);
@@ -234,13 +312,13 @@ $caseApiBaseUrl = base_url('nhcx/api/case');
             var subParts = [];
             if (scheme) subParts.push('<span class="badge bg-primary-subtle text-primary border border-primary-subtle">' + esc(scheme) + '</span>');
             if (claimNo) subParts.push('<code>' + esc(claimNo) + '</code>');
-            if (c.status_badge) subParts.push(renderBadge(c.status_badge));
+            if (statusBadge) subParts.push(renderBadge(statusBadge));
             if (subParts.length === 0) subParts.push('Case #' + esc(drawerState.caseId));
             subEl.innerHTML = subParts.join(' &middot; ');
         }
 
         // 1. Patient & KYC Section
-        var kycVerified = Boolean(kyc.preauth_verified || kyc.verified || c.preauth_verified);
+        var kycVerified = pickFlag(sources, ['preauth_verified', 'kyc_verified', 'verified']);
         var kycBadge = kycVerified
             ? '<span class="badge bg-success-subtle text-success border border-success-subtle"><i class="bi bi-patch-check-fill me-1"></i>KYC Verified</span>'
             : '<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle"><i class="bi bi-exclamation-circle me-1"></i>KYC Pending</span>';
@@ -254,44 +332,49 @@ $caseApiBaseUrl = base_url('nhcx/api/case');
             '<div class="nhcx-drawer-section-body">' +
                 '<div class="row">' +
                     kvCol('Beneficiary / Patient Name', patientName, 'col-6 col-md-4') +
-                    kvCol('UHID / Patient Code', patient.uhid || patient.p_code || c.uhid || c.p_code) +
-                    kvCol('ABHA Number', patient.abha_number || patient.abha_id || c.abha_number) +
-                    kvCol('Gender', patient.gender || patient.patient_gender || c.patient_gender) +
-                    kvCol('DOB / Age', patient.dob || patient.patient_dob || patient.age || c.patient_dob) +
-                    kvCol('Mobile', patient.mobile || patient.patient_mobile || c.patient_mobile) +
-                    kvCol('Address', patient.address || patient.patient_address || c.patient_address, 'col-12') +
+                    kvCol('UHID / Patient Code', pickVal(sources, ['uhid', 'p_code', 'patient_code'])) +
+                    kvCol('ABHA Number', pickVal(sources, ['abha_number', 'abha_no', 'abha_id'])) +
+                    kvCol('Gender', pickVal(sources, ['patient_gender', 'gender', 'sex'])) +
+                    kvCol('DOB / Age', pickVal(sources, ['patient_dob', 'dob', 'date_of_birth', 'age'])) +
+                    kvCol('Mobile', pickVal(sources, ['patient_mobile', 'mobile', 'phone'])) +
+                    kvCol('Address', pickVal(sources, ['patient_address', 'address']), 'col-12') +
                 '</div>' +
             '</div>' +
         '</div>';
 
         // 2. Policy, Admission & Financial Summary
-        var admStateLabel = c.admission_state_label || admission.admission_state_label || admission.admission_type || c.admission_type || '';
+        var admStateLabel = pickVal(sources, ['admission_state_label', 'admission_type', 'admission_state']);
+        var claimedAmt = pickVal(sources, ['claimed_amount', 'amount', 'total_amount']);
+        var approvedAmt = pickVal(sources, ['approved_amount']);
+        var paidAmt = pickVal(sources, ['paid_amount']);
+        var balanceAmt = pickVal(sources, ['balance_amount']);
+
         html += '<div class="nhcx-drawer-section">' +
             '<div class="nhcx-drawer-section-hdr">' +
                 '<span><i class="bi bi-shield-check me-1 text-success"></i>Policy, Admission &amp; Financials</span>' +
-                (c.payer_ref ? '<span class="small text-muted">Payer Ref: <code>' + esc(c.payer_ref) + '</code></span>' : '') +
+                (payerRef ? '<span class="small text-muted">Payer Ref: <code>' + esc(payerRef) + '</code></span>' : '') +
             '</div>' +
             '<div class="nhcx-drawer-section-body">' +
                 '<div class="row">' +
                     kvCol('Scheme', scheme) +
-                    kvCol('Payer / Insurer', policy.payer_name || c.payer_name || c.tpa_name) +
-                    kvCol('Policy / Member ID', policy.policy_no || policy.member_id || c.policy_no || c.member_id || c.pmjay_id) +
+                    kvCol('Payer / Insurer', pickVal(sources, ['payer_name', 'payer', 'tpa_name', 'insurer_name'])) +
+                    kvCol('Policy / Member ID', pickVal(sources, ['policy_number', 'policy_no', 'member_id', 'pmjay_id', 'policy_id', 'card_no', 'beneficiary_id'])) +
                     kvCol('Admission Status / Type', admStateLabel) +
-                    kvCol('Admission Date', admission.admission_date || c.admission_date || c.expected_admission_date || c.admission_state_date) +
-                    kvCol('Discharge Date', admission.discharge_date || c.discharge_date) +
+                    kvCol('Admission Date', pickVal(sources, ['admission_date', 'expected_admission_date', 'exp_admission', 'admission_state_date'])) +
+                    kvCol('Discharge Date', pickVal(sources, ['discharge_date'])) +
                 '</div>' +
                 '<div class="row g-2 mt-1 pt-2 border-top">' +
                     '<div class="col-6 col-md-3"><div class="p-2 rounded bg-light border text-center">' +
-                        '<div class="nhcx-kv-label">Claimed</div><div class="fw-bold text-dark">' + fmtMoney(c.claimed_amount !== undefined ? c.claimed_amount : c.amount) + '</div>' +
+                        '<div class="nhcx-kv-label">Claimed</div><div class="fw-bold text-dark">' + fmtMoney(claimedAmt) + '</div>' +
                     '</div></div>' +
                     '<div class="col-6 col-md-3"><div class="p-2 rounded bg-success-subtle border border-success-subtle text-center">' +
-                        '<div class="nhcx-kv-label text-success">Approved</div><div class="fw-bold text-success">' + fmtMoney(c.approved_amount) + '</div>' +
+                        '<div class="nhcx-kv-label text-success">Approved</div><div class="fw-bold text-success">' + fmtMoney(approvedAmt) + '</div>' +
                     '</div></div>' +
                     '<div class="col-6 col-md-3"><div class="p-2 rounded bg-info-subtle border border-info-subtle text-center">' +
-                        '<div class="nhcx-kv-label text-info-emphasis">Paid</div><div class="fw-bold text-info-emphasis">' + fmtMoney(c.paid_amount) + '</div>' +
+                        '<div class="nhcx-kv-label text-info-emphasis">Paid</div><div class="fw-bold text-info-emphasis">' + fmtMoney(paidAmt) + '</div>' +
                     '</div></div>' +
                     '<div class="col-6 col-md-3"><div class="p-2 rounded bg-light border text-center">' +
-                        '<div class="nhcx-kv-label">Balance</div><div class="fw-bold text-danger">' + fmtMoney(c.balance_amount) + '</div>' +
+                        '<div class="nhcx-kv-label">Balance</div><div class="fw-bold text-danger">' + fmtMoney(balanceAmt) + '</div>' +
                     '</div></div>' +
                 '</div>' +
             '</div>' +
@@ -299,10 +382,19 @@ $caseApiBaseUrl = base_url('nhcx/api/case');
 
         // 3. Clinical Information
         var flags = [];
-        if (clinical.flag_accident || c.flag_accident) flags.push('Accident / RTA');
-        if (clinical.flag_substance || c.flag_substance) flags.push('Substance Abuse');
-        if (clinical.flag_mlc || c.flag_mlc) flags.push('MLC');
-        if (clinical.flag_maternity || c.flag_maternity) flags.push('Maternity');
+        if (pickFlag(sources, ['flag_accident', 'is_accident'])) flags.push('Accident / RTA');
+        if (pickFlag(sources, ['flag_substance', 'is_substance'])) flags.push('Substance Abuse');
+        if (pickFlag(sources, ['flag_mlc', 'is_mlc'])) flags.push('MLC');
+        if (pickFlag(sources, ['flag_maternity', 'is_maternity'])) flags.push('Maternity');
+
+        var regQual = [
+            pickVal(sources, ['doctor_reg_no', 'reg_no']),
+            pickVal(sources, ['doctor_qual', 'qualification'])
+        ].filter(Boolean).join(' · ');
+        var durOnset = [
+            pickVal(sources, ['complaint_dur', 'duration']),
+            pickVal(sources, ['complaint_onset', 'onset'])
+        ].filter(Boolean).join(' · ');
 
         html += '<div class="nhcx-drawer-section">' +
             '<div class="nhcx-drawer-section-hdr">' +
@@ -310,11 +402,11 @@ $caseApiBaseUrl = base_url('nhcx/api/case');
             '</div>' +
             '<div class="nhcx-drawer-section-body">' +
                 '<div class="row">' +
-                    kvCol('Treating Doctor', clinical.doctor_name || c.doctor_name) +
-                    kvCol('Doctor HPR ID', clinical.doctor_hpr_id || c.doctor_hpr_id) +
-                    kvCol('Reg. No / Qual.', [clinical.doctor_reg_no || c.doctor_reg_no, clinical.doctor_qual || c.doctor_qual].filter(Boolean).join(' · ')) +
-                    kvCol('Chief Complaint', clinical.complaint || c.complaint, 'col-12 col-md-6') +
-                    kvCol('Duration / Onset', [clinical.complaint_dur || c.complaint_dur, clinical.complaint_onset || c.complaint_onset].filter(Boolean).join(' · '), 'col-12 col-md-6') +
+                    kvCol('Treating Doctor', pickVal(sources, ['doctor_name', 'treating_doctor'])) +
+                    kvCol('Doctor HPR ID', pickVal(sources, ['doctor_hpr_id', 'hpr_id'])) +
+                    kvCol('Reg. No / Qual.', regQual) +
+                    kvCol('Chief Complaint', pickVal(sources, ['complaint', 'chief_complaint']), 'col-12 col-md-6') +
+                    kvCol('Duration / Onset', durOnset, 'col-12 col-md-6') +
                     kvCol('Clinical Flags', flags.length ? flags.join(', ') : 'None', 'col-12') +
                 '</div>' +
             '</div>' +
@@ -575,11 +667,12 @@ $caseApiBaseUrl = base_url('nhcx/api/case');
     }
 
     // Expose global opener
-    window.openNhcxCaseDrawer = function (caseId, tab) {
+    window.openNhcxCaseDrawer = function (caseId, tab, rowFallback) {
         if (caseId === null || caseId === undefined || String(caseId).trim() === '') return;
 
         var isNewCase = String(drawerState.caseId) !== String(caseId);
         drawerState.caseId = caseId;
+        drawerState.rowFallback = (rowFallback && typeof rowFallback === 'object') ? rowFallback : (isNewCase ? null : drawerState.rowFallback);
         if (isNewCase) {
             drawerState.loadedDetailsFor = null;
             drawerState.loadedHistoryFor = null;

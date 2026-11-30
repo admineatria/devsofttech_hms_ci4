@@ -5,6 +5,19 @@ $nhcxCsrfHash    = csrf_hash();
 ?>
 
 <style>
+    #nhcxWizardModal .modal-dialog {
+        max-width: min(1180px, 96vw);
+    }
+    #nhcxWizardModal .modal-body {
+        scroll-behavior: smooth;
+    }
+    #nhcxWizardModal .form-label {
+        font-size: 13px;
+    }
+    #nhcxWizardModal .form-control-sm,
+    #nhcxWizardModal .form-select-sm {
+        font-size: 13px;
+    }
     #nhcxWizardModal .nhcx-stepper {
         display: flex;
         align-items: center;
@@ -151,17 +164,17 @@ $nhcxCsrfHash    = csrf_hash();
     <div class="modal-dialog modal-xl modal-dialog-scrollable">
         <div class="modal-content border-0 shadow-lg">
             <!-- Modal Header -->
-            <div class="modal-header bg-primary text-white py-2 px-3">
-                <div class="d-flex align-items-center gap-2 flex-wrap">
-                    <i class="bi bi-hospital fs-5"></i>
-                    <div>
-                        <h5 class="modal-title mb-0 fs-6 fw-bold" id="nhcxWizardModalLabel">NHCX Pre-Authorization Wizard</h5>
-                        <div class="small opacity-75" id="nhcxWizardSubtitle">Loading case details...</div>
+            <div class="modal-header bg-primary text-white py-2 px-3 d-flex justify-content-between align-items-center gap-2">
+                <div class="d-flex align-items-center gap-2 min-w-0">
+                    <i class="bi bi-hospital fs-5 flex-shrink-0"></i>
+                    <div class="min-w-0">
+                        <h5 class="modal-title mb-0 fs-6 fw-bold text-truncate" id="nhcxWizardModalLabel">NHCX Pre-Authorization Wizard</h5>
+                        <div class="small opacity-75 text-truncate" id="nhcxWizardSubtitle">Loading case details...</div>
                     </div>
                 </div>
-                <div class="d-flex align-items-center gap-2">
+                <div class="d-flex align-items-center gap-2 ms-auto flex-shrink-0">
                     <span class="badge bg-light text-primary fw-semibold text-uppercase" id="nhcxWizardModeBadge">PREAUTH</span>
-                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                    <button type="button" class="btn-close btn-close-white m-0" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
             </div>
 
@@ -1404,49 +1417,146 @@ $nhcxCsrfHash    = csrf_hash();
         updateKycBadges();
     }
 
-    function populateFromSnapshot(raw) {
+    function pickFrom(sources, keys, fallback) {
+        for (var s = 0; s < sources.length; s++) {
+            var val = pick(sources[s], keys, '');
+            if (val !== '' && val !== null && val !== undefined) {
+                return val;
+            }
+        }
+        return fallback !== undefined ? fallback : '';
+    }
+
+    function pickBool(sources, keys) {
+        for (var s = 0; s < sources.length; s++) {
+            var src = sources[s];
+            if (!src || typeof src !== 'object') continue;
+            for (var i = 0; i < keys.length; i++) {
+                var path = keys[i].split('.');
+                var cur = src;
+                var found = true;
+                for (var j = 0; j < path.length; j++) {
+                    if (cur && typeof cur === 'object' && cur[path[j]] !== undefined && cur[path[j]] !== null) {
+                        cur = cur[path[j]];
+                    } else {
+                        found = false;
+                        break;
+                    }
+                }
+                if (found) {
+                    if (cur === true || cur === 1 || cur === '1' || cur === 'true' || cur === 'yes') return true;
+                    if (cur === false || cur === 0 || cur === '0' || cur === 'false' || cur === 'no') return false;
+                }
+            }
+        }
+        return false;
+    }
+
+    function pickArray(sources, keys) {
+        for (var s = 0; s < sources.length; s++) {
+            var val = pick(sources[s], keys, null);
+            if (Array.isArray(val) && val.length > 0) return val;
+        }
+        for (var s2 = 0; s2 < sources.length; s2++) {
+            var val2 = pick(sources[s2], keys, null);
+            if (Array.isArray(val2)) return val2;
+        }
+        return [];
+    }
+
+    function pickObject(sources, keys) {
+        for (var s = 0; s < sources.length; s++) {
+            var val = pick(sources[s], keys, null);
+            if (val && typeof val === 'object' && !Array.isArray(val)) return val;
+        }
+        return {};
+    }
+
+    function populateFromSnapshot(raw, rowFallback) {
         var snap = (raw && typeof raw === 'object') ? (raw.snapshot || raw.data || raw) : {};
         state.snapshot = snap;
+
+        var sources = [
+            snap,
+            snap.wizard_draft,
+            snap.draft,
+            snap.wizard,
+            snap.form,
+            snap.form_data,
+            snap.preauth,
+            snap.case,
+            snap.claim,
+            snap.claim_data,
+            snap.policy,
+            snap.coverage,
+            snap.insurance,
+            snap.patient,
+            snap.beneficiary,
+            snap.kyc,
+            snap.admission,
+            snap.clinical,
+            snap.doctor,
+            rowFallback
+        ].filter(function (s) { return s && typeof s === 'object'; });
 
         state.preauthVerified = (
             snap.preauth_verified === true ||
             snap.preauth_verified === 1 ||
             snap.preauth_verified === '1' ||
-            (snap.kyc && (snap.kyc.verified === true || snap.kyc.preauth_verified === true))
+            (snap.kyc && (snap.kyc.verified === true || snap.kyc.preauth_verified === true)) ||
+            pickBool(sources, ['preauth_verified', 'kyc_verified', 'kyc.verified', 'kyc.preauth_verified'])
         );
         updateKycBadges();
 
-        // Header subtitle
-        var claimNo = pick(snap, ['claim_no', 'policy.claim_no', 'case.claim_no'], 'Case #' + state.caseId);
-        document.getElementById('nhcxWizardSubtitle').textContent = 'Case #' + state.caseId + ' • ' + claimNo;
+        // Header subtitle (never duplicate "Case #X • Case #X")
+        var claimNo = pickFrom(sources, ['claim_no', 'ref_no', 'policy.claim_no', 'case.claim_no', 'claim.claim_no'], '');
+        var caseTag = 'Case #' + state.caseId;
+        var cleanClaimNo = String(claimNo || '').trim();
+        document.getElementById('nhcxWizardSubtitle').textContent = (cleanClaimNo && cleanClaimNo !== caseTag && cleanClaimNo !== String(state.caseId))
+            ? (caseTag + ' • ' + cleanClaimNo)
+            : caseTag;
 
         // Policy summary
-        document.getElementById('nhcxPolScheme').textContent = pick(snap, ['scheme', 'scheme_name', 'policy.scheme'], '-');
-        document.getElementById('nhcxPolPayer').textContent = pick(snap, ['payer', 'payer_name', 'tpa_name', 'policy.payer'], '-');
-        document.getElementById('nhcxPolMemberId').textContent = pick(snap, ['policy_number', 'member_id', 'policy_id', 'policy.member_id', 'policy.policy_number'], '-');
-        document.getElementById('nhcxPolClaimNo').textContent = claimNo || '-';
-        document.getElementById('nhcxPolEntitlement').textContent = pick(snap, ['entitlement', 'entitlement_details', 'sum_insured', 'policy.entitlement'], '-');
+        document.getElementById('nhcxPolScheme').textContent = pickFrom(sources, ['scheme_code', 'scheme', 'scheme_name', 'policy.scheme_code', 'policy.scheme'], '-');
+        document.getElementById('nhcxPolPayer').textContent = pickFrom(sources, ['payer_name', 'payer', 'tpa_name', 'insurer_name', 'policy.payer_name', 'policy.payer'], '-');
+        document.getElementById('nhcxPolMemberId').textContent = pickFrom(sources, ['policy_number', 'policy_no', 'member_id', 'policy_id', 'card_no', 'policy.policy_number', 'policy.member_id'], '-');
+        document.getElementById('nhcxPolClaimNo').textContent = cleanClaimNo || '-';
+
+        var entitlementText = pickFrom(sources, ['entitlement_details', 'entitlement', 'policy.entitlement_details', 'policy.entitlement'], '');
+        if (!entitlementText) {
+            var numEntitlement = pickFrom(sources, ['sum_insured', 'approved_amount', 'claimed_amount', 'policy.sum_insured'], '');
+            if (numEntitlement !== '' && !isNaN(parseFloat(numEntitlement))) {
+                entitlementText = formatCurrency(numEntitlement);
+            }
+        }
+        document.getElementById('nhcxPolEntitlement').textContent = entitlementText || '-';
+
         var statusBadgeEl = document.getElementById('nhcxPolicyStatusBadge');
-        var statusLabel = pick(snap, ['status_badge.label', 'status_label', 'status'], 'Active');
+        var badgeObj = (snap.status_badge && typeof snap.status_badge === 'object')
+            ? snap.status_badge
+            : ((rowFallback && rowFallback.status_badge && typeof rowFallback.status_badge === 'object') ? rowFallback.status_badge : null);
+        var statusLabel = (badgeObj && badgeObj.label)
+            ? badgeObj.label
+            : pickFrom(sources, ['status_badge.label', 'status_label', 'status'], 'Active');
         if (typeof snap.status_badge === 'string' && snap.status_badge) {
             statusLabel = snap.status_badge;
         }
         statusBadgeEl.textContent = String(statusLabel);
-        if (snap.status_badge && typeof snap.status_badge === 'object') {
-            statusBadgeEl.style.backgroundColor = snap.status_badge.bg || '';
-            statusBadgeEl.style.color = snap.status_badge.fg || '';
+        if (badgeObj) {
+            statusBadgeEl.style.backgroundColor = badgeObj.bg || '';
+            statusBadgeEl.style.color = badgeObj.fg || '';
         } else {
             statusBadgeEl.style.backgroundColor = '';
             statusBadgeEl.style.color = '';
         }
 
         // Patient details
-        document.getElementById('nhcxBeneficiaryName').value = pick(snap, ['beneficiary_name', 'patient_name', 'patient.name', 'patient.beneficiary_name'], '');
-        document.getElementById('nhcxPatientGender').value = normalizeGender(pick(snap, ['patient_gender', 'gender', 'patient.gender'], ''));
-        document.getElementById('nhcxPatientDob').value = normalizeDate(pick(snap, ['patient_dob', 'dob', 'patient.dob'], ''));
-        document.getElementById('nhcxAbhaNumber').value = pick(snap, ['abha_number', 'abha_no', 'patient.abha_number'], '');
-        document.getElementById('nhcxPatientMobile').value = pick(snap, ['patient_mobile', 'mobile', 'patient.mobile'], '');
-        document.getElementById('nhcxPatientAddress').value = pick(snap, ['patient_address', 'address', 'patient.address'], '');
+        document.getElementById('nhcxBeneficiaryName').value = pickFrom(sources, ['beneficiary_name', 'patient_name', 'name', 'full_name', 'patient.beneficiary_name', 'patient.name'], '');
+        document.getElementById('nhcxPatientGender').value = normalizeGender(pickFrom(sources, ['patient_gender', 'gender', 'sex', 'patient.gender'], ''));
+        document.getElementById('nhcxPatientDob').value = normalizeDate(pickFrom(sources, ['patient_dob', 'dob', 'date_of_birth', 'patient.dob'], ''));
+        document.getElementById('nhcxAbhaNumber').value = pickFrom(sources, ['abha_number', 'abha_no', 'abha_id', 'healthIdNumber', 'patient.abha_number'], '');
+        document.getElementById('nhcxPatientMobile').value = pickFrom(sources, ['patient_mobile', 'mobile', 'phone', 'contact_no', 'patient.mobile'], '');
+        document.getElementById('nhcxPatientAddress').value = pickFrom(sources, ['patient_address', 'address', 'patient.address'], '');
 
         // Pre-fill KYC identifier convenience
         var abhaPrefill = document.getElementById('nhcxAbhaNumber').value;
@@ -1456,52 +1566,52 @@ $nhcxCsrfHash    = csrf_hash();
         document.getElementById('nhcxKycOtpMobile').value = mobilePrefill || '';
 
         // Admission
-        document.getElementById('nhcxAdmissionType').value = pick(snap, ['admission_type', 'admission.admission_type'], '');
-        document.getElementById('nhcxAdmissionDate').value = normalizeDate(pick(snap, ['admission_date', 'admission.admission_date'], ''));
-        document.getElementById('nhcxExpectedTime').value = pick(snap, ['expected_time', 'admission.expected_time'], '');
+        document.getElementById('nhcxAdmissionType').value = pickFrom(sources, ['admission_type', 'admission.admission_type'], '');
+        document.getElementById('nhcxAdmissionDate').value = normalizeDate(pickFrom(sources, ['admission_date', 'expected_admission_date', 'admission_state_date', 'admission.admission_date'], ''));
+        document.getElementById('nhcxExpectedTime').value = pickFrom(sources, ['expected_time', 'expected_los', 'admission.expected_time'], '');
 
         // Discharge (only populated if claim mode, always cleared otherwise)
         if (state.mode === 'claim') {
-            document.getElementById('nhcxDischargeDate').value = normalizeDate(pick(snap, ['discharge_date', 'admission.discharge_date'], ''));
-            document.getElementById('nhcxTreatmentStageAtDischarge').value = pick(snap, ['treatment_stage_at_discharge', 'admission.treatment_stage_at_discharge'], '');
+            document.getElementById('nhcxDischargeDate').value = normalizeDate(pickFrom(sources, ['discharge_date', 'admission.discharge_date'], ''));
+            document.getElementById('nhcxTreatmentStageAtDischarge').value = pickFrom(sources, ['treatment_stage_at_discharge', 'admission.treatment_stage_at_discharge'], '');
         } else {
             document.getElementById('nhcxDischargeDate').value = '';
             document.getElementById('nhcxTreatmentStageAtDischarge').value = '';
         }
 
         // Clinical
-        document.getElementById('nhcxDoctorName').value = pick(snap, ['doctor_name', 'clinical.doctor_name'], '');
-        document.getElementById('nhcxDoctorHprId').value = pick(snap, ['doctor_hpr_id', 'clinical.doctor_hpr_id'], '');
-        document.getElementById('nhcxDoctorRegNo').value = pick(snap, ['doctor_reg_no', 'clinical.doctor_reg_no'], '');
-        document.getElementById('nhcxDoctorQual').value = pick(snap, ['doctor_qual', 'clinical.doctor_qual'], '');
+        document.getElementById('nhcxDoctorName').value = pickFrom(sources, ['doctor_name', 'treating_doctor', 'doctor.name', 'clinical.doctor_name'], '');
+        document.getElementById('nhcxDoctorHprId').value = pickFrom(sources, ['doctor_hpr_id', 'hpr_id', 'doctor.hpr_id', 'clinical.doctor_hpr_id'], '');
+        document.getElementById('nhcxDoctorRegNo').value = pickFrom(sources, ['doctor_reg_no', 'reg_no', 'doctor.reg_no', 'clinical.doctor_reg_no'], '');
+        document.getElementById('nhcxDoctorQual').value = pickFrom(sources, ['doctor_qual', 'qualification', 'doctor.qualification', 'clinical.doctor_qual'], '');
 
-        document.getElementById('nhcxComplaint').value = pick(snap, ['complaint', 'chief_complaint', 'clinical.complaint'], '');
-        document.getElementById('nhcxComplaintDur').value = pick(snap, ['complaint_dur', 'clinical.complaint_dur'], '');
-        document.getElementById('nhcxComplaintOnset').value = pick(snap, ['complaint_onset', 'clinical.complaint_onset'], '');
+        document.getElementById('nhcxComplaint').value = pickFrom(sources, ['complaint', 'chief_complaint', 'clinical.complaint'], '');
+        document.getElementById('nhcxComplaintDur').value = pickFrom(sources, ['complaint_dur', 'duration', 'clinical.complaint_dur'], '');
+        document.getElementById('nhcxComplaintOnset').value = pickFrom(sources, ['complaint_onset', 'onset', 'clinical.complaint_onset'], '');
 
-        document.getElementById('nhcxFlagAccident').checked = Boolean(pick(snap, ['flag_accident', 'clinical.flag_accident'], false));
-        document.getElementById('nhcxFlagSubstance').checked = Boolean(pick(snap, ['flag_substance', 'clinical.flag_substance'], false));
-        document.getElementById('nhcxFlagMlc').checked = Boolean(pick(snap, ['flag_mlc', 'clinical.flag_mlc'], false));
-        document.getElementById('nhcxFlagMaternity').checked = Boolean(pick(snap, ['flag_maternity', 'clinical.flag_maternity'], false));
+        document.getElementById('nhcxFlagAccident').checked = pickBool(sources, ['flag_accident', 'clinical.flag_accident']);
+        document.getElementById('nhcxFlagSubstance').checked = pickBool(sources, ['flag_substance', 'clinical.flag_substance']);
+        document.getElementById('nhcxFlagMlc').checked = pickBool(sources, ['flag_mlc', 'clinical.flag_mlc']);
+        document.getElementById('nhcxFlagMaternity').checked = pickBool(sources, ['flag_maternity', 'clinical.flag_maternity']);
 
         // Package Catalog & Selected Procedures
-        state.packageCatalog = Array.isArray(snap.package_catalog) ? snap.package_catalog : [];
+        state.packageCatalog = pickArray(sources, ['package_catalog', 'catalog', 'packages_catalog']);
         renderPackageCatalog('');
 
-        var rawProcs = Array.isArray(snap.procedures) ? snap.procedures : [];
+        var rawProcs = pickArray(sources, ['procedures', 'packages', 'items']);
         state.procedures = rawProcs.map(function (p) {
             return {
-                ichi_code: p.ichi_code || p.code || '',
-                procedure: p.procedure || p.name || '',
+                ichi_code: p.ichi_code || p.code || p.package_code || '',
+                procedure: p.procedure || p.name || p.package_name || '',
                 speciality: p.speciality || p.specialty || '',
                 days: p.days !== undefined ? p.days : 1,
-                amount: p.amount !== undefined ? p.amount : 0
+                amount: p.amount !== undefined ? p.amount : (p.rate || p.price || 0)
             };
         });
         renderProceduresTable();
 
         // Questionnaire pre-fill
-        var q = snap.questionnaire || {};
+        var q = pickObject(sources, ['questionnaire', 'questionnaires']);
         var gf = q.general_findings_100008 || q['100008'] || q;
         var ad = q.admission_details_100020 || q['100020'] || q;
 
@@ -1523,15 +1633,15 @@ $nhcxCsrfHash    = csrf_hash();
         document.getElementById('nhcxQPastHistory').value = pick(ad, ['past_medical_history'], '');
         document.getElementById('nhcxQClinicalNotes').value = pick(ad, ['clinical_findings'], '');
 
-        renderDynamicForms(snap.questionnaire_forms || [], q.procedure_forms || q);
+        renderDynamicForms(pickArray(sources, ['questionnaire_forms', 'dynamic_forms']), q.procedure_forms || q);
 
         // Documents
-        state.documents = Array.isArray(snap.documents) ? snap.documents.slice() : [];
+        state.documents = pickArray(sources, ['documents', 'attachments']).slice();
         renderDocumentsTable();
 
         // Declarations
-        document.getElementById('nhcxPatientDeclaration').checked = Boolean(pick(snap, ['patient_declaration_signed'], false));
-        document.getElementById('nhcxDoctorDeclaration').checked = Boolean(pick(snap, ['doctor_declaration_signed'], false));
+        document.getElementById('nhcxPatientDeclaration').checked = pickBool(sources, ['patient_declaration_signed']);
+        document.getElementById('nhcxDoctorDeclaration').checked = pickBool(sources, ['doctor_declaration_signed']);
     }
 
     function openKycPanel(tabName, actionMode) {
@@ -1588,7 +1698,7 @@ $nhcxCsrfHash    = csrf_hash();
         btn.disabled = true;
         setKycFeedback('Searching ABDM registry...', 'info');
         try {
-            var res = await apiRequest(CASE_API_BASE + '/' + state.caseId + '/kyc/search', {
+            var res = await apiRequest(CASE_API_BASE + '/' + encodeURIComponent(state.caseId) + '/kyc/search', {
                 method: 'POST',
                 json: { search_type: searchType, value: val }
             });
@@ -1637,7 +1747,7 @@ $nhcxCsrfHash    = csrf_hash();
         btn.disabled = true;
         setKycFeedback('Sending OTP via ABDM M1...', 'info');
         try {
-            var res = await apiRequest(CASE_API_BASE + '/' + state.caseId + '/kyc/otp/generate', {
+            var res = await apiRequest(CASE_API_BASE + '/' + encodeURIComponent(state.caseId) + '/kyc/otp/generate', {
                 method: 'POST',
                 json: {
                     auth_mode: authMode,
@@ -1686,7 +1796,7 @@ $nhcxCsrfHash    = csrf_hash();
         btn.disabled = true;
         setKycFeedback('Verifying OTP with ABDM M1...', 'info');
         try {
-            var res = await apiRequest(CASE_API_BASE + '/' + state.caseId + '/kyc/otp/verify', {
+            var res = await apiRequest(CASE_API_BASE + '/' + encodeURIComponent(state.caseId) + '/kyc/otp/verify', {
                 method: 'POST',
                 json: payload
             });
@@ -1724,7 +1834,7 @@ $nhcxCsrfHash    = csrf_hash();
                 };
             }
 
-            var res = await apiRequest(CASE_API_BASE + '/' + state.caseId + '/kyc/direct', reqOpts);
+            var res = await apiRequest(CASE_API_BASE + '/' + encodeURIComponent(state.caseId) + '/kyc/direct', reqOpts);
             autoFillFromKycResponse(res);
             if (fileInput) fileInput.value = '';
             setKycFeedback(res.message || 'Direct KYC verified successfully!', 'success');
@@ -1760,7 +1870,7 @@ $nhcxCsrfHash    = csrf_hash();
         btn.disabled = true;
         setDocFeedback('Uploading document...', 'info');
         try {
-            var res = await apiRequest(CASE_API_BASE + '/' + state.caseId + '/documents/upload', {
+            var res = await apiRequest(CASE_API_BASE + '/' + encodeURIComponent(state.caseId) + '/documents/upload', {
                 method: 'POST',
                 formData: fd
             });
@@ -1787,7 +1897,7 @@ $nhcxCsrfHash    = csrf_hash();
         btn.disabled = true;
         setDocFeedback('Packaging and sharing HMIS FHIR R4 records...', 'info');
         try {
-            var res = await apiRequest(CASE_API_BASE + '/' + state.caseId + '/share-fhir-record', {
+            var res = await apiRequest(CASE_API_BASE + '/' + encodeURIComponent(state.caseId) + '/share-fhir-record', {
                 method: 'POST',
                 json: { stage: state.mode || 'preauth' }
             });
@@ -1877,7 +1987,7 @@ $nhcxCsrfHash    = csrf_hash();
 
         try {
             var payload = buildSavePayload(action);
-            var res = await apiRequest(CASE_API_BASE + '/' + state.caseId + '/wizard/save', {
+            var res = await apiRequest(CASE_API_BASE + '/' + encodeURIComponent(state.caseId) + '/wizard/save', {
                 method: 'POST',
                 json: payload
             });
@@ -2019,7 +2129,7 @@ $nhcxCsrfHash    = csrf_hash();
     document.getElementById('nhcxBtnShareFhir').addEventListener('click', handleShareFhirRecords);
 
     // ---- Public Entrypoint ----
-    window.openNhcxWizard = async function (caseId, mode) {
+    window.openNhcxWizard = async function (caseId, mode, rowFallback) {
         if (!caseId) return;
         state.caseId = caseId;
         state.mode = (['preauth', 'enhancement', 'query_reply', 'claim'].indexOf(mode) !== -1) ? mode : 'preauth';
@@ -2052,8 +2162,8 @@ $nhcxCsrfHash    = csrf_hash();
         }
 
         try {
-            var data = await apiRequest(CASE_API_BASE + '/' + caseId + '/snapshot', { method: 'GET' });
-            populateFromSnapshot(data);
+            var data = await apiRequest(CASE_API_BASE + '/' + encodeURIComponent(caseId) + '/snapshot', { method: 'GET' });
+            populateFromSnapshot(data, rowFallback || null);
             document.getElementById('nhcxWizardLoader').classList.add('d-none');
             document.getElementById('nhcxWizardContent').classList.remove('d-none');
             goToStep(1);

@@ -431,6 +431,7 @@ $csrfTokenName   = csrf_token();
     var searchDebounce = null;
     var activeController = null;
     var pendingDiscardId = null;
+    var rowsByCaseId = {};
 
     function esc(str) {
         if (str === null || str === undefined) return '';
@@ -685,6 +686,7 @@ $csrfTokenName   = csrf_token();
         if (!tbody) return;
 
         rows = Array.isArray(rows) ? rows : [];
+        rowsByCaseId = {};
         if (countBadge) {
             countBadge.textContent = rows.length + (rows.length === 1 ? ' case' : ' cases');
         }
@@ -700,6 +702,9 @@ $csrfTokenName   = csrf_token();
 
         tbody.innerHTML = rows.map(function (row, idx) {
             var caseId = (row.id !== undefined && row.id !== null && row.id !== '') ? row.id : (row.case_id || row.claim_id || '');
+            if (caseId !== '') {
+                rowsByCaseId[String(caseId)] = row;
+            }
             var patientName = row.patient_name || row.beneficiary_name || 'Unknown Patient';
             var uhid = row.uhid || row.p_code || '';
             var abha = row.abha_number || row.abha_id || '';
@@ -1085,13 +1090,14 @@ $csrfTokenName   = csrf_token();
                 var cid = primaryBtn.getAttribute('data-case-id');
                 var target = primaryBtn.getAttribute('data-target');
                 var mode = primaryBtn.getAttribute('data-mode');
+                var rowObj = rowsByCaseId[String(cid)] || null;
                 if (target === 'drawer') {
                     if (typeof window.openNhcxCaseDrawer === 'function') {
-                        window.openNhcxCaseDrawer(cid, mode || 'details');
+                        window.openNhcxCaseDrawer(cid, mode || 'details', rowObj);
                     }
                 } else {
                     if (typeof window.openNhcxWizard === 'function') {
-                        window.openNhcxWizard(cid, mode || 'preauth');
+                        window.openNhcxWizard(cid, mode || 'preauth', rowObj);
                     } else {
                         showToast('Wizard Unavailable', 'Pre-Authorization wizard module is not loaded.', 'warning');
                     }
@@ -1103,7 +1109,7 @@ $csrfTokenName   = csrf_token();
             if (detailsBtn) {
                 var dId = detailsBtn.getAttribute('data-case-id');
                 if (typeof window.openNhcxCaseDrawer === 'function') {
-                    window.openNhcxCaseDrawer(dId, 'details');
+                    window.openNhcxCaseDrawer(dId, 'details', rowsByCaseId[String(dId)] || null);
                 }
                 return;
             }
@@ -1112,7 +1118,7 @@ $csrfTokenName   = csrf_token();
             if (historyBtn) {
                 var hId = historyBtn.getAttribute('data-case-id');
                 if (typeof window.openNhcxCaseDrawer === 'function') {
-                    window.openNhcxCaseDrawer(hId, 'history');
+                    window.openNhcxCaseDrawer(hId, 'history', rowsByCaseId[String(hId)] || null);
                 }
                 return;
             }
