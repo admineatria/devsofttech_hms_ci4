@@ -139,6 +139,16 @@ if (! $canAbdm && $user && method_exists($user, 'inGroup')) {
     $canAbdm = $user->inGroup('superadmin', 'admin', 'developer');
 }
 
+$canNhcxWorkspace = $isAdmin || ($user && method_exists($user, 'can') && (
+    $user->can('billing.access')
+    || $user->can('billing.ipd.access')
+    || $user->can('billing.ipd.invoice')
+    || $user->can('billing.*')
+    || $user->can('abdm.access')
+    || $user->can('abdm.gateway.use')
+    || $user->can('abdm.*')
+));
+
 // Bed Status is open for all logged-in users
 $canBedStatus = ($user !== null);
 
@@ -194,6 +204,14 @@ if (! $canChargesSettings && $user && method_exists($user, 'inGroup')) {
                 <i class="bi bi-shield-check"></i>
                 <span>Live Claim Status (NHCX)</span>
                 <span class="badge rounded-pill bg-danger ms-auto d-none" id="nhcxSidebarBadge" style="font-size:10.5px;">0</span>
+            </a>
+        </li>
+    <?php } ?>
+    <?php if ($canNhcxWorkspace) { ?>
+        <li class="nav-item">
+            <a class="nav-link collapsed d-flex align-items-center" href="javascript:load_form('<?= base_url('nhcx/workspace') ?>','NHCX / PMJAY Workspace');">
+                <i class="bi bi-file-earmark-medical"></i>
+                <span>NHCX / PMJAY Workspace</span>
             </a>
         </li>
     <?php } ?>

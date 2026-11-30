@@ -1,0 +1,2066 @@
+<?php
+$nhcxCaseApiBase = rtrim(base_url('nhcx/api/case'), '/');
+$nhcxCsrfName    = csrf_token();
+$nhcxCsrfHash    = csrf_hash();
+?>
+
+<style>
+    #nhcxWizardModal .nhcx-stepper {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        background: #f8fafc;
+        border-bottom: 1px solid #e2e8f0;
+        padding: 0.75rem 1.25rem;
+    }
+    #nhcxWizardModal .nhcx-step-btn {
+        flex: 1 1 0;
+        display: flex;
+        align-items: center;
+        gap: 0.6rem;
+        padding: 0.55rem 0.85rem;
+        border: 1px solid #dee2e6;
+        border-radius: 0.5rem;
+        background: #ffffff;
+        color: #495057;
+        font-size: 0.85rem;
+        font-weight: 600;
+        text-align: left;
+        transition: all 0.15s ease;
+    }
+    #nhcxWizardModal .nhcx-step-btn:hover {
+        border-color: #0d6efd;
+        background: #f0f6ff;
+    }
+    #nhcxWizardModal .nhcx-step-btn.active {
+        border-color: #0d6efd;
+        background: #0d6efd;
+        color: #ffffff;
+        box-shadow: 0 2px 8px rgba(13, 110, 253, 0.22);
+    }
+    #nhcxWizardModal .nhcx-step-btn.completed {
+        border-color: #198754;
+        background: #f0fdf4;
+        color: #146c43;
+    }
+    #nhcxWizardModal .nhcx-step-num {
+        width: 24px;
+        height: 24px;
+        border-radius: 50%;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.78rem;
+        font-weight: 700;
+        background: #e9ecef;
+        color: #495057;
+        flex-shrink: 0;
+    }
+    #nhcxWizardModal .nhcx-step-btn.active .nhcx-step-num {
+        background: rgba(255, 255, 255, 0.25);
+        color: #ffffff;
+    }
+    #nhcxWizardModal .nhcx-step-btn.completed .nhcx-step-num {
+        background: #198754;
+        color: #ffffff;
+    }
+    #nhcxWizardModal .nhcx-section-card {
+        border: 1px solid #e2e8f0;
+        border-radius: 0.5rem;
+        margin-bottom: 1rem;
+        background: #ffffff;
+    }
+    #nhcxWizardModal .nhcx-section-card > .card-header {
+        background: #f8fafc;
+        border-bottom: 1px solid #e2e8f0;
+        padding: 0.65rem 1rem;
+        font-weight: 600;
+        font-size: 0.92rem;
+    }
+    #nhcxWizardModal .nhcx-kyc-panel {
+        background: #f8fbff;
+        border: 1px solid #cfe2ff;
+        border-radius: 0.5rem;
+        padding: 0.9rem 1rem;
+    }
+    #nhcxWizardModal .nhcx-policy-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+        gap: 0.75rem;
+    }
+    #nhcxWizardModal .nhcx-policy-item {
+        background: #f8fafc;
+        border: 1px solid #eef2f6;
+        border-radius: 0.375rem;
+        padding: 0.5rem 0.75rem;
+    }
+    #nhcxWizardModal .nhcx-policy-label {
+        font-size: 0.72rem;
+        text-transform: uppercase;
+        letter-spacing: 0.03em;
+        color: #6c757d;
+        margin-bottom: 0.15rem;
+    }
+    #nhcxWizardModal .nhcx-policy-val {
+        font-size: 0.88rem;
+        font-weight: 600;
+        color: #1e293b;
+        word-break: break-word;
+    }
+    #nhcxWizardModal .nhcx-clinical-row {
+        padding: 0.75rem 0;
+        border-bottom: 1px dashed #e2e8f0;
+    }
+    #nhcxWizardModal .nhcx-clinical-row:last-child {
+        border-bottom: none;
+        padding-bottom: 0;
+    }
+    #nhcxWizardModal .nhcx-clinical-row:first-child {
+        padding-top: 0;
+    }
+    #nhcxWizardToastStack {
+        position: fixed;
+        bottom: 20px;
+        right: 20px;
+        z-index: 1095;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        max-width: 390px;
+        width: calc(100vw - 40px);
+        pointer-events: none;
+    }
+    .nhcx-wiz-toast {
+        pointer-events: auto;
+        background: #ffffff;
+        border: 1px solid #dee2e6;
+        border-left: 4px solid #198754;
+        border-radius: 8px;
+        box-shadow: 0 8px 24px rgba(15, 23, 42, 0.16);
+        padding: 10px 14px;
+        font-size: 0.875rem;
+    }
+    .nhcx-wiz-toast.toast-danger  { border-left-color: #dc3545; }
+    .nhcx-wiz-toast.toast-warning { border-left-color: #fd7e14; }
+    .nhcx-wiz-toast.toast-info    { border-left-color: #0d6efd; }
+</style>
+
+<input type="hidden" name="<?= esc($nhcxCsrfName) ?>" value="<?= esc($nhcxCsrfHash) ?>" id="nhcxWizardCsrfFallback">
+
+<div class="modal fade" id="nhcxWizardModal" tabindex="-1" aria-labelledby="nhcxWizardModalLabel" aria-hidden="true" data-bs-backdrop="static" data-bs-keyboard="false">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content border-0 shadow-lg">
+            <!-- Modal Header -->
+            <div class="modal-header bg-primary text-white py-2 px-3">
+                <div class="d-flex align-items-center gap-2 flex-wrap">
+                    <i class="bi bi-hospital fs-5"></i>
+                    <div>
+                        <h5 class="modal-title mb-0 fs-6 fw-bold" id="nhcxWizardModalLabel">NHCX Pre-Authorization Wizard</h5>
+                        <div class="small opacity-75" id="nhcxWizardSubtitle">Loading case details...</div>
+                    </div>
+                </div>
+                <div class="d-flex align-items-center gap-2">
+                    <span class="badge bg-light text-primary fw-semibold text-uppercase" id="nhcxWizardModeBadge">PREAUTH</span>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+            </div>
+
+            <!-- 3-Step Stepper Header -->
+            <div class="nhcx-stepper" id="nhcxWizardStepper">
+                <button type="button" class="nhcx-step-btn active" data-step="1" id="nhcxStepBtn1">
+                    <span class="nhcx-step-num">1</span>
+                    <span>Step 1: General &amp; KYC</span>
+                </button>
+                <button type="button" class="nhcx-step-btn" data-step="2" id="nhcxStepBtn2">
+                    <span class="nhcx-step-num">2</span>
+                    <span>Step 2: Procedures, Questionnaire &amp; Docs</span>
+                </button>
+                <button type="button" class="nhcx-step-btn" data-step="3" id="nhcxStepBtn3">
+                    <span class="nhcx-step-num">3</span>
+                    <span>Step 3: Declarations &amp; Submit</span>
+                </button>
+            </div>
+
+            <!-- Modal Body -->
+            <div class="modal-body p-3">
+                <!-- Loading State -->
+                <div id="nhcxWizardLoader" class="text-center py-5 d-none">
+                    <div class="spinner-border text-primary mb-2" role="status"></div>
+                    <div class="text-muted small">Fetching case snapshot from ABDM / NHCX Bridge...</div>
+                </div>
+
+                <!-- Global Alert Banner inside Modal -->
+                <div id="nhcxWizardAlert" class="alert d-none py-2 px-3 mb-3 small" role="alert"></div>
+
+                <!-- Wizard Form Body -->
+                <div id="nhcxWizardContent" class="d-none">
+
+                    <!-- ===================== STEP 1 ===================== -->
+                    <div class="nhcx-step-pane" id="nhcxStepPane1">
+                        <!-- 1. Policy Information Card (Full Width) -->
+                        <div class="card nhcx-section-card">
+                            <div class="card-header d-flex justify-content-between align-items-center">
+                                <span><i class="bi bi-shield-check text-primary me-2"></i>Policy Information</span>
+                                <span class="badge bg-secondary-subtle text-secondary-emphasis border" id="nhcxPolicyStatusBadge">-</span>
+                            </div>
+                            <div class="card-body py-2 px-3">
+                                <div class="nhcx-policy-grid" id="nhcxPolicySummaryGrid">
+                                    <div class="nhcx-policy-item">
+                                        <div class="nhcx-policy-label">Scheme</div>
+                                        <div class="nhcx-policy-val" id="nhcxPolScheme">-</div>
+                                    </div>
+                                    <div class="nhcx-policy-item">
+                                        <div class="nhcx-policy-label">Payer / TPA</div>
+                                        <div class="nhcx-policy-val" id="nhcxPolPayer">-</div>
+                                    </div>
+                                    <div class="nhcx-policy-item">
+                                        <div class="nhcx-policy-label">Policy / Member ID</div>
+                                        <div class="nhcx-policy-val" id="nhcxPolMemberId">-</div>
+                                    </div>
+                                    <div class="nhcx-policy-item">
+                                        <div class="nhcx-policy-label">Claim No.</div>
+                                        <div class="nhcx-policy-val" id="nhcxPolClaimNo">-</div>
+                                    </div>
+                                    <div class="nhcx-policy-item">
+                                        <div class="nhcx-policy-label">Entitlement Details</div>
+                                        <div class="nhcx-policy-val" id="nhcxPolEntitlement">-</div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 2. Patient Details Card (Full Width) with ABDM M1 KYC Gate -->
+                        <div class="card nhcx-section-card">
+                            <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+                                <div class="d-flex align-items-center gap-2 flex-wrap">
+                                    <span><i class="bi bi-person-vcard text-primary me-1"></i>Patient Details &amp; ABDM M1 KYC</span>
+                                    <span id="nhcxKycStatusBadge" class="badge bg-warning text-dark">
+                                        <i class="bi bi-exclamation-triangle-fill me-1"></i>KYC Pending — Required for Pre-Auth
+                                    </span>
+                                </div>
+                                <div class="d-flex gap-2 flex-wrap">
+                                    <button type="button" class="btn btn-sm btn-outline-primary" id="nhcxBtnOpenVerifyAbha">
+                                        <i class="bi bi-search me-1"></i>Find / Verify ABHA
+                                    </button>
+                                    <button type="button" class="btn btn-sm btn-outline-success" id="nhcxBtnOpenCreateAbha">
+                                        <i class="bi bi-person-plus me-1"></i>Create ABHA
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="card-body">
+                                <!-- Guardrail Alert when trying to advance without KYC -->
+                                <div id="nhcxKycGuardAlert" class="alert alert-warning py-2 px-3 small d-none mb-3">
+                                    <i class="bi bi-shield-exclamation me-1"></i>
+                                    <strong>ABDM M1 KYC is mandatory for Pre-Authorization.</strong>
+                                    Complete OTP Verification, ABHA Enrolment, or Direct Biometric/Consent KYC below before advancing to Step 2. You can still click <strong>Save Draft</strong> at any time.
+                                </div>
+
+                                <!-- Inline ABDM M1 KYC Panel -->
+                                <div id="nhcxKycPanel" class="nhcx-kyc-panel mb-3 d-none">
+                                    <div class="d-flex justify-content-between align-items-center mb-2">
+                                        <ul class="nav nav-pills nav-sm gap-1" id="nhcxKycTabs" role="tablist">
+                                            <li class="nav-item" role="presentation">
+                                                <button type="button" class="nav-link py-1 px-2 small active" data-kyc-tab="search" id="nhcxKycTabSearch">
+                                                    <i class="bi bi-search me-1"></i>Search ABHA
+                                                </button>
+                                            </li>
+                                            <li class="nav-item" role="presentation">
+                                                <button type="button" class="nav-link py-1 px-2 small" data-kyc-tab="otp" id="nhcxKycTabOtp">
+                                                    <i class="bi bi-key me-1"></i>OTP Verify / Enrol
+                                                </button>
+                                            </li>
+                                            <li class="nav-item" role="presentation">
+                                                <button type="button" class="nav-link py-1 px-2 small" data-kyc-tab="direct" id="nhcxKycTabDirect">
+                                                    <i class="bi bi-fingerprint me-1"></i>Biometric / Face / Consent
+                                                </button>
+                                            </li>
+                                        </ul>
+                                        <button type="button" class="btn-close btn-sm" id="nhcxBtnCloseKycPanel" aria-label="Close KYC panel"></button>
+                                    </div>
+
+                                    <div id="nhcxKycFeedback" class="alert d-none py-2 px-3 small mb-2"></div>
+
+                                    <!-- Tab A: Search ABHA -->
+                                    <div class="nhcx-kyc-tab-pane" id="nhcxKycPaneSearch">
+                                        <div class="row g-2 align-items-end">
+                                            <div class="col-md-4">
+                                                <label class="form-label small fw-semibold mb-1">Search By</label>
+                                                <select class="form-select form-select-sm" id="nhcxKycSearchType">
+                                                    <option value="ABHA_NUMBER">ABHA Number (14-digit)</option>
+                                                    <option value="ABHA_ADDRESS">ABHA Address (@abdm / @sbx)</option>
+                                                    <option value="MOBILE">Mobile Number</option>
+                                                </select>
+                                            </div>
+                                            <div class="col-md-5">
+                                                <label class="form-label small fw-semibold mb-1">Identifier Value</label>
+                                                <input type="text" class="form-control form-control-sm" id="nhcxKycSearchValue" placeholder="Enter ABHA number, address, or mobile">
+                                            </div>
+                                            <div class="col-md-3">
+                                                <button type="button" class="btn btn-sm btn-primary w-100" id="nhcxBtnKycSearch">
+                                                    <i class="bi bi-search me-1"></i>Search ABHA
+                                                </button>
+                                            </div>
+                                        </div>
+                                        <div id="nhcxKycSearchResults" class="mt-2 d-none"></div>
+                                    </div>
+
+                                    <!-- Tab B: Generate & Verify OTP -->
+                                    <div class="nhcx-kyc-tab-pane d-none" id="nhcxKycPaneOtp">
+                                        <div class="row g-2 align-items-end">
+                                            <div class="col-md-3">
+                                                <label class="form-label small fw-semibold mb-1">Action</label>
+                                                <select class="form-select form-select-sm" id="nhcxKycAuthAction">
+                                                    <option value="verify">Verify Existing ABHA</option>
+                                                    <option value="enrol">Enrol / Create ABHA</option>
+                                                </select>
+                                            </div>
+                                            <div class="col-md-3">
+                                                <label class="form-label small fw-semibold mb-1">Auth Mode</label>
+                                                <select class="form-select form-select-sm" id="nhcxKycAuthMode">
+                                                    <option value="ABHA_OTP">ABHA OTP</option>
+                                                    <option value="AADHAAR_OTP">Aadhaar OTP</option>
+                                                    <option value="MOBILE_OTP">Mobile OTP</option>
+                                                </select>
+                                            </div>
+                                            <div class="col-md-4">
+                                                <label class="form-label small fw-semibold mb-1">Identifier (ABHA / Aadhaar / Mobile)</label>
+                                                <input type="text" class="form-control form-control-sm" id="nhcxKycIdentifier" placeholder="Enter identifier">
+                                            </div>
+                                            <div class="col-md-2">
+                                                <button type="button" class="btn btn-sm btn-primary w-100" id="nhcxBtnGenerateOtp">
+                                                    Send OTP
+                                                </button>
+                                            </div>
+                                        </div>
+
+                                        <div id="nhcxKycOtpVerifyBox" class="row g-2 align-items-end mt-2 pt-2 border-top d-none">
+                                            <div class="col-md-4">
+                                                <label class="form-label small fw-semibold mb-1">Enter OTP <span class="text-danger">*</span></label>
+                                                <input type="text" class="form-control form-control-sm" id="nhcxKycOtpInput" maxlength="8" placeholder="6-digit OTP">
+                                            </div>
+                                            <div class="col-md-4">
+                                                <label class="form-label small fw-semibold mb-1">Mobile (optional / for Aadhaar Enrol)</label>
+                                                <input type="text" class="form-control form-control-sm" id="nhcxKycOtpMobile" maxlength="15" placeholder="10-digit mobile">
+                                            </div>
+                                            <div class="col-md-4">
+                                                <button type="button" class="btn btn-sm btn-success w-100" id="nhcxBtnVerifyOtp">
+                                                    <i class="bi bi-check2-circle me-1"></i>Verify OTP &amp; Auto-Fill
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <!-- Tab C: Direct Biometric / Face / Consent Form -->
+                                    <div class="nhcx-kyc-tab-pane d-none" id="nhcxKycPaneDirect">
+                                        <div class="row g-2 align-items-end">
+                                            <div class="col-md-4">
+                                                <label class="form-label small fw-semibold mb-1">Direct KYC Mode</label>
+                                                <select class="form-select form-select-sm" id="nhcxKycDirectMode">
+                                                    <option value="BIOMETRIC_FP">Biometric Fingerprint (BIOMETRIC_FP)</option>
+                                                    <option value="BIOMETRIC_IRIS">Biometric Iris (BIOMETRIC_IRIS)</option>
+                                                    <option value="FACE_AUTH">Face Authentication (FACE_AUTH)</option>
+                                                    <option value="CONSENT_FORM">Signed Consent Form (CONSENT_FORM)</option>
+                                                </select>
+                                            </div>
+                                            <div class="col-md-5">
+                                                <label class="form-label small fw-semibold mb-1">Signed Consent File <span class="text-muted">(optional PDF/Image)</span></label>
+                                                <input type="file" class="form-control form-control-sm" id="nhcxKycConsentFile" accept=".pdf,.jpg,.jpeg,.png">
+                                            </div>
+                                            <div class="col-md-3">
+                                                <button type="button" class="btn btn-sm btn-success w-100" id="nhcxBtnKycDirect">
+                                                    <i class="bi bi-shield-check me-1"></i>Complete Direct KYC
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- Patient Form Fields -->
+                                <div class="row g-2">
+                                    <div class="col-md-4">
+                                        <label class="form-label small fw-semibold mb-1" for="nhcxBeneficiaryName">Beneficiary Name <span class="text-danger">*</span></label>
+                                        <input type="text" class="form-control form-control-sm" id="nhcxBeneficiaryName" placeholder="Full beneficiary name">
+                                    </div>
+                                    <div class="col-md-2">
+                                        <label class="form-label small fw-semibold mb-1" for="nhcxPatientGender">Gender</label>
+                                        <select class="form-select form-select-sm" id="nhcxPatientGender">
+                                            <option value="">-- Select --</option>
+                                            <option value="M">Male</option>
+                                            <option value="F">Female</option>
+                                            <option value="O">Other</option>
+                                        </select>
+                                    </div>
+                                    <div class="col-md-3">
+                                        <label class="form-label small fw-semibold mb-1" for="nhcxPatientDob">Date of Birth</label>
+                                        <input type="date" class="form-control form-control-sm" id="nhcxPatientDob">
+                                    </div>
+                                    <div class="col-md-3">
+                                        <label class="form-label small fw-semibold mb-1" for="nhcxAbhaNumber">ABHA Number</label>
+                                        <input type="text" class="form-control form-control-sm" id="nhcxAbhaNumber" placeholder="XX-XXXX-XXXX-XXXX">
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label class="form-label small fw-semibold mb-1" for="nhcxPatientMobile">Mobile Number</label>
+                                        <input type="text" class="form-control form-control-sm" id="nhcxPatientMobile" placeholder="10-digit mobile">
+                                    </div>
+                                    <div class="col-md-8">
+                                        <label class="form-label small fw-semibold mb-1" for="nhcxPatientAddress">Address</label>
+                                        <input type="text" class="form-control form-control-sm" id="nhcxPatientAddress" placeholder="Complete residential address">
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 3. Planned Admission Card (Full Width, Single Row below Patient Details) -->
+                        <div class="card nhcx-section-card">
+                            <div class="card-header">
+                                <i class="bi bi-calendar-event text-primary me-2"></i><span id="nhcxAdmissionCardTitle">Planned Admission</span>
+                            </div>
+                            <div class="card-body">
+                                <div class="row g-2">
+                                    <div class="col-md-4">
+                                        <label class="form-label small fw-semibold mb-1" for="nhcxAdmissionType">Admission Type</label>
+                                        <select class="form-select form-select-sm" id="nhcxAdmissionType">
+                                            <option value="">-- Select --</option>
+                                            <option value="Elective">Elective / Planned</option>
+                                            <option value="Emergency">Emergency</option>
+                                            <option value="Day Care">Day Care</option>
+                                            <option value="Maternity">Maternity</option>
+                                        </select>
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label class="form-label small fw-semibold mb-1" for="nhcxAdmissionDate">Admission Date</label>
+                                        <input type="date" class="form-control form-control-sm" id="nhcxAdmissionDate">
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label class="form-label small fw-semibold mb-1" for="nhcxExpectedTime">Expected Time / Stay</label>
+                                        <input type="text" class="form-control form-control-sm" id="nhcxExpectedTime" placeholder="e.g. 10:30 AM or 3 days">
+                                    </div>
+                                </div>
+
+                                <!-- Claim-ONLY Discharge Fields (hidden completely unless mode === 'claim') -->
+                                <div class="row g-2 mt-2 pt-2 border-top d-none" id="nhcxClaimDischargeRow">
+                                    <div class="col-md-6">
+                                        <label class="form-label small fw-semibold mb-1" for="nhcxDischargeDate">Discharge Date <span class="text-danger">*</span></label>
+                                        <input type="date" class="form-control form-control-sm" id="nhcxDischargeDate">
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label class="form-label small fw-semibold mb-1" for="nhcxTreatmentStageAtDischarge">Treatment Stage at Discharge</label>
+                                        <select class="form-select form-select-sm" id="nhcxTreatmentStageAtDischarge">
+                                            <option value="">-- Select --</option>
+                                            <option value="Recovered">Recovered / Improved</option>
+                                            <option value="Stable">Stable</option>
+                                            <option value="Referred">Referred to Higher Center</option>
+                                            <option value="LAMA">LAMA (Left Against Medical Advice)</option>
+                                            <option value="Expired">Expired</option>
+                                        </select>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 4. Clinical Information Card (Full Width, One Full-Width Row per Heading) -->
+                        <div class="card nhcx-section-card mb-0">
+                            <div class="card-header">
+                                <i class="bi bi-heart-pulse text-primary me-2"></i>Clinical Information
+                            </div>
+                            <div class="card-body">
+                                <!-- Treating Doctor Row -->
+                                <div class="nhcx-clinical-row">
+                                    <div class="small fw-bold text-primary text-uppercase mb-2">
+                                        <i class="bi bi-person-badge me-1"></i>Treating Doctor
+                                    </div>
+                                    <div class="row g-2">
+                                        <div class="col-md-3">
+                                            <label class="form-label small fw-semibold mb-1" for="nhcxDoctorName">Doctor Name</label>
+                                            <input type="text" class="form-control form-control-sm" id="nhcxDoctorName" placeholder="Dr. Full Name">
+                                        </div>
+                                        <div class="col-md-3">
+                                            <label class="form-label small fw-semibold mb-1" for="nhcxDoctorHprId">Doctor HPR ID</label>
+                                            <input type="text" class="form-control form-control-sm" id="nhcxDoctorHprId" placeholder="HPR ID">
+                                        </div>
+                                        <div class="col-md-3">
+                                            <label class="form-label small fw-semibold mb-1" for="nhcxDoctorRegNo">Registration No.</label>
+                                            <input type="text" class="form-control form-control-sm" id="nhcxDoctorRegNo" placeholder="SMC / MCI Reg No.">
+                                        </div>
+                                        <div class="col-md-3">
+                                            <label class="form-label small fw-semibold mb-1" for="nhcxDoctorQual">Qualification</label>
+                                            <input type="text" class="form-control form-control-sm" id="nhcxDoctorQual" placeholder="e.g. MBBS, MS">
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- Chief Complaint Row -->
+                                <div class="nhcx-clinical-row">
+                                    <div class="small fw-bold text-primary text-uppercase mb-2">
+                                        <i class="bi bi-clipboard2-pulse me-1"></i>Chief Complaint
+                                    </div>
+                                    <div class="row g-2">
+                                        <div class="col-md-6">
+                                            <label class="form-label small fw-semibold mb-1" for="nhcxComplaint">Chief Complaint / Presenting Illness</label>
+                                            <input type="text" class="form-control form-control-sm" id="nhcxComplaint" placeholder="Primary clinical complaint">
+                                        </div>
+                                        <div class="col-md-3">
+                                            <label class="form-label small fw-semibold mb-1" for="nhcxComplaintDur">Duration</label>
+                                            <input type="text" class="form-control form-control-sm" id="nhcxComplaintDur" placeholder="e.g. 5 days">
+                                        </div>
+                                        <div class="col-md-3">
+                                            <label class="form-label small fw-semibold mb-1" for="nhcxComplaintOnset">Onset</label>
+                                            <select class="form-select form-select-sm" id="nhcxComplaintOnset">
+                                                <option value="">-- Select --</option>
+                                                <option value="Acute">Acute / Sudden</option>
+                                                <option value="Subacute">Subacute</option>
+                                                <option value="Gradual">Gradual / Chronic</option>
+                                            </select>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- Clinical Flags Row -->
+                                <div class="nhcx-clinical-row">
+                                    <div class="small fw-bold text-primary text-uppercase mb-2">
+                                        <i class="bi bi-flag me-1"></i>Clinical Flags
+                                    </div>
+                                    <div class="d-flex flex-wrap gap-4">
+                                        <div class="form-check form-switch">
+                                            <input class="form-check-input" type="checkbox" id="nhcxFlagAccident">
+                                            <label class="form-check-label small fw-semibold" for="nhcxFlagAccident">RTA / Accident</label>
+                                        </div>
+                                        <div class="form-check form-switch">
+                                            <input class="form-check-input" type="checkbox" id="nhcxFlagSubstance">
+                                            <label class="form-check-label small fw-semibold" for="nhcxFlagSubstance">Alcohol / Substance Abuse</label>
+                                        </div>
+                                        <div class="form-check form-switch">
+                                            <input class="form-check-input" type="checkbox" id="nhcxFlagMlc">
+                                            <label class="form-check-label small fw-semibold" for="nhcxFlagMlc">Medico-Legal Case (MLC)</label>
+                                        </div>
+                                        <div class="form-check form-switch">
+                                            <input class="form-check-input" type="checkbox" id="nhcxFlagMaternity">
+                                            <label class="form-check-label small fw-semibold" for="nhcxFlagMaternity">Maternity</label>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- ===================== STEP 2 ===================== -->
+                    <div class="nhcx-step-pane d-none" id="nhcxStepPane2">
+                        <!-- 1. Procedures / Packages -->
+                        <div class="card nhcx-section-card">
+                            <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+                                <span><i class="bi bi-bandaid text-primary me-2"></i>Procedures / Packages</span>
+                                <span class="badge bg-primary-subtle text-primary-emphasis border fs-6" id="nhcxProcTotalBadge">Total: ₹0.00</span>
+                            </div>
+                            <div class="card-body">
+                                <div class="row g-2 align-items-end mb-3">
+                                    <div class="col-md-4">
+                                        <label class="form-label small fw-semibold mb-1" for="nhcxPkgSearch">Filter Package Catalog</label>
+                                        <input type="text" class="form-control form-control-sm" id="nhcxPkgSearch" placeholder="Type code, procedure, or speciality...">
+                                    </div>
+                                    <div class="col-md-5">
+                                        <label class="form-label small fw-semibold mb-1" for="nhcxPkgSelect">Select Procedure / Package</label>
+                                        <select class="form-select form-select-sm" id="nhcxPkgSelect">
+                                            <option value="">-- Choose from catalog --</option>
+                                        </select>
+                                    </div>
+                                    <div class="col-md-3 d-flex gap-1">
+                                        <button type="button" class="btn btn-sm btn-primary flex-grow-1" id="nhcxBtnAddCatalogProc">
+                                            <i class="bi bi-plus-circle me-1"></i>Add
+                                        </button>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary" id="nhcxBtnAddCustomProc" title="Add blank custom procedure row">
+                                            <i class="bi bi-plus-lg"></i> Custom
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <div class="table-responsive">
+                                    <table class="table table-sm table-bordered align-middle mb-0">
+                                        <thead class="table-light small">
+                                            <tr>
+                                                <th style="width: 14%;">ICHI / Code</th>
+                                                <th style="width: 34%;">Procedure / Package Name</th>
+                                                <th style="width: 22%;">Speciality</th>
+                                                <th style="width: 10%;">Days/Qty</th>
+                                                <th style="width: 14%;">Amount (₹)</th>
+                                                <th style="width: 6%;" class="text-center">Action</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="nhcxProceduresTbody">
+                                            <tr class="nhcx-proc-empty">
+                                                <td colspan="6" class="text-center text-muted small py-3">No procedures added yet. Select from catalog or click Custom.</td>
+                                            </tr>
+                                        </tbody>
+                                        <tfoot>
+                                            <tr class="table-light fw-bold">
+                                                <td colspan="4" class="text-end small">Total Estimated / Claimed Amount (₹):</td>
+                                                <td class="text-end text-primary" id="nhcxProcTotalCell">₹0.00</td>
+                                                <td></td>
+                                            </tr>
+                                        </tfoot>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 2. Clinical Questionnaire -->
+                        <div class="card nhcx-section-card">
+                            <div class="card-header">
+                                <i class="bi bi-clipboard2-check text-primary me-2"></i>Clinical Questionnaire
+                            </div>
+                            <div class="card-body">
+                                <!-- General Findings [100008] -->
+                                <div class="mb-3 pb-3 border-bottom">
+                                    <h6 class="fw-bold text-primary small text-uppercase mb-2">
+                                        <i class="bi bi-thermometer-half me-1"></i>General Findings [100008]
+                                    </h6>
+                                    <div class="row g-2">
+                                        <div class="col-6 col-md-2">
+                                            <label class="form-label small fw-semibold mb-1" for="nhcxQTemp">Temperature (°F)</label>
+                                            <input type="text" class="form-control form-control-sm" id="nhcxQTemp" placeholder="98.6">
+                                        </div>
+                                        <div class="col-6 col-md-2">
+                                            <label class="form-label small fw-semibold mb-1" for="nhcxQPulse">Pulse Rate (/min)</label>
+                                            <input type="text" class="form-control form-control-sm" id="nhcxQPulse" placeholder="76">
+                                        </div>
+                                        <div class="col-6 col-md-2">
+                                            <label class="form-label small fw-semibold mb-1" for="nhcxQBp">BP (mmHg)</label>
+                                            <input type="text" class="form-control form-control-sm" id="nhcxQBp" placeholder="120/80">
+                                        </div>
+                                        <div class="col-6 col-md-2">
+                                            <label class="form-label small fw-semibold mb-1" for="nhcxQSpo2">SpO2 (%)</label>
+                                            <input type="text" class="form-control form-control-sm" id="nhcxQSpo2" placeholder="98">
+                                        </div>
+                                        <div class="col-6 col-md-2">
+                                            <label class="form-label small fw-semibold mb-1" for="nhcxQResp">Resp. Rate (/min)</label>
+                                            <input type="text" class="form-control form-control-sm" id="nhcxQResp" placeholder="16">
+                                        </div>
+                                        <div class="col-6 col-md-2">
+                                            <label class="form-label small fw-semibold mb-1" for="nhcxQPallor">Pallor / Cyanosis</label>
+                                            <select class="form-select form-select-sm" id="nhcxQPallor">
+                                                <option value="">-- Select --</option>
+                                                <option value="None">None</option>
+                                                <option value="Pallor">Pallor</option>
+                                                <option value="Cyanosis">Cyanosis</option>
+                                                <option value="Both">Both</option>
+                                            </select>
+                                        </div>
+                                        <div class="col-4 col-md-2">
+                                            <label class="form-label small fw-semibold mb-1" for="nhcxQHeight">Height (cm)</label>
+                                            <input type="number" step="0.1" min="0" class="form-control form-control-sm" id="nhcxQHeight" placeholder="170">
+                                        </div>
+                                        <div class="col-4 col-md-2">
+                                            <label class="form-label small fw-semibold mb-1" for="nhcxQWeight">Weight (kg)</label>
+                                            <input type="number" step="0.1" min="0" class="form-control form-control-sm" id="nhcxQWeight" placeholder="65">
+                                        </div>
+                                        <div class="col-4 col-md-2">
+                                            <label class="form-label small fw-semibold mb-1" for="nhcxQBmi">BMI (kg/m²)</label>
+                                            <input type="text" class="form-control form-control-sm bg-light" id="nhcxQBmi" readonly placeholder="Auto">
+                                        </div>
+                                        <div class="col-12 col-md-6">
+                                            <label class="form-label small fw-semibold mb-1" for="nhcxQGeneralExam">General Exam Findings</label>
+                                            <input type="text" class="form-control form-control-sm" id="nhcxQGeneralExam" placeholder="Conscious, oriented, systemic exam notes...">
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- Admission Details [100020] -->
+                                <div class="mb-2">
+                                    <h6 class="fw-bold text-primary small text-uppercase mb-2">
+                                        <i class="bi bi-journal-medical me-1"></i>Admission Details [100020]
+                                    </h6>
+                                    <div class="row g-2">
+                                        <div class="col-md-6">
+                                            <label class="form-label small fw-semibold mb-1" for="nhcxQProvDiag">Provisional Diagnosis</label>
+                                            <input type="text" class="form-control form-control-sm" id="nhcxQProvDiag" placeholder="Working / provisional diagnosis">
+                                        </div>
+                                        <div class="col-md-3">
+                                            <label class="form-label small fw-semibold mb-1" for="nhcxQProposedLine">Proposed Line of Treatment</label>
+                                            <select class="form-select form-select-sm" id="nhcxQProposedLine">
+                                                <option value="">-- Select --</option>
+                                                <option value="Medical Management">Medical Management</option>
+                                                <option value="Surgical Management">Surgical Management</option>
+                                                <option value="Intensive Care">Intensive Care</option>
+                                                <option value="Investigation">Investigation</option>
+                                            </select>
+                                        </div>
+                                        <div class="col-md-3">
+                                            <label class="form-label small fw-semibold mb-1" for="nhcxQExpectedLos">Expected LOS (Days)</label>
+                                            <input type="number" min="0" class="form-control form-control-sm" id="nhcxQExpectedLos" placeholder="e.g. 3">
+                                        </div>
+                                        <div class="col-md-6">
+                                            <label class="form-label small fw-semibold mb-1" for="nhcxQPastHistory">Past Medical / Surgical History</label>
+                                            <input type="text" class="form-control form-control-sm" id="nhcxQPastHistory" placeholder="DM, HTN, Asthma, prior surgeries...">
+                                        </div>
+                                        <div class="col-md-6">
+                                            <label class="form-label small fw-semibold mb-1" for="nhcxQClinicalNotes">Relevant Clinical Findings / Justification</label>
+                                            <input type="text" class="form-control form-control-sm" id="nhcxQClinicalNotes" placeholder="Key lab/imaging findings justifying admission">
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- Dynamic Procedure-Specific Forms -->
+                                <div id="nhcxDynamicFormsContainer" class="mt-3 pt-3 border-top d-none"></div>
+                            </div>
+                        </div>
+
+                        <!-- 3. Procedure Related Documents -->
+                        <div class="card nhcx-section-card mb-0">
+                            <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+                                <span><i class="bi bi-paperclip text-primary me-2"></i>Procedure Related Documents</span>
+                                <button type="button" class="btn btn-sm btn-outline-info" id="nhcxBtnShareFhir">
+                                    <i class="bi bi-cloud-upload me-1"></i>Share HMIS FHIR R4 Records
+                                </button>
+                            </div>
+                            <div class="card-body">
+                                <div id="nhcxDocFeedback" class="alert d-none py-2 px-3 small mb-2"></div>
+
+                                <div class="row g-2 align-items-end mb-3">
+                                    <div class="col-md-3">
+                                        <label class="form-label small fw-semibold mb-1" for="nhcxDocCode">Document Type</label>
+                                        <select class="form-select form-select-sm" id="nhcxDocCode">
+                                            <option value="CLINICAL_NOTES">Clinical Notes</option>
+                                            <option value="LAB_REPORT">Lab / Pathology Report</option>
+                                            <option value="RADIOLOGY_REPORT">Radiology / Imaging Report</option>
+                                            <option value="PRESCRIPTION">Prescription / Advice</option>
+                                            <option value="ESTIMATE">Treatment Estimate</option>
+                                            <option value="DISCHARGE_SUMMARY">Discharge Summary</option>
+                                            <option value="FINAL_BILL">Final Bill / Breakup</option>
+                                            <option value="CONSENT_FORM">Signed Consent Form</option>
+                                            <option value="ID_PROOF">Beneficiary ID Proof</option>
+                                            <option value="OTHER">Other Supporting Document</option>
+                                        </select>
+                                    </div>
+                                    <div class="col-md-3">
+                                        <label class="form-label small fw-semibold mb-1" for="nhcxDocTitle">Document Title</label>
+                                        <input type="text" class="form-control form-control-sm" id="nhcxDocTitle" placeholder="e.g. CBC Report / USG Abdomen">
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label class="form-label small fw-semibold mb-1" for="nhcxDocFile">Select File (PDF / Image)</label>
+                                        <input type="file" class="form-control form-control-sm" id="nhcxDocFile" accept=".pdf,.jpg,.jpeg,.png">
+                                    </div>
+                                    <div class="col-md-2">
+                                        <button type="button" class="btn btn-sm btn-primary w-100" id="nhcxBtnUploadDoc">
+                                            <i class="bi bi-upload me-1"></i>Upload
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <div class="table-responsive">
+                                    <table class="table table-sm table-hover align-middle mb-0">
+                                        <thead class="table-light small">
+                                            <tr>
+                                                <th>Document Title</th>
+                                                <th>Code</th>
+                                                <th>Stage</th>
+                                                <th>Uploaded / Source</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="nhcxDocumentsTbody">
+                                            <tr>
+                                                <td colspan="4" class="text-center text-muted small py-3">No documents uploaded yet.</td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- ===================== STEP 3 ===================== -->
+                    <div class="nhcx-step-pane d-none" id="nhcxStepPane3">
+                        <!-- Review Summary -->
+                        <div class="card nhcx-section-card">
+                            <div class="card-header d-flex justify-content-between align-items-center">
+                                <span><i class="bi bi-card-checklist text-primary me-2"></i>Submission Review Summary</span>
+                                <span id="nhcxReviewKycBadge" class="badge bg-warning text-dark">KYC Pending</span>
+                            </div>
+                            <div class="card-body">
+                                <div class="row g-3 small" id="nhcxReviewSummaryBody">
+                                    <div class="col-md-6">
+                                        <div class="border rounded p-2 bg-light h-100">
+                                            <div class="fw-bold text-primary mb-1"><i class="bi bi-person me-1"></i>Patient &amp; Policy</div>
+                                            <div><strong>Beneficiary:</strong> <span id="nhcxRevBeneficiary">-</span></div>
+                                            <div><strong>Gender / DOB:</strong> <span id="nhcxRevGenderDob">-</span></div>
+                                            <div><strong>ABHA:</strong> <span id="nhcxRevAbha">-</span></div>
+                                            <div><strong>Mobile:</strong> <span id="nhcxRevMobile">-</span></div>
+                                            <div><strong>Scheme / Payer:</strong> <span id="nhcxRevSchemePayer">-</span></div>
+                                        </div>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <div class="border rounded p-2 bg-light h-100">
+                                            <div class="fw-bold text-primary mb-1"><i class="bi bi-hospital me-1"></i>Admission &amp; Clinical</div>
+                                            <div><strong>Admission:</strong> <span id="nhcxRevAdmission">-</span></div>
+                                            <div id="nhcxRevDischargeWrap" class="d-none"><strong>Discharge:</strong> <span id="nhcxRevDischarge">-</span></div>
+                                            <div><strong>Treating Doctor:</strong> <span id="nhcxRevDoctor">-</span></div>
+                                            <div><strong>Chief Complaint:</strong> <span id="nhcxRevComplaint">-</span></div>
+                                        </div>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <div class="border rounded p-2 bg-light h-100">
+                                            <div class="fw-bold text-primary mb-1"><i class="bi bi-currency-rupee me-1"></i>Procedures &amp; Cost</div>
+                                            <div><strong>Selected Procedures:</strong> <span id="nhcxRevProcCount">0</span></div>
+                                            <div class="fs-6 fw-bold text-success mt-1">Total Amount: <span id="nhcxRevProcTotal">₹0.00</span></div>
+                                        </div>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <div class="border rounded p-2 bg-light h-100">
+                                            <div class="fw-bold text-primary mb-1"><i class="bi bi-files me-1"></i>Documents Attached</div>
+                                            <div><strong>Uploaded Documents:</strong> <span id="nhcxRevDocCount">0</span></div>
+                                            <div class="text-muted mt-1" id="nhcxRevModeNote">Ready for submission to NHCX / Payer Gateway.</div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Declarations -->
+                        <div class="card nhcx-section-card mb-0">
+                            <div class="card-header">
+                                <i class="bi bi-pen text-primary me-2"></i>Mandatory Declarations
+                            </div>
+                            <div class="card-body">
+                                <div class="form-check mb-2">
+                                    <input class="form-check-input" type="checkbox" id="nhcxPatientDeclaration">
+                                    <label class="form-check-label small fw-semibold" for="nhcxPatientDeclaration">
+                                        Patient / Beneficiary Declaration Signed — I confirm that the patient/attendant has been informed and signed the consent &amp; declaration for sharing health records and claim processing under NHCX/PMJAY.
+                                    </label>
+                                </div>
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" id="nhcxDoctorDeclaration">
+                                    <label class="form-check-label small fw-semibold" for="nhcxDoctorDeclaration">
+                                        Treating Doctor Declaration Signed — I confirm that the clinical findings, diagnosis, proposed procedures, and supporting documents are accurate and verified by the treating doctor.
+                                    </label>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                </div>
+            </div>
+
+            <!-- Modal Footer -->
+            <div class="modal-footer bg-light d-flex justify-content-between align-items-center py-2 px-3">
+                <div>
+                    <button type="button" class="btn btn-sm btn-outline-secondary d-none" id="nhcxBtnPrevStep">
+                        <i class="bi bi-arrow-left me-1"></i>Previous
+                    </button>
+                </div>
+                <div class="d-flex gap-2 align-items-center">
+                    <button type="button" class="btn btn-sm btn-outline-primary" id="nhcxBtnSaveDraft">
+                        <i class="bi bi-save me-1"></i>Save Draft
+                    </button>
+                    <button type="button" class="btn btn-sm btn-primary" id="nhcxBtnNextStep">
+                        Next<i class="bi bi-arrow-right ms-1"></i>
+                    </button>
+                    <button type="button" class="btn btn-sm btn-success d-none" id="nhcxBtnSubmitWizard">
+                        <i class="bi bi-send-check me-1"></i>Submit
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div id="nhcxWizardToastStack" aria-live="polite" aria-atomic="true"></div>
+
+<script>
+(function () {
+    'use strict';
+
+    var CASE_API_BASE = <?= json_encode($nhcxCaseApiBase) ?>;
+    var CSRF_TOKEN_NAME = <?= json_encode($nhcxCsrfName) ?>;
+
+    var state = {
+        caseId: null,
+        mode: 'preauth',
+        step: 1,
+        preauthVerified: false,
+        kycTxnId: '',
+        snapshot: null,
+        packageCatalog: [],
+        procedures: [],
+        documents: [],
+        dynamicForms: [],
+        busy: false
+    };
+
+    var modalEl = document.getElementById('nhcxWizardModal');
+    var modalInstance = null;
+
+    function esc(str) {
+        if (str === null || str === undefined) return '';
+        return String(str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    function getCsrfToken() {
+        var input = document.querySelector('input[name="' + CSRF_TOKEN_NAME + '"]');
+        if (input && input.value) return input.value;
+        if (window.CSRF_GUARD && typeof window.CSRF_GUARD.getToken === 'function') {
+            var t = window.CSRF_GUARD.getToken();
+            if (t) return t;
+        }
+        var meta = document.querySelector('meta[name="csrf-token"]') || document.querySelector('meta[name="X-CSRF-TOKEN"]');
+        return meta ? (meta.getAttribute('content') || '') : '';
+    }
+
+    function syncCsrfToken(newHash) {
+        if (!newHash || typeof newHash !== 'string') return;
+        var inputs = document.querySelectorAll('input[name="' + CSRF_TOKEN_NAME + '"]');
+        for (var i = 0; i < inputs.length; i++) {
+            inputs[i].value = newHash;
+        }
+        if (typeof window.updateCsrfToken === 'function') {
+            window.updateCsrfToken(newHash);
+        } else if (window.CSRF_GUARD && typeof window.CSRF_GUARD.updateToken === 'function') {
+            window.CSRF_GUARD.updateToken(newHash);
+        }
+    }
+
+    async function apiRequest(url, options) {
+        options = options || {};
+        var method = (options.method || 'GET').toUpperCase();
+        var headers = Object.assign({ 'Accept': 'application/json' }, options.headers || {});
+
+        if (method !== 'GET' && method !== 'HEAD') {
+            var token = getCsrfToken();
+            if (token) {
+                headers['X-CSRF-TOKEN'] = token;
+            }
+        }
+
+        var fetchOpts = {
+            method: method,
+            headers: headers,
+            credentials: 'same-origin'
+        };
+
+        if (options.formData) {
+            fetchOpts.body = options.formData;
+        } else if (options.json !== undefined) {
+            headers['Content-Type'] = 'application/json';
+            fetchOpts.body = JSON.stringify(options.json);
+        }
+
+        var resp = await fetch(url, fetchOpts);
+        var headerCsrf = resp.headers.get('X-CSRF-TOKEN') || resp.headers.get('x-csrf-token');
+        if (headerCsrf) syncCsrfToken(headerCsrf);
+
+        var text = await resp.text();
+        var data = {};
+        try {
+            data = text ? JSON.parse(text) : {};
+        } catch (e) {
+            data = { error: text || ('HTTP ' + resp.status) };
+        }
+
+        if (data && typeof data === 'object') {
+            if (data.csrfHash) syncCsrfToken(data.csrfHash);
+            if (data.csrf_hash) syncCsrfToken(data.csrf_hash);
+        }
+
+        if (!resp.ok || data.ok === false || data.success === false) {
+            var msg = data.message || data.error || data.detail || ('Request failed (HTTP ' + resp.status + ')');
+            var err = new Error(msg);
+            err.status = resp.status;
+            err.payload = data;
+            throw err;
+        }
+
+        return data;
+    }
+
+    function showToast(message, type) {
+        var stack = document.getElementById('nhcxWizardToastStack');
+        if (!stack) return;
+        var el = document.createElement('div');
+        el.className = 'nhcx-wiz-toast toast-' + (type || 'success');
+        el.innerHTML = '<div class="d-flex justify-content-between align-items-start gap-2">'
+            + '<div>' + esc(message) + '</div>'
+            + '<button type="button" class="btn-close btn-sm" aria-label="Close"></button>'
+            + '</div>';
+        el.querySelector('.btn-close').addEventListener('click', function () { el.remove(); });
+        stack.appendChild(el);
+        setTimeout(function () {
+            if (el.parentNode) el.remove();
+        }, 5000);
+    }
+
+    function setModalAlert(message, type) {
+        var el = document.getElementById('nhcxWizardAlert');
+        if (!el) return;
+        if (!message) {
+            el.className = 'alert d-none py-2 px-3 mb-3 small';
+            el.textContent = '';
+            return;
+        }
+        el.className = 'alert alert-' + (type || 'danger') + ' py-2 px-3 mb-3 small';
+        el.textContent = message;
+    }
+
+    function setKycFeedback(message, type) {
+        var el = document.getElementById('nhcxKycFeedback');
+        if (!el) return;
+        if (!message) {
+            el.className = 'alert d-none py-2 px-3 small mb-2';
+            el.textContent = '';
+            return;
+        }
+        el.className = 'alert alert-' + (type || 'info') + ' py-2 px-3 small mb-2';
+        el.textContent = message;
+    }
+
+    function setDocFeedback(message, type) {
+        var el = document.getElementById('nhcxDocFeedback');
+        if (!el) return;
+        if (!message) {
+            el.className = 'alert d-none py-2 px-3 small mb-2';
+            el.textContent = '';
+            return;
+        }
+        el.className = 'alert alert-' + (type || 'info') + ' py-2 px-3 small mb-2';
+        el.textContent = message;
+    }
+
+    function pick(obj, keys, fallback) {
+        if (!obj || typeof obj !== 'object') return fallback !== undefined ? fallback : '';
+        for (var i = 0; i < keys.length; i++) {
+            var path = keys[i].split('.');
+            var cur = obj;
+            var ok = true;
+            for (var j = 0; j < path.length; j++) {
+                if (cur && typeof cur === 'object' && cur[path[j]] !== undefined && cur[path[j]] !== null && cur[path[j]] !== '') {
+                    cur = cur[path[j]];
+                } else {
+                    ok = false;
+                    break;
+                }
+            }
+            if (ok) return cur;
+        }
+        return fallback !== undefined ? fallback : '';
+    }
+
+    function normalizeGender(val) {
+        var g = String(val || '').trim().toUpperCase();
+        if (g === 'M' || g === 'MALE') return 'M';
+        if (g === 'F' || g === 'FEMALE') return 'F';
+        if (g === 'O' || g === 'OTHER') return 'O';
+        return '';
+    }
+
+    function normalizeDate(val) {
+        if (!val) return '';
+        var s = String(val).trim();
+        if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.substring(0, 10);
+        var m = s.match(/^(\d{2})[-/](\d{2})[-/](\d{4})$/);
+        if (m) return m[3] + '-' + m[2] + '-' + m[1];
+        return '';
+    }
+
+    function formatCurrency(num) {
+        var n = parseFloat(num);
+        if (isNaN(n)) n = 0;
+        return '₹' + n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    function modeLabel(mode) {
+        switch (mode) {
+            case 'enhancement': return 'Enhancement Request Wizard';
+            case 'query_reply': return 'Query Reply Wizard';
+            case 'claim': return 'Final Claim Submission Wizard';
+            default: return 'NHCX Pre-Authorization Wizard';
+        }
+    }
+
+    function updateKycBadges() {
+        var badge = document.getElementById('nhcxKycStatusBadge');
+        var revBadge = document.getElementById('nhcxReviewKycBadge');
+        var guardAlert = document.getElementById('nhcxKycGuardAlert');
+
+        if (state.preauthVerified === true) {
+            if (badge) {
+                badge.className = 'badge bg-success text-white';
+                badge.innerHTML = '<i class="bi bi-patch-check-fill me-1"></i>ABDM KYC VERIFIED';
+            }
+            if (revBadge) {
+                revBadge.className = 'badge bg-success text-white';
+                revBadge.innerHTML = '<i class="bi bi-patch-check-fill me-1"></i>ABDM KYC VERIFIED';
+            }
+            if (guardAlert) guardAlert.classList.add('d-none');
+        } else {
+            if (badge) {
+                badge.className = 'badge bg-warning text-dark';
+                badge.innerHTML = '<i class="bi bi-exclamation-triangle-fill me-1"></i>KYC Pending — Required for Pre-Auth';
+            }
+            if (revBadge) {
+                revBadge.className = 'badge bg-warning text-dark';
+                revBadge.innerHTML = '<i class="bi bi-exclamation-triangle-fill me-1"></i>KYC Pending';
+            }
+        }
+    }
+
+    function applyModeVisibility() {
+        var isClaim = state.mode === 'claim';
+        var dischargeRow = document.getElementById('nhcxClaimDischargeRow');
+        var admTitle = document.getElementById('nhcxAdmissionCardTitle');
+        var revDischargeWrap = document.getElementById('nhcxRevDischargeWrap');
+
+        if (dischargeRow) {
+            dischargeRow.classList.toggle('d-none', !isClaim);
+        }
+        if (revDischargeWrap) {
+            revDischargeWrap.classList.toggle('d-none', !isClaim);
+        }
+        if (admTitle) {
+            admTitle.textContent = isClaim ? 'Admission & Discharge Details' : 'Planned Admission';
+        }
+
+        document.getElementById('nhcxWizardModalLabel').textContent = modeLabel(state.mode);
+        document.getElementById('nhcxWizardModeBadge').textContent = state.mode.replace('_', ' ').toUpperCase();
+    }
+
+    function canAdvanceFromStep1() {
+        if (state.mode === 'preauth' && state.preauthVerified !== true) {
+            var guardAlert = document.getElementById('nhcxKycGuardAlert');
+            if (guardAlert) {
+                guardAlert.classList.remove('d-none');
+                guardAlert.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+            setModalAlert('ABDM M1 KYC verification is mandatory before advancing to Step 2 for Pre-Authorization. You may still Save Draft.', 'warning');
+            return false;
+        }
+        return true;
+    }
+
+    function goToStep(targetStep) {
+        if (targetStep < 1 || targetStep > 3) return;
+        if (targetStep > 1 && !canAdvanceFromStep1()) {
+            return;
+        }
+        setModalAlert('');
+        state.step = targetStep;
+
+        for (var i = 1; i <= 3; i++) {
+            var pane = document.getElementById('nhcxStepPane' + i);
+            var btn = document.getElementById('nhcxStepBtn' + i);
+            if (pane) pane.classList.toggle('d-none', i !== targetStep);
+            if (btn) {
+                btn.classList.remove('active', 'completed');
+                if (i === targetStep) btn.classList.add('active');
+                else if (i < targetStep) btn.classList.add('completed');
+            }
+        }
+
+        document.getElementById('nhcxBtnPrevStep').classList.toggle('d-none', targetStep === 1);
+        document.getElementById('nhcxBtnNextStep').classList.toggle('d-none', targetStep === 3);
+        document.getElementById('nhcxBtnSubmitWizard').classList.toggle('d-none', targetStep !== 3);
+
+        if (targetStep === 3) {
+            renderReviewSummary();
+        }
+    }
+
+    function recalcBmi() {
+        var h = parseFloat(document.getElementById('nhcxQHeight').value);
+        var w = parseFloat(document.getElementById('nhcxQWeight').value);
+        var bmiEl = document.getElementById('nhcxQBmi');
+        if (h > 0 && w > 0) {
+            var hm = h / 100;
+            bmiEl.value = (w / (hm * hm)).toFixed(1);
+        } else {
+            bmiEl.value = '';
+        }
+    }
+
+    function renderPackageCatalog(filterText) {
+        var sel = document.getElementById('nhcxPkgSelect');
+        if (!sel) return;
+        var q = String(filterText || '').trim().toLowerCase();
+        var html = '<option value="">-- Choose from catalog (' + state.packageCatalog.length + ' items) --</option>';
+
+        for (var i = 0; i < state.packageCatalog.length; i++) {
+            var item = state.packageCatalog[i] || {};
+            var code = item.ichi_code || item.code || item.package_code || '';
+            var name = item.procedure || item.name || item.package_name || '';
+            var spec = item.speciality || item.specialty || '';
+            var amt = item.amount !== undefined ? item.amount : (item.rate || item.price || 0);
+            var hay = (code + ' ' + name + ' ' + spec).toLowerCase();
+            if (q && hay.indexOf(q) === -1) continue;
+            html += '<option value="' + i + '">'
+                + esc((code ? '[' + code + '] ' : '') + name + (spec ? ' — ' + spec : '') + ' (' + formatCurrency(amt) + ')')
+                + '</option>';
+        }
+        sel.innerHTML = html;
+    }
+
+    function recalcProceduresTotal() {
+        var total = 0;
+        for (var i = 0; i < state.procedures.length; i++) {
+            var amt = parseFloat(state.procedures[i].amount);
+            if (!isNaN(amt)) total += amt;
+        }
+        document.getElementById('nhcxProcTotalCell').textContent = formatCurrency(total);
+        document.getElementById('nhcxProcTotalBadge').textContent = 'Total: ' + formatCurrency(total);
+        return total;
+    }
+
+    function renderProceduresTable() {
+        var tbody = document.getElementById('nhcxProceduresTbody');
+        if (!tbody) return;
+
+        if (!state.procedures.length) {
+            tbody.innerHTML = '<tr class="nhcx-proc-empty"><td colspan="6" class="text-center text-muted small py-3">No procedures added yet. Select from catalog or click Custom.</td></tr>';
+            recalcProceduresTotal();
+            return;
+        }
+
+        var html = '';
+        for (var i = 0; i < state.procedures.length; i++) {
+            var p = state.procedures[i];
+            html += '<tr data-proc-idx="' + i + '">'
+                + '<td><input type="text" class="form-control form-control-sm nhcx-proc-field" data-field="ichi_code" value="' + esc(p.ichi_code || '') + '" placeholder="Code"></td>'
+                + '<td><input type="text" class="form-control form-control-sm nhcx-proc-field" data-field="procedure" value="' + esc(p.procedure || '') + '" placeholder="Procedure name"></td>'
+                + '<td><input type="text" class="form-control form-control-sm nhcx-proc-field" data-field="speciality" value="' + esc(p.speciality || '') + '" placeholder="Speciality"></td>'
+                + '<td><input type="number" min="1" step="1" class="form-control form-control-sm nhcx-proc-field" data-field="days" value="' + esc(p.days !== undefined && p.days !== '' ? p.days : 1) + '"></td>'
+                + '<td><input type="number" min="0" step="0.01" class="form-control form-control-sm text-end nhcx-proc-field" data-field="amount" value="' + esc(p.amount !== undefined && p.amount !== '' ? p.amount : 0) + '"></td>'
+                + '<td class="text-center"><button type="button" class="btn btn-sm btn-outline-danger py-0 px-1 nhcx-btn-rm-proc" title="Remove"><i class="bi bi-trash"></i></button></td>'
+                + '</tr>';
+        }
+        tbody.innerHTML = html;
+        recalcProceduresTotal();
+    }
+
+    function renderDocumentsTable() {
+        var tbody = document.getElementById('nhcxDocumentsTbody');
+        if (!tbody) return;
+        if (!state.documents.length) {
+            tbody.innerHTML = '<tr><td colspan="4" class="text-center text-muted small py-3">No documents uploaded yet.</td></tr>';
+            return;
+        }
+        var html = '';
+        for (var i = 0; i < state.documents.length; i++) {
+            var d = state.documents[i] || {};
+            var title = d.doc_title || d.title || d.file_name || d.filename || 'Document #' + (i + 1);
+            var code = d.doc_code || d.code || d.type || '-';
+            var stage = d.stage || '-';
+            var meta = d.uploaded_at || d.created_at || d.source || 'Attached';
+            html += '<tr>'
+                + '<td class="small fw-semibold"><i class="bi bi-file-earmark-medical text-primary me-1"></i>' + esc(title) + '</td>'
+                + '<td><span class="badge bg-light text-dark border">' + esc(code) + '</span></td>'
+                + '<td class="small text-uppercase">' + esc(stage) + '</td>'
+                + '<td class="small text-muted">' + esc(meta) + '</td>'
+                + '</tr>';
+        }
+        tbody.innerHTML = html;
+    }
+
+    function renderDynamicForms(forms, existingValues) {
+        var container = document.getElementById('nhcxDynamicFormsContainer');
+        if (!container) return;
+
+        var list = Array.isArray(forms) ? forms : [];
+        state.dynamicForms = list;
+
+        if (!list.length) {
+            container.innerHTML = '';
+            container.classList.add('d-none');
+            return;
+        }
+
+        existingValues = existingValues || {};
+        var html = '';
+
+        for (var i = 0; i < list.length; i++) {
+            var form = list[i] || {};
+            var formTitle = form.title || form.name || ('Procedure Questionnaire #' + (i + 1));
+            var formCode = form.code || form.id || ('form_' + i);
+            var fields = form.fields || form.questions || form.items || [];
+
+            html += '<div class="mb-3">'
+                + '<h6 class="fw-bold text-primary small text-uppercase mb-2">'
+                + '<i class="bi bi-ui-checks me-1"></i>' + esc(formTitle)
+                + (form.code ? ' [' + esc(form.code) + ']' : '')
+                + '</h6><div class="row g-2">';
+
+            for (var j = 0; j < fields.length; j++) {
+                var f = fields[j] || {};
+                var fKey = f.key || f.name || f.code || f.id || (formCode + '_q_' + j);
+                var fLabel = f.label || f.text || f.question || fKey;
+                var fType = String(f.type || 'text').toLowerCase();
+                var savedVal = (existingValues[formCode] && existingValues[formCode][fKey] !== undefined)
+                    ? existingValues[formCode][fKey]
+                    : (existingValues[fKey] !== undefined ? existingValues[fKey] : (f.value !== undefined ? f.value : ''));
+
+                html += '<div class="col-md-4">'
+                    + '<label class="form-label small fw-semibold mb-1">' + esc(fLabel) + '</label>';
+
+                if (fType === 'select' && Array.isArray(f.options)) {
+                    html += '<select class="form-select form-select-sm nhcx-dyn-q" data-form-code="' + esc(formCode) + '" data-field-key="' + esc(fKey) + '">'
+                        + '<option value="">-- Select --</option>';
+                    for (var o = 0; o < f.options.length; o++) {
+                        var opt = f.options[o];
+                        var ov = typeof opt === 'object' ? (opt.value !== undefined ? opt.value : opt.label) : opt;
+                        var ol = typeof opt === 'object' ? (opt.label !== undefined ? opt.label : opt.value) : opt;
+                        html += '<option value="' + esc(ov) + '"' + (String(savedVal) === String(ov) ? ' selected' : '') + '>' + esc(ol) + '</option>';
+                    }
+                    html += '</select>';
+                } else if (fType === 'textarea') {
+                    html += '<textarea rows="2" class="form-control form-control-sm nhcx-dyn-q" data-form-code="' + esc(formCode) + '" data-field-key="' + esc(fKey) + '">' + esc(savedVal) + '</textarea>';
+                } else if (fType === 'checkbox' || fType === 'boolean') {
+                    var checked = savedVal === true || savedVal === 'true' || savedVal === 1 || savedVal === '1' || savedVal === 'yes';
+                    html += '<div class="form-check form-switch mt-1">'
+                        + '<input type="checkbox" class="form-check-input nhcx-dyn-q" data-form-code="' + esc(formCode) + '" data-field-key="' + esc(fKey) + '"' + (checked ? ' checked' : '') + '>'
+                        + '</div>';
+                } else {
+                    var inputType = (fType === 'number' || fType === 'date') ? fType : 'text';
+                    html += '<input type="' + inputType + '" class="form-control form-control-sm nhcx-dyn-q" data-form-code="' + esc(formCode) + '" data-field-key="' + esc(fKey) + '" value="' + esc(savedVal) + '">';
+                }
+
+                html += '</div>';
+            }
+
+            html += '</div></div>';
+        }
+
+        container.innerHTML = html;
+        container.classList.remove('d-none');
+    }
+
+    function collectQuestionnaire() {
+        var q = {
+            general_findings_100008: {
+                temperature: document.getElementById('nhcxQTemp').value.trim(),
+                pulse_rate: document.getElementById('nhcxQPulse').value.trim(),
+                bp: document.getElementById('nhcxQBp').value.trim(),
+                pallor_cyanosis: document.getElementById('nhcxQPallor').value,
+                spo2: document.getElementById('nhcxQSpo2').value.trim(),
+                resp_rate: document.getElementById('nhcxQResp').value.trim(),
+                height: document.getElementById('nhcxQHeight').value.trim(),
+                weight: document.getElementById('nhcxQWeight').value.trim(),
+                bmi: document.getElementById('nhcxQBmi').value.trim(),
+                general_exam: document.getElementById('nhcxQGeneralExam').value.trim()
+            },
+            admission_details_100020: {
+                provisional_diagnosis: document.getElementById('nhcxQProvDiag').value.trim(),
+                proposed_treatment: document.getElementById('nhcxQProposedLine').value,
+                expected_los: document.getElementById('nhcxQExpectedLos').value.trim(),
+                past_medical_history: document.getElementById('nhcxQPastHistory').value.trim(),
+                clinical_findings: document.getElementById('nhcxQClinicalNotes').value.trim()
+            }
+        };
+
+        var dynInputs = document.querySelectorAll('#nhcxDynamicFormsContainer .nhcx-dyn-q');
+        if (dynInputs.length) {
+            q.procedure_forms = {};
+            for (var i = 0; i < dynInputs.length; i++) {
+                var el = dynInputs[i];
+                var fc = el.getAttribute('data-form-code') || 'custom';
+                var fk = el.getAttribute('data-field-key') || ('field_' + i);
+                if (!q.procedure_forms[fc]) q.procedure_forms[fc] = {};
+                q.procedure_forms[fc][fk] = (el.type === 'checkbox') ? el.checked : el.value;
+            }
+        }
+
+        return q;
+    }
+
+    function renderReviewSummary() {
+        var name = document.getElementById('nhcxBeneficiaryName').value.trim() || '-';
+        var gender = document.getElementById('nhcxPatientGender').value || '-';
+        var dob = document.getElementById('nhcxPatientDob').value || '-';
+        var abha = document.getElementById('nhcxAbhaNumber').value.trim() || '-';
+        var mobile = document.getElementById('nhcxPatientMobile').value.trim() || '-';
+        var scheme = document.getElementById('nhcxPolScheme').textContent || '-';
+        var payer = document.getElementById('nhcxPolPayer').textContent || '-';
+        var admType = document.getElementById('nhcxAdmissionType').value || '-';
+        var admDate = document.getElementById('nhcxAdmissionDate').value || '-';
+        var expTime = document.getElementById('nhcxExpectedTime').value.trim();
+        var docName = document.getElementById('nhcxDoctorName').value.trim() || '-';
+        var complaint = document.getElementById('nhcxComplaint').value.trim() || '-';
+
+        document.getElementById('nhcxRevBeneficiary').textContent = name;
+        document.getElementById('nhcxRevGenderDob').textContent = gender + ' / ' + dob;
+        document.getElementById('nhcxRevAbha').textContent = abha;
+        document.getElementById('nhcxRevMobile').textContent = mobile;
+        document.getElementById('nhcxRevSchemePayer').textContent = scheme + ' / ' + payer;
+        document.getElementById('nhcxRevAdmission').textContent = admType + ' on ' + admDate + (expTime ? (' (' + expTime + ')') : '');
+
+        if (state.mode === 'claim') {
+            var dDate = document.getElementById('nhcxDischargeDate').value || '-';
+            var dStage = document.getElementById('nhcxTreatmentStageAtDischarge').value || '-';
+            document.getElementById('nhcxRevDischarge').textContent = dDate + ' (' + dStage + ')';
+        }
+
+        document.getElementById('nhcxRevDoctor').textContent = docName;
+        document.getElementById('nhcxRevComplaint').textContent = complaint;
+        document.getElementById('nhcxRevProcCount').textContent = String(state.procedures.length);
+        document.getElementById('nhcxRevProcTotal').textContent = formatCurrency(recalcProceduresTotal());
+        document.getElementById('nhcxRevDocCount').textContent = String(state.documents.length);
+        updateKycBadges();
+    }
+
+    function populateFromSnapshot(raw) {
+        var snap = (raw && typeof raw === 'object') ? (raw.snapshot || raw.data || raw) : {};
+        state.snapshot = snap;
+
+        state.preauthVerified = (
+            snap.preauth_verified === true ||
+            snap.preauth_verified === 1 ||
+            snap.preauth_verified === '1' ||
+            (snap.kyc && (snap.kyc.verified === true || snap.kyc.preauth_verified === true))
+        );
+        updateKycBadges();
+
+        // Header subtitle
+        var claimNo = pick(snap, ['claim_no', 'policy.claim_no', 'case.claim_no'], 'Case #' + state.caseId);
+        document.getElementById('nhcxWizardSubtitle').textContent = 'Case #' + state.caseId + ' • ' + claimNo;
+
+        // Policy summary
+        document.getElementById('nhcxPolScheme').textContent = pick(snap, ['scheme', 'scheme_name', 'policy.scheme'], '-');
+        document.getElementById('nhcxPolPayer').textContent = pick(snap, ['payer', 'payer_name', 'tpa_name', 'policy.payer'], '-');
+        document.getElementById('nhcxPolMemberId').textContent = pick(snap, ['policy_number', 'member_id', 'policy_id', 'policy.member_id', 'policy.policy_number'], '-');
+        document.getElementById('nhcxPolClaimNo').textContent = claimNo || '-';
+        document.getElementById('nhcxPolEntitlement').textContent = pick(snap, ['entitlement', 'entitlement_details', 'sum_insured', 'policy.entitlement'], '-');
+        var statusBadgeEl = document.getElementById('nhcxPolicyStatusBadge');
+        var statusLabel = pick(snap, ['status_badge.label', 'status_label', 'status'], 'Active');
+        if (typeof snap.status_badge === 'string' && snap.status_badge) {
+            statusLabel = snap.status_badge;
+        }
+        statusBadgeEl.textContent = String(statusLabel);
+        if (snap.status_badge && typeof snap.status_badge === 'object') {
+            statusBadgeEl.style.backgroundColor = snap.status_badge.bg || '';
+            statusBadgeEl.style.color = snap.status_badge.fg || '';
+        } else {
+            statusBadgeEl.style.backgroundColor = '';
+            statusBadgeEl.style.color = '';
+        }
+
+        // Patient details
+        document.getElementById('nhcxBeneficiaryName').value = pick(snap, ['beneficiary_name', 'patient_name', 'patient.name', 'patient.beneficiary_name'], '');
+        document.getElementById('nhcxPatientGender').value = normalizeGender(pick(snap, ['patient_gender', 'gender', 'patient.gender'], ''));
+        document.getElementById('nhcxPatientDob').value = normalizeDate(pick(snap, ['patient_dob', 'dob', 'patient.dob'], ''));
+        document.getElementById('nhcxAbhaNumber').value = pick(snap, ['abha_number', 'abha_no', 'patient.abha_number'], '');
+        document.getElementById('nhcxPatientMobile').value = pick(snap, ['patient_mobile', 'mobile', 'patient.mobile'], '');
+        document.getElementById('nhcxPatientAddress').value = pick(snap, ['patient_address', 'address', 'patient.address'], '');
+
+        // Pre-fill KYC identifier convenience
+        var abhaPrefill = document.getElementById('nhcxAbhaNumber').value;
+        var mobilePrefill = document.getElementById('nhcxPatientMobile').value;
+        document.getElementById('nhcxKycSearchValue').value = abhaPrefill || mobilePrefill || '';
+        document.getElementById('nhcxKycIdentifier').value = abhaPrefill || mobilePrefill || '';
+        document.getElementById('nhcxKycOtpMobile').value = mobilePrefill || '';
+
+        // Admission
+        document.getElementById('nhcxAdmissionType').value = pick(snap, ['admission_type', 'admission.admission_type'], '');
+        document.getElementById('nhcxAdmissionDate').value = normalizeDate(pick(snap, ['admission_date', 'admission.admission_date'], ''));
+        document.getElementById('nhcxExpectedTime').value = pick(snap, ['expected_time', 'admission.expected_time'], '');
+
+        // Discharge (only populated if claim mode, always cleared otherwise)
+        if (state.mode === 'claim') {
+            document.getElementById('nhcxDischargeDate').value = normalizeDate(pick(snap, ['discharge_date', 'admission.discharge_date'], ''));
+            document.getElementById('nhcxTreatmentStageAtDischarge').value = pick(snap, ['treatment_stage_at_discharge', 'admission.treatment_stage_at_discharge'], '');
+        } else {
+            document.getElementById('nhcxDischargeDate').value = '';
+            document.getElementById('nhcxTreatmentStageAtDischarge').value = '';
+        }
+
+        // Clinical
+        document.getElementById('nhcxDoctorName').value = pick(snap, ['doctor_name', 'clinical.doctor_name'], '');
+        document.getElementById('nhcxDoctorHprId').value = pick(snap, ['doctor_hpr_id', 'clinical.doctor_hpr_id'], '');
+        document.getElementById('nhcxDoctorRegNo').value = pick(snap, ['doctor_reg_no', 'clinical.doctor_reg_no'], '');
+        document.getElementById('nhcxDoctorQual').value = pick(snap, ['doctor_qual', 'clinical.doctor_qual'], '');
+
+        document.getElementById('nhcxComplaint').value = pick(snap, ['complaint', 'chief_complaint', 'clinical.complaint'], '');
+        document.getElementById('nhcxComplaintDur').value = pick(snap, ['complaint_dur', 'clinical.complaint_dur'], '');
+        document.getElementById('nhcxComplaintOnset').value = pick(snap, ['complaint_onset', 'clinical.complaint_onset'], '');
+
+        document.getElementById('nhcxFlagAccident').checked = Boolean(pick(snap, ['flag_accident', 'clinical.flag_accident'], false));
+        document.getElementById('nhcxFlagSubstance').checked = Boolean(pick(snap, ['flag_substance', 'clinical.flag_substance'], false));
+        document.getElementById('nhcxFlagMlc').checked = Boolean(pick(snap, ['flag_mlc', 'clinical.flag_mlc'], false));
+        document.getElementById('nhcxFlagMaternity').checked = Boolean(pick(snap, ['flag_maternity', 'clinical.flag_maternity'], false));
+
+        // Package Catalog & Selected Procedures
+        state.packageCatalog = Array.isArray(snap.package_catalog) ? snap.package_catalog : [];
+        renderPackageCatalog('');
+
+        var rawProcs = Array.isArray(snap.procedures) ? snap.procedures : [];
+        state.procedures = rawProcs.map(function (p) {
+            return {
+                ichi_code: p.ichi_code || p.code || '',
+                procedure: p.procedure || p.name || '',
+                speciality: p.speciality || p.specialty || '',
+                days: p.days !== undefined ? p.days : 1,
+                amount: p.amount !== undefined ? p.amount : 0
+            };
+        });
+        renderProceduresTable();
+
+        // Questionnaire pre-fill
+        var q = snap.questionnaire || {};
+        var gf = q.general_findings_100008 || q['100008'] || q;
+        var ad = q.admission_details_100020 || q['100020'] || q;
+
+        document.getElementById('nhcxQTemp').value = pick(gf, ['temperature', 'temp'], '');
+        document.getElementById('nhcxQPulse').value = pick(gf, ['pulse_rate', 'pulse'], '');
+        document.getElementById('nhcxQBp').value = pick(gf, ['bp', 'blood_pressure'], '');
+        document.getElementById('nhcxQPallor').value = pick(gf, ['pallor_cyanosis', 'pallor'], '');
+        document.getElementById('nhcxQSpo2').value = pick(gf, ['spo2'], '');
+        document.getElementById('nhcxQResp').value = pick(gf, ['resp_rate', 'respiratory_rate'], '');
+        document.getElementById('nhcxQHeight').value = pick(gf, ['height'], '');
+        document.getElementById('nhcxQWeight').value = pick(gf, ['weight'], '');
+        document.getElementById('nhcxQBmi').value = pick(gf, ['bmi'], '');
+        document.getElementById('nhcxQGeneralExam').value = pick(gf, ['general_exam'], '');
+        if (!document.getElementById('nhcxQBmi').value) recalcBmi();
+
+        document.getElementById('nhcxQProvDiag').value = pick(ad, ['provisional_diagnosis'], '');
+        document.getElementById('nhcxQProposedLine').value = pick(ad, ['proposed_treatment'], '');
+        document.getElementById('nhcxQExpectedLos').value = pick(ad, ['expected_los'], '');
+        document.getElementById('nhcxQPastHistory').value = pick(ad, ['past_medical_history'], '');
+        document.getElementById('nhcxQClinicalNotes').value = pick(ad, ['clinical_findings'], '');
+
+        renderDynamicForms(snap.questionnaire_forms || [], q.procedure_forms || q);
+
+        // Documents
+        state.documents = Array.isArray(snap.documents) ? snap.documents.slice() : [];
+        renderDocumentsTable();
+
+        // Declarations
+        document.getElementById('nhcxPatientDeclaration').checked = Boolean(pick(snap, ['patient_declaration_signed'], false));
+        document.getElementById('nhcxDoctorDeclaration').checked = Boolean(pick(snap, ['doctor_declaration_signed'], false));
+    }
+
+    function openKycPanel(tabName, actionMode) {
+        var panel = document.getElementById('nhcxKycPanel');
+        panel.classList.remove('d-none');
+        setKycFeedback('');
+        switchKycTab(tabName || 'search');
+        if (actionMode) {
+            document.getElementById('nhcxKycAuthAction').value = actionMode;
+            if (actionMode === 'enrol') {
+                document.getElementById('nhcxKycAuthMode').value = 'AADHAAR_OTP';
+            }
+        }
+    }
+
+    function switchKycTab(tabName) {
+        var tabs = document.querySelectorAll('#nhcxKycTabs [data-kyc-tab]');
+        for (var i = 0; i < tabs.length; i++) {
+            tabs[i].classList.toggle('active', tabs[i].getAttribute('data-kyc-tab') === tabName);
+        }
+        document.getElementById('nhcxKycPaneSearch').classList.toggle('d-none', tabName !== 'search');
+        document.getElementById('nhcxKycPaneOtp').classList.toggle('d-none', tabName !== 'otp');
+        document.getElementById('nhcxKycPaneDirect').classList.toggle('d-none', tabName !== 'direct');
+    }
+
+    function autoFillFromKycResponse(data) {
+        var profile = (data && (data.patient || data.profile || data.kyc || data.data)) || data || {};
+        var name = pick(profile, ['beneficiary_name', 'name', 'full_name', 'patient_name'], '');
+        var gender = normalizeGender(pick(profile, ['patient_gender', 'gender'], ''));
+        var dob = normalizeDate(pick(profile, ['patient_dob', 'dob', 'date_of_birth'], ''));
+        var abha = pick(profile, ['abha_number', 'healthIdNumber', 'abha_no'], '');
+        var mobile = pick(profile, ['patient_mobile', 'mobile', 'phone'], '');
+        var address = pick(profile, ['patient_address', 'address'], '');
+
+        if (name) document.getElementById('nhcxBeneficiaryName').value = name;
+        if (gender) document.getElementById('nhcxPatientGender').value = gender;
+        if (dob) document.getElementById('nhcxPatientDob').value = dob;
+        if (abha) document.getElementById('nhcxAbhaNumber').value = abha;
+        if (mobile) document.getElementById('nhcxPatientMobile').value = mobile;
+        if (address) document.getElementById('nhcxPatientAddress').value = address;
+
+        state.preauthVerified = true;
+        updateKycBadges();
+    }
+
+    async function handleKycSearch() {
+        var searchType = document.getElementById('nhcxKycSearchType').value;
+        var val = document.getElementById('nhcxKycSearchValue').value.trim();
+        if (!val) {
+            setKycFeedback('Please enter an ABHA Number, ABHA Address, or Mobile number to search.', 'warning');
+            return;
+        }
+        var btn = document.getElementById('nhcxBtnKycSearch');
+        btn.disabled = true;
+        setKycFeedback('Searching ABDM registry...', 'info');
+        try {
+            var res = await apiRequest(CASE_API_BASE + '/' + state.caseId + '/kyc/search', {
+                method: 'POST',
+                json: { search_type: searchType, value: val }
+            });
+            var matches = res.results || res.matches || res.data || (res.abha_number ? [res] : []);
+            if (!Array.isArray(matches)) matches = matches ? [matches] : [];
+
+            var box = document.getElementById('nhcxKycSearchResults');
+            if (!matches.length) {
+                box.innerHTML = '<div class="small text-muted">No matching ABHA records found. You can create a new ABHA via the OTP Verify / Enrol tab.</div>';
+                box.classList.remove('d-none');
+                setKycFeedback('No ABHA profile found for that identifier.', 'warning');
+                return;
+            }
+
+            var html = '<div class="list-group list-group-flush border rounded">';
+            for (var i = 0; i < matches.length; i++) {
+                var m = matches[i] || {};
+                var mAbha = m.abha_number || m.healthIdNumber || m.abha_address || val;
+                var mName = m.name || m.beneficiary_name || 'ABHA Profile';
+                html += '<div class="list-group-item py-2 px-3 d-flex justify-content-between align-items-center gap-2">'
+                    + '<div class="small"><strong>' + esc(mName) + '</strong> <span class="text-muted">(' + esc(mAbha) + ')</span></div>'
+                    + '<button type="button" class="btn btn-xs btn-sm btn-outline-primary nhcx-use-abha-btn" data-abha="' + esc(mAbha) + '">Verify via OTP</button>'
+                    + '</div>';
+            }
+            html += '</div>';
+            box.innerHTML = html;
+            box.classList.remove('d-none');
+            setKycFeedback('Found ' + matches.length + ' ABHA record(s). Select one to verify via OTP.', 'success');
+        } catch (err) {
+            setKycFeedback(err.message || 'ABHA search failed.', 'danger');
+        } finally {
+            btn.disabled = false;
+        }
+    }
+
+    async function handleGenerateOtp() {
+        var authMode = document.getElementById('nhcxKycAuthMode').value;
+        var authAction = document.getElementById('nhcxKycAuthAction').value;
+        var identifier = document.getElementById('nhcxKycIdentifier').value.trim();
+
+        if (!identifier) {
+            setKycFeedback('Please enter the ABHA, Aadhaar, or Mobile identifier first.', 'warning');
+            return;
+        }
+        var btn = document.getElementById('nhcxBtnGenerateOtp');
+        btn.disabled = true;
+        setKycFeedback('Sending OTP via ABDM M1...', 'info');
+        try {
+            var res = await apiRequest(CASE_API_BASE + '/' + state.caseId + '/kyc/otp/generate', {
+                method: 'POST',
+                json: {
+                    auth_mode: authMode,
+                    auth_action: authAction,
+                    identifier: identifier
+                }
+            });
+            state.kycTxnId = res.txn_id || res.txnId || (res.data && (res.data.txn_id || res.data.txnId)) || '';
+            document.getElementById('nhcxKycOtpVerifyBox').classList.remove('d-none');
+            document.getElementById('nhcxKycOtpInput').value = '';
+            document.getElementById('nhcxKycOtpInput').focus();
+            setKycFeedback(res.message || 'OTP sent successfully. Enter the OTP below to verify and auto-fill patient details.', 'success');
+        } catch (err) {
+            setKycFeedback(err.message || 'Failed to generate OTP.', 'danger');
+        } finally {
+            btn.disabled = false;
+        }
+    }
+
+    async function handleVerifyOtp() {
+        var authMode = document.getElementById('nhcxKycAuthMode').value;
+        var authAction = document.getElementById('nhcxKycAuthAction').value;
+        var otp = document.getElementById('nhcxKycOtpInput').value.trim();
+        var mobile = document.getElementById('nhcxKycOtpMobile').value.trim();
+
+        if (!state.kycTxnId) {
+            setKycFeedback('Missing OTP transaction ID. Please click Send OTP first.', 'warning');
+            return;
+        }
+        if (!otp) {
+            setKycFeedback('Please enter the OTP received by the patient.', 'warning');
+            return;
+        }
+
+        var payload = {
+            auth_mode: authMode,
+            auth_action: authAction,
+            txn_id: state.kycTxnId,
+            otp: otp
+        };
+        if (mobile) {
+            payload.mobile = mobile;
+        }
+
+        var btn = document.getElementById('nhcxBtnVerifyOtp');
+        btn.disabled = true;
+        setKycFeedback('Verifying OTP with ABDM M1...', 'info');
+        try {
+            var res = await apiRequest(CASE_API_BASE + '/' + state.caseId + '/kyc/otp/verify', {
+                method: 'POST',
+                json: payload
+            });
+            autoFillFromKycResponse(res);
+            setKycFeedback('ABDM M1 KYC Verified! Patient details have been auto-filled.', 'success');
+            showToast('ABDM M1 KYC verified successfully.', 'success');
+        } catch (err) {
+            setKycFeedback(err.message || 'OTP verification failed.', 'danger');
+        } finally {
+            btn.disabled = false;
+        }
+    }
+
+    async function handleDirectKyc() {
+        var authMode = document.getElementById('nhcxKycDirectMode').value;
+        var fileInput = document.getElementById('nhcxKycConsentFile');
+        var file = fileInput && fileInput.files && fileInput.files[0] ? fileInput.files[0] : null;
+        var stage = state.mode || 'preauth';
+
+        var btn = document.getElementById('nhcxBtnKycDirect');
+        btn.disabled = true;
+        setKycFeedback('Submitting direct KYC verification...', 'info');
+        try {
+            var reqOpts = { method: 'POST' };
+            if (file) {
+                var fd = new FormData();
+                fd.append('auth_mode', authMode);
+                fd.append('stage', stage);
+                fd.append('consent_file', file);
+                reqOpts.formData = fd;
+            } else {
+                reqOpts.json = {
+                    auth_mode: authMode,
+                    stage: stage
+                };
+            }
+
+            var res = await apiRequest(CASE_API_BASE + '/' + state.caseId + '/kyc/direct', reqOpts);
+            autoFillFromKycResponse(res);
+            if (fileInput) fileInput.value = '';
+            setKycFeedback(res.message || 'Direct KYC verified successfully!', 'success');
+            showToast('Direct KYC completed.', 'success');
+        } catch (err) {
+            setKycFeedback(err.message || 'Direct KYC verification failed.', 'danger');
+        } finally {
+            btn.disabled = false;
+        }
+    }
+
+    async function handleUploadDocument() {
+        var fileInput = document.getElementById('nhcxDocFile');
+        var file = fileInput && fileInput.files && fileInput.files[0] ? fileInput.files[0] : null;
+        var docCode = document.getElementById('nhcxDocCode').value;
+        var docTitle = document.getElementById('nhcxDocTitle').value.trim();
+
+        if (!file) {
+            setDocFeedback('Please choose a PDF or image file to upload.', 'warning');
+            return;
+        }
+        if (!docTitle) {
+            docTitle = file.name;
+        }
+
+        var fd = new FormData();
+        fd.append('file', file);
+        fd.append('doc_code', docCode);
+        fd.append('doc_title', docTitle);
+        fd.append('stage', state.mode || 'preauth');
+
+        var btn = document.getElementById('nhcxBtnUploadDoc');
+        btn.disabled = true;
+        setDocFeedback('Uploading document...', 'info');
+        try {
+            var res = await apiRequest(CASE_API_BASE + '/' + state.caseId + '/documents/upload', {
+                method: 'POST',
+                formData: fd
+            });
+            var uploaded = res.document || res.data || {
+                doc_code: docCode,
+                doc_title: docTitle,
+                stage: state.mode,
+                uploaded_at: 'Just now'
+            };
+            state.documents.push(uploaded);
+            renderDocumentsTable();
+            fileInput.value = '';
+            document.getElementById('nhcxDocTitle').value = '';
+            setDocFeedback(res.message || 'Document uploaded successfully.', 'success');
+        } catch (err) {
+            setDocFeedback(err.message || 'Document upload failed.', 'danger');
+        } finally {
+            btn.disabled = false;
+        }
+    }
+
+    async function handleShareFhirRecords() {
+        var btn = document.getElementById('nhcxBtnShareFhir');
+        btn.disabled = true;
+        setDocFeedback('Packaging and sharing HMIS FHIR R4 records...', 'info');
+        try {
+            var res = await apiRequest(CASE_API_BASE + '/' + state.caseId + '/share-fhir-record', {
+                method: 'POST',
+                json: { stage: state.mode || 'preauth' }
+            });
+            if (Array.isArray(res.documents)) {
+                state.documents = res.documents;
+                renderDocumentsTable();
+            } else if (res.document) {
+                state.documents.push(res.document);
+                renderDocumentsTable();
+            }
+            setDocFeedback(res.message || 'HMIS FHIR R4 clinical records shared successfully.', 'success');
+            showToast('FHIR R4 records shared with NHCX.', 'success');
+        } catch (err) {
+            setDocFeedback(err.message || 'Failed to share HMIS FHIR R4 records.', 'danger');
+        } finally {
+            btn.disabled = false;
+        }
+    }
+
+    function buildSavePayload(action) {
+        var payload = {
+            mode: state.mode,
+            action: action,
+            beneficiary_name: document.getElementById('nhcxBeneficiaryName').value.trim(),
+            patient_gender: document.getElementById('nhcxPatientGender').value,
+            patient_dob: document.getElementById('nhcxPatientDob').value,
+            abha_number: document.getElementById('nhcxAbhaNumber').value.trim(),
+            patient_mobile: document.getElementById('nhcxPatientMobile').value.trim(),
+            patient_address: document.getElementById('nhcxPatientAddress').value.trim(),
+            admission_type: document.getElementById('nhcxAdmissionType').value,
+            admission_date: document.getElementById('nhcxAdmissionDate').value,
+            expected_time: document.getElementById('nhcxExpectedTime').value.trim(),
+            doctor_name: document.getElementById('nhcxDoctorName').value.trim(),
+            doctor_hpr_id: document.getElementById('nhcxDoctorHprId').value.trim(),
+            doctor_reg_no: document.getElementById('nhcxDoctorRegNo').value.trim(),
+            doctor_qual: document.getElementById('nhcxDoctorQual').value.trim(),
+            complaint: document.getElementById('nhcxComplaint').value.trim(),
+            complaint_dur: document.getElementById('nhcxComplaintDur').value.trim(),
+            complaint_onset: document.getElementById('nhcxComplaintOnset').value,
+            flag_accident: document.getElementById('nhcxFlagAccident').checked,
+            flag_substance: document.getElementById('nhcxFlagSubstance').checked,
+            flag_mlc: document.getElementById('nhcxFlagMlc').checked,
+            flag_maternity: document.getElementById('nhcxFlagMaternity').checked,
+            procedures: state.procedures.map(function (p) {
+                return {
+                    ichi_code: String(p.ichi_code || '').trim(),
+                    procedure: String(p.procedure || '').trim(),
+                    speciality: String(p.speciality || '').trim(),
+                    days: parseInt(p.days, 10) || 1,
+                    amount: parseFloat(p.amount) || 0
+                };
+            }),
+            questionnaire: collectQuestionnaire(),
+            patient_declaration_signed: document.getElementById('nhcxPatientDeclaration').checked,
+            doctor_declaration_signed: document.getElementById('nhcxDoctorDeclaration').checked
+        };
+
+        // STRICT GUARDRAIL: ONLY include discharge fields when mode === 'claim'
+        if (state.mode === 'claim') {
+            payload.discharge_date = document.getElementById('nhcxDischargeDate').value;
+            payload.treatment_stage_at_discharge = document.getElementById('nhcxTreatmentStageAtDischarge').value;
+        }
+
+        return payload;
+    }
+
+    async function handleSaveOrSubmit(action) {
+        if (state.busy) return;
+
+        if (action === 'submit') {
+            if (state.mode === 'preauth' && state.preauthVerified !== true) {
+                setModalAlert('Cannot submit Pre-Authorization before completing ABDM M1 KYC verification.', 'danger');
+                return;
+            }
+            if (!document.getElementById('nhcxPatientDeclaration').checked || !document.getElementById('nhcxDoctorDeclaration').checked) {
+                setModalAlert('Please check both Patient Declaration and Treating Doctor Declaration before submitting.', 'warning');
+                return;
+            }
+        }
+
+        state.busy = true;
+        var draftBtn = document.getElementById('nhcxBtnSaveDraft');
+        var submitBtn = document.getElementById('nhcxBtnSubmitWizard');
+        draftBtn.disabled = true;
+        submitBtn.disabled = true;
+        setModalAlert(action === 'submit' ? 'Submitting to NHCX Gateway...' : 'Saving draft...', 'info');
+
+        try {
+            var payload = buildSavePayload(action);
+            var res = await apiRequest(CASE_API_BASE + '/' + state.caseId + '/wizard/save', {
+                method: 'POST',
+                json: payload
+            });
+
+            if (action === 'submit') {
+                setModalAlert('');
+                if (modalInstance) modalInstance.hide();
+                showToast(res.message || ('Case #' + state.caseId + ' submitted successfully.'), 'success');
+                if (typeof window.NhcxWorkspaceReload === 'function') {
+                    window.NhcxWorkspaceReload();
+                }
+            } else {
+                setModalAlert(res.message || 'Draft saved successfully.', 'success');
+                showToast(res.message || 'Draft saved.', 'info');
+                if (typeof window.NhcxWorkspaceReload === 'function') {
+                    window.NhcxWorkspaceReload();
+                }
+            }
+        } catch (err) {
+            setModalAlert(err.message || ('Failed to ' + action + ' wizard data.'), 'danger');
+        } finally {
+            state.busy = false;
+            draftBtn.disabled = false;
+            submitBtn.disabled = false;
+        }
+    }
+
+    // ---- Event Bindings ----
+    document.getElementById('nhcxWizardStepper').addEventListener('click', function (e) {
+        var btn = e.target.closest('[data-step]');
+        if (!btn) return;
+        goToStep(parseInt(btn.getAttribute('data-step'), 10));
+    });
+
+    document.getElementById('nhcxBtnPrevStep').addEventListener('click', function () {
+        goToStep(state.step - 1);
+    });
+
+    document.getElementById('nhcxBtnNextStep').addEventListener('click', function () {
+        goToStep(state.step + 1);
+    });
+
+    document.getElementById('nhcxBtnSaveDraft').addEventListener('click', function () {
+        handleSaveOrSubmit('draft');
+    });
+
+    document.getElementById('nhcxBtnSubmitWizard').addEventListener('click', function () {
+        handleSaveOrSubmit('submit');
+    });
+
+    document.getElementById('nhcxBtnOpenVerifyAbha').addEventListener('click', function () {
+        openKycPanel('search', 'verify');
+    });
+
+    document.getElementById('nhcxBtnOpenCreateAbha').addEventListener('click', function () {
+        openKycPanel('otp', 'enrol');
+    });
+
+    document.getElementById('nhcxBtnCloseKycPanel').addEventListener('click', function () {
+        document.getElementById('nhcxKycPanel').classList.add('d-none');
+    });
+
+    document.getElementById('nhcxKycTabs').addEventListener('click', function (e) {
+        var btn = e.target.closest('[data-kyc-tab]');
+        if (!btn) return;
+        switchKycTab(btn.getAttribute('data-kyc-tab'));
+    });
+
+    document.getElementById('nhcxBtnKycSearch').addEventListener('click', handleKycSearch);
+    document.getElementById('nhcxBtnGenerateOtp').addEventListener('click', handleGenerateOtp);
+    document.getElementById('nhcxBtnVerifyOtp').addEventListener('click', handleVerifyOtp);
+    document.getElementById('nhcxBtnKycDirect').addEventListener('click', handleDirectKyc);
+
+    document.getElementById('nhcxKycSearchResults').addEventListener('click', function (e) {
+        var btn = e.target.closest('.nhcx-use-abha-btn');
+        if (!btn) return;
+        var abha = btn.getAttribute('data-abha') || '';
+        document.getElementById('nhcxKycIdentifier').value = abha;
+        document.getElementById('nhcxKycAuthAction').value = 'verify';
+        document.getElementById('nhcxKycAuthMode').value = 'ABHA_OTP';
+        switchKycTab('otp');
+    });
+
+    document.getElementById('nhcxPkgSearch').addEventListener('input', function () {
+        renderPackageCatalog(this.value);
+    });
+
+    document.getElementById('nhcxBtnAddCatalogProc').addEventListener('click', function () {
+        var sel = document.getElementById('nhcxPkgSelect');
+        var idx = parseInt(sel.value, 10);
+        if (isNaN(idx) || !state.packageCatalog[idx]) return;
+        var item = state.packageCatalog[idx];
+        state.procedures.push({
+            ichi_code: item.ichi_code || item.code || item.package_code || '',
+            procedure: item.procedure || item.name || item.package_name || '',
+            speciality: item.speciality || item.specialty || '',
+            days: item.days || 1,
+            amount: item.amount !== undefined ? item.amount : (item.rate || item.price || 0)
+        });
+        renderProceduresTable();
+        sel.value = '';
+    });
+
+    document.getElementById('nhcxBtnAddCustomProc').addEventListener('click', function () {
+        state.procedures.push({ ichi_code: '', procedure: '', speciality: '', days: 1, amount: 0 });
+        renderProceduresTable();
+    });
+
+    document.getElementById('nhcxProceduresTbody').addEventListener('input', function (e) {
+        var input = e.target.closest('.nhcx-proc-field');
+        if (!input) return;
+        var tr = input.closest('tr[data-proc-idx]');
+        if (!tr) return;
+        var idx = parseInt(tr.getAttribute('data-proc-idx'), 10);
+        var field = input.getAttribute('data-field');
+        if (!state.procedures[idx] || !field) return;
+        state.procedures[idx][field] = input.value;
+        if (field === 'amount') {
+            recalcProceduresTotal();
+        }
+    });
+
+    document.getElementById('nhcxProceduresTbody').addEventListener('click', function (e) {
+        var btn = e.target.closest('.nhcx-btn-rm-proc');
+        if (!btn) return;
+        var tr = btn.closest('tr[data-proc-idx]');
+        if (!tr) return;
+        var idx = parseInt(tr.getAttribute('data-proc-idx'), 10);
+        if (!isNaN(idx)) {
+            state.procedures.splice(idx, 1);
+            renderProceduresTable();
+        }
+    });
+
+    document.getElementById('nhcxQHeight').addEventListener('input', recalcBmi);
+    document.getElementById('nhcxQWeight').addEventListener('input', recalcBmi);
+
+    document.getElementById('nhcxBtnUploadDoc').addEventListener('click', handleUploadDocument);
+    document.getElementById('nhcxBtnShareFhir').addEventListener('click', handleShareFhirRecords);
+
+    // ---- Public Entrypoint ----
+    window.openNhcxWizard = async function (caseId, mode) {
+        if (!caseId) return;
+        state.caseId = caseId;
+        state.mode = (['preauth', 'enhancement', 'query_reply', 'claim'].indexOf(mode) !== -1) ? mode : 'preauth';
+        state.step = 1;
+        state.preauthVerified = false;
+        state.kycTxnId = '';
+        state.snapshot = null;
+        state.packageCatalog = [];
+        state.procedures = [];
+        state.documents = [];
+        state.dynamicForms = [];
+
+        applyModeVisibility();
+        setModalAlert('');
+        setKycFeedback('');
+        setDocFeedback('');
+        document.getElementById('nhcxKycPanel').classList.add('d-none');
+        document.getElementById('nhcxKycGuardAlert').classList.add('d-none');
+        document.getElementById('nhcxKycOtpVerifyBox').classList.add('d-none');
+        document.getElementById('nhcxKycSearchResults').classList.add('d-none');
+
+        document.getElementById('nhcxWizardLoader').classList.remove('d-none');
+        document.getElementById('nhcxWizardContent').classList.add('d-none');
+
+        if (!modalInstance && window.bootstrap && window.bootstrap.Modal) {
+            modalInstance = new window.bootstrap.Modal(modalEl);
+        }
+        if (modalInstance) {
+            modalInstance.show();
+        }
+
+        try {
+            var data = await apiRequest(CASE_API_BASE + '/' + caseId + '/snapshot', { method: 'GET' });
+            populateFromSnapshot(data);
+            document.getElementById('nhcxWizardLoader').classList.add('d-none');
+            document.getElementById('nhcxWizardContent').classList.remove('d-none');
+            goToStep(1);
+        } catch (err) {
+            document.getElementById('nhcxWizardLoader').classList.add('d-none');
+            setModalAlert(err.message || 'Unable to load case snapshot.', 'danger');
+        }
+    };
+})();
+</script>
