@@ -94,6 +94,44 @@ $csrfTokenName   = csrf_token();
         border-radius: 8px;
         padding: 10px 12px;
     }
+    .nhcx-ws-filter-bar .form-label {
+        font-size: 11.5px;
+        line-height: 1.2;
+    }
+    .nhcx-ws-f-search { flex: 1 1 200px; min-width: 180px; }
+    .nhcx-ws-f-status { flex: 0 0 138px; }
+    .nhcx-ws-f-age    { flex: 0 0 128px; }
+    .nhcx-ws-f-date   { flex: 0 0 132px; }
+    .nhcx-ws-f-actions { flex: 0 0 auto; }
+
+    .nhcx-ws-refresh-btn {
+        padding-top: 0.25rem;
+        padding-bottom: 0.25rem;
+    }
+    .nhcx-ws-sync-sep {
+        width: 1px;
+        height: 14px;
+        background: rgba(255, 255, 255, 0.35);
+        display: inline-block;
+    }
+    .nhcx-ws-sync-time {
+        font-size: 11.5px;
+        font-weight: 500;
+        opacity: 0.95;
+        white-space: nowrap;
+    }
+    .nhcx-ws-sync-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: rgba(255, 255, 255, 0.55);
+        display: inline-block;
+        flex-shrink: 0;
+    }
+    .nhcx-ws-sync-dot.is-synced {
+        background: #4ade80;
+        box-shadow: 0 0 0 2px rgba(74, 222, 128, 0.28);
+    }
 
     .nhcx-status-pill {
         display: inline-block;
@@ -237,11 +275,14 @@ $csrfTokenName   = csrf_token();
                 <button type="button" class="btn btn-outline-primary" data-scheme="PMJAY">PMJAY</button>
                 <button type="button" class="btn btn-outline-primary" data-scheme="PRIVATE">PRIVATE</button>
             </div>
-            <span class="badge bg-light text-dark border" id="nhcxWsLastSynced">
-                <i class="bi bi-clock me-1"></i>Not loaded
-            </span>
-            <button type="button" class="btn btn-sm btn-primary" id="nhcxWsBtnRefresh">
-                <i class="bi bi-arrow-clockwise me-1"></i>Refresh
+            <button type="button" class="btn btn-sm btn-primary d-inline-flex align-items-center gap-2 nhcx-ws-refresh-btn" id="nhcxWsBtnRefresh" title="Refresh workspace">
+                <span class="d-inline-flex align-items-center gap-1" id="nhcxWsRefreshLabel">
+                    <i class="bi bi-arrow-clockwise"></i><span>Refresh</span>
+                </span>
+                <span class="nhcx-ws-sync-sep" aria-hidden="true"></span>
+                <span class="d-inline-flex align-items-center gap-1 nhcx-ws-sync-time" id="nhcxWsLastSynced">
+                    <span class="nhcx-ws-sync-dot"></span><span>Not loaded</span>
+                </span>
             </button>
         </div>
     </div>
@@ -293,9 +334,9 @@ $csrfTokenName   = csrf_token();
 
         <!-- Filter Bar -->
         <div class="nhcx-ws-filter-bar mb-3">
-            <div class="row g-2 align-items-end">
-                <div class="col-12 col-md-4 col-xl-3">
-                    <label for="nhcxWsSearch" class="form-label small fw-semibold mb-1 text-muted">Search</label>
+            <div class="d-flex flex-wrap flex-xl-nowrap align-items-end gap-2">
+                <div class="nhcx-ws-f-search">
+                    <label for="nhcxWsSearch" class="form-label fw-semibold mb-1 text-muted">Search</label>
                     <div class="input-group input-group-sm">
                         <span class="input-group-text bg-white"><i class="bi bi-search text-muted"></i></span>
                         <input type="text" class="form-control" id="nhcxWsSearch"
@@ -306,8 +347,8 @@ $csrfTokenName   = csrf_token();
                     </div>
                 </div>
 
-                <div class="col-6 col-md-3 col-xl-2">
-                    <label for="nhcxWsStatus" class="form-label small fw-semibold mb-1 text-muted">Status</label>
+                <div class="nhcx-ws-f-status">
+                    <label for="nhcxWsStatus" class="form-label fw-semibold mb-1 text-muted">Status</label>
                     <select class="form-select form-select-sm" id="nhcxWsStatus">
                         <option value="">All Statuses</option>
                         <option value="draft">Draft</option>
@@ -322,10 +363,10 @@ $csrfTokenName   = csrf_token();
                     </select>
                 </div>
 
-                <div class="col-6 col-md-3 col-xl-2">
-                    <label class="form-label small fw-semibold mb-1 text-muted">Age (Days)</label>
+                <div class="nhcx-ws-f-age">
+                    <label class="form-label fw-semibold mb-1 text-muted">Age (Days)</label>
                     <div class="input-group input-group-sm">
-                        <select class="form-select" id="nhcxWsAgeOp" style="max-width: 72px;" aria-label="Age operator">
+                        <select class="form-select" id="nhcxWsAgeOp" style="max-width: 56px;" aria-label="Age operator">
                             <option value="gt">&gt;</option>
                             <option value="lt">&lt;</option>
                         </select>
@@ -333,21 +374,21 @@ $csrfTokenName   = csrf_token();
                     </div>
                 </div>
 
-                <div class="col-6 col-md-3 col-xl-2">
-                    <label for="nhcxWsDateFrom" class="form-label small fw-semibold mb-1 text-muted">Date From</label>
+                <div class="nhcx-ws-f-date">
+                    <label for="nhcxWsDateFrom" class="form-label fw-semibold mb-1 text-muted">Date From</label>
                     <input type="date" class="form-control form-control-sm" id="nhcxWsDateFrom">
                 </div>
 
-                <div class="col-6 col-md-3 col-xl-2">
-                    <label for="nhcxWsDateTo" class="form-label small fw-semibold mb-1 text-muted">Date To</label>
+                <div class="nhcx-ws-f-date">
+                    <label for="nhcxWsDateTo" class="form-label fw-semibold mb-1 text-muted">Date To</label>
                     <input type="date" class="form-control form-control-sm" id="nhcxWsDateTo">
                 </div>
 
-                <div class="col-12 col-md-auto ms-xl-auto d-flex align-items-center gap-2">
-                    <button type="button" class="btn btn-sm btn-outline-secondary" id="nhcxWsBtnReset">
+                <div class="nhcx-ws-f-actions d-flex align-items-center gap-2">
+                    <button type="button" class="btn btn-sm btn-outline-secondary text-nowrap" id="nhcxWsBtnReset">
                         <i class="bi bi-arrow-counterclockwise me-1"></i>Reset
                     </button>
-                    <span class="badge bg-secondary-subtle text-dark border" id="nhcxWsRowCount">0 cases</span>
+                    <span class="badge bg-secondary-subtle text-dark border text-nowrap py-2 px-2" id="nhcxWsRowCount">0 cases</span>
                 </div>
             </div>
         </div>
@@ -794,11 +835,14 @@ $csrfTokenName   = csrf_token();
 
         var errEl = document.getElementById('nhcxWsErrorAlert');
         var refreshBtn = document.getElementById('nhcxWsBtnRefresh');
+        var refreshLabel = document.getElementById('nhcxWsRefreshLabel');
         var tbody = document.getElementById('nhcxWsTableBody');
 
         if (refreshBtn) {
             refreshBtn.disabled = true;
-            refreshBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Loading...';
+        }
+        if (refreshLabel) {
+            refreshLabel.innerHTML = '<span class="spinner-border spinner-border-sm"></span><span>Refreshing...</span>';
         }
 
         var params = new URLSearchParams();
@@ -863,7 +907,7 @@ $csrfTokenName   = csrf_token();
             var syncedEl = document.getElementById('nhcxWsLastSynced');
             if (syncedEl) {
                 var ts = dataObj.generated_at || payload.generated_at || new Date().toLocaleTimeString();
-                syncedEl.innerHTML = '<i class="bi bi-check-circle-fill text-success me-1"></i>Synced: ' + esc(ts);
+                syncedEl.innerHTML = '<span class="nhcx-ws-sync-dot is-synced"></span><span>' + esc(ts) + '</span>';
             }
         })
         .catch(function (err) {
@@ -879,7 +923,9 @@ $csrfTokenName   = csrf_token();
         .finally(function () {
             if (refreshBtn) {
                 refreshBtn.disabled = false;
-                refreshBtn.innerHTML = '<i class="bi bi-arrow-clockwise me-1"></i>Refresh';
+            }
+            if (refreshLabel) {
+                refreshLabel.innerHTML = '<i class="bi bi-arrow-clockwise"></i><span>Refresh</span>';
             }
         });
     }
