@@ -434,6 +434,7 @@ $nhcxCsrfHash    = csrf_hash();
                                         <label class="form-label small fw-semibold mb-1" for="nhcxAdmissionType">Admission Type</label>
                                         <select class="form-select form-select-sm" id="nhcxAdmissionType">
                                             <option value="">-- Select --</option>
+                                            <option value="Planned">Planned</option>
                                             <option value="Elective">Elective / Planned</option>
                                             <option value="Emergency">Emergency</option>
                                             <option value="Day Care">Day Care</option>
@@ -446,17 +447,25 @@ $nhcxCsrfHash    = csrf_hash();
                                     </div>
                                     <div class="col-md-4">
                                         <label class="form-label small fw-semibold mb-1" for="nhcxExpectedTime">Expected Time / Stay</label>
-                                        <input type="text" class="form-control form-control-sm" id="nhcxExpectedTime" placeholder="e.g. 10:30 AM or 3 days">
+                                        <input type="text" class="form-control form-control-sm" id="nhcxExpectedTime" placeholder="e.g. 10:00 or 3 days">
                                     </div>
                                 </div>
 
                                 <!-- Claim-ONLY Discharge Fields (hidden completely unless mode === 'claim') -->
                                 <div class="row g-2 mt-2 pt-2 border-top d-none" id="nhcxClaimDischargeRow">
-                                    <div class="col-md-6">
+                                    <div class="col-md-3">
                                         <label class="form-label small fw-semibold mb-1" for="nhcxDischargeDate">Discharge Date <span class="text-danger">*</span></label>
                                         <input type="date" class="form-control form-control-sm" id="nhcxDischargeDate">
                                     </div>
-                                    <div class="col-md-6">
+                                    <div class="col-md-3">
+                                        <label class="form-label small fw-semibold mb-1" for="nhcxDischargeTime">Discharge Time</label>
+                                        <input type="text" class="form-control form-control-sm" id="nhcxDischargeTime" placeholder="e.g. 14:30">
+                                    </div>
+                                    <div class="col-md-3">
+                                        <label class="form-label small fw-semibold mb-1" for="nhcxDischargeType">Discharge Type</label>
+                                        <input type="text" class="form-control form-control-sm" id="nhcxDischargeType" placeholder="e.g. Normal / LAMA">
+                                    </div>
+                                    <div class="col-md-3">
                                         <label class="form-label small fw-semibold mb-1" for="nhcxTreatmentStageAtDischarge">Treatment Stage at Discharge</label>
                                         <select class="form-select form-select-sm" id="nhcxTreatmentStageAtDischarge">
                                             <option value="">-- Select --</option>
@@ -485,7 +494,8 @@ $nhcxCsrfHash    = csrf_hash();
                                     <div class="row g-2">
                                         <div class="col-md-3">
                                             <label class="form-label small fw-semibold mb-1" for="nhcxDoctorName">Doctor Name</label>
-                                            <input type="text" class="form-control form-control-sm" id="nhcxDoctorName" placeholder="Dr. Full Name">
+                                            <input type="text" class="form-control form-control-sm" id="nhcxDoctorName" list="nhcxDoctorsMasterList" placeholder="Dr. Full Name" autocomplete="off">
+                                            <datalist id="nhcxDoctorsMasterList"></datalist>
                                         </div>
                                         <div class="col-md-3">
                                             <label class="form-label small fw-semibold mb-1" for="nhcxDoctorHprId">Doctor HPR ID</label>
@@ -518,12 +528,13 @@ $nhcxCsrfHash    = csrf_hash();
                                         </div>
                                         <div class="col-md-3">
                                             <label class="form-label small fw-semibold mb-1" for="nhcxComplaintOnset">Onset</label>
-                                            <select class="form-select form-select-sm" id="nhcxComplaintOnset">
-                                                <option value="">-- Select --</option>
-                                                <option value="Acute">Acute / Sudden</option>
-                                                <option value="Subacute">Subacute</option>
-                                                <option value="Gradual">Gradual / Chronic</option>
-                                            </select>
+                                            <input type="text" class="form-control form-control-sm" id="nhcxComplaintOnset" list="nhcxOnsetSuggestions" placeholder="e.g. 2026-11-30 or Acute">
+                                            <datalist id="nhcxOnsetSuggestions">
+                                                <option value="Acute / Sudden"></option>
+                                                <option value="Subacute"></option>
+                                                <option value="Gradual"></option>
+                                                <option value="Chronic"></option>
+                                            </datalist>
                                         </div>
                                     </div>
                                 </div>
@@ -891,6 +902,7 @@ $nhcxCsrfHash    = csrf_hash();
         kycTxnId: '',
         snapshot: null,
         packageCatalog: [],
+        doctorsMaster: [],
         procedures: [],
         documents: [],
         dynamicForms: [],
@@ -1248,6 +1260,74 @@ $nhcxCsrfHash    = csrf_hash();
         recalcProceduresTotal();
     }
 
+    function setSelectValueCaseInsensitive(selectEl, val) {
+        if (!selectEl) return;
+        var clean = String(val === null || val === undefined ? '' : val).trim();
+        if (!clean) {
+            selectEl.value = '';
+            return;
+        }
+        var lower = clean.toLowerCase();
+        for (var i = 0; i < selectEl.options.length; i++) {
+            var opt = selectEl.options[i];
+            if (String(opt.value || '').trim().toLowerCase() === lower || String(opt.textContent || '').trim().toLowerCase() === lower) {
+                selectEl.value = opt.value;
+                return;
+            }
+        }
+        var customOpt = document.createElement('option');
+        customOpt.value = clean;
+        customOpt.textContent = clean;
+        selectEl.appendChild(customOpt);
+        selectEl.value = clean;
+    }
+
+    function renderDoctorsMaster(list) {
+        state.doctorsMaster = Array.isArray(list) ? list : [];
+        var dl = document.getElementById('nhcxDoctorsMasterList');
+        if (!dl) return;
+        var html = '';
+        for (var i = 0; i < state.doctorsMaster.length; i++) {
+            var d = state.doctorsMaster[i] || {};
+            var name = d.name || d.doctor_name || '';
+            if (!name) continue;
+            var label = name + (d.qualification ? ' (' + d.qualification + ')' : '');
+            html += '<option value="' + esc(name) + '">' + esc(label) + '</option>';
+        }
+        dl.innerHTML = html;
+    }
+
+    var DEFAULT_DOC_OPTIONS = [
+        { code: 'CLINICAL_NOTES', title: 'Clinical Notes' },
+        { code: 'LAB_REPORT', title: 'Lab / Pathology Report' },
+        { code: 'RADIOLOGY_REPORT', title: 'Radiology / Imaging Report' },
+        { code: 'PRESCRIPTION', title: 'Prescription / Advice' },
+        { code: 'ESTIMATE', title: 'Treatment Estimate' },
+        { code: 'DISCHARGE_SUMMARY', title: 'Discharge Summary' },
+        { code: 'FINAL_BILL', title: 'Final Bill / Breakup' },
+        { code: 'CONSENT_FORM', title: 'Signed Consent Form' },
+        { code: 'ID_PROOF', title: 'Beneficiary ID Proof' },
+        { code: 'OTHER', title: 'Other Supporting Document' }
+    ];
+
+    function renderDocRequirements(reqs) {
+        var sel = document.getElementById('nhcxDocCode');
+        if (!sel) return;
+        var list = (Array.isArray(reqs) && reqs.length > 0) ? reqs : DEFAULT_DOC_OPTIONS;
+        var html = '';
+        for (var i = 0; i < list.length; i++) {
+            var r = list[i] || {};
+            var code = r.code || r.doc_code || ('DOC_' + i);
+            var title = r.title || r.name || code;
+            var mand = r.mandatory ? ' *' : '';
+            var label = (Array.isArray(reqs) && reqs.length > 0)
+                ? (code + ' — ' + title + mand)
+                : title;
+            html += '<option value="' + esc(code) + '">' + esc(label) + '</option>';
+        }
+        sel.innerHTML = html;
+    }
+
     function renderDocumentsTable() {
         var tbody = document.getElementById('nhcxDocumentsTbody');
         if (!tbody) return;
@@ -1258,13 +1338,16 @@ $nhcxCsrfHash    = csrf_hash();
         var html = '';
         for (var i = 0; i < state.documents.length; i++) {
             var d = state.documents[i] || {};
-            var title = d.doc_title || d.title || d.file_name || d.filename || 'Document #' + (i + 1);
-            var code = d.doc_code || d.code || d.type || '-';
+            var docType = d.document_type || '';
+            var fileName = d.file_name || d.filename || '';
+            var title = d.doc_title || d.title || fileName || docType || ('Document #' + (i + 1));
+            var code = d.doc_code || d.code || docType || d.type || '-';
             var stage = d.stage || '-';
             var meta = d.uploaded_at || d.created_at || d.source || 'Attached';
+            var subFile = (fileName && fileName !== title) ? ('<div class="text-muted" style="font-size:11.5px;">' + esc(fileName) + '</div>') : '';
             html += '<tr>'
-                + '<td class="small fw-semibold"><i class="bi bi-file-earmark-medical text-primary me-1"></i>' + esc(title) + '</td>'
-                + '<td><span class="badge bg-light text-dark border">' + esc(code) + '</span></td>'
+                + '<td class="small fw-semibold"><i class="bi bi-file-earmark-medical text-primary me-1"></i>' + esc(title) + subFile + '</td>'
+                + '<td><span class="badge bg-light text-dark border text-wrap text-start">' + esc(code) + '</span></td>'
                 + '<td class="small text-uppercase">' + esc(stage) + '</td>'
                 + '<td class="small text-muted">' + esc(meta) + '</td>'
                 + '</tr>';
@@ -1286,6 +1369,7 @@ $nhcxCsrfHash    = csrf_hash();
         }
 
         existingValues = existingValues || {};
+        var stgAnswers = (existingValues.stg_answers && typeof existingValues.stg_answers === 'object') ? existingValues.stg_answers : {};
         var html = '';
 
         for (var i = 0; i < list.length; i++) {
@@ -1302,12 +1386,23 @@ $nhcxCsrfHash    = csrf_hash();
 
             for (var j = 0; j < fields.length; j++) {
                 var f = fields[j] || {};
-                var fKey = f.key || f.name || f.code || f.id || (formCode + '_q_' + j);
+                var fKey = String(f.key || f.name || f.code || f.id || (j + 1));
                 var fLabel = f.label || f.text || f.question || fKey;
                 var fType = String(f.type || 'text').toLowerCase();
-                var savedVal = (existingValues[formCode] && existingValues[formCode][fKey] !== undefined)
-                    ? existingValues[formCode][fKey]
-                    : (existingValues[fKey] !== undefined ? existingValues[fKey] : (f.value !== undefined ? f.value : ''));
+                var savedVal = '';
+                if (existingValues[formCode] && existingValues[formCode][fKey] !== undefined) {
+                    savedVal = existingValues[formCode][fKey];
+                } else if (stgAnswers[fKey] !== undefined) {
+                    savedVal = stgAnswers[fKey];
+                } else if (f.id !== undefined && stgAnswers[String(f.id)] !== undefined) {
+                    savedVal = stgAnswers[String(f.id)];
+                } else if (stgAnswers[String(j + 1)] !== undefined) {
+                    savedVal = stgAnswers[String(j + 1)];
+                } else if (existingValues[fKey] !== undefined) {
+                    savedVal = existingValues[fKey];
+                } else if (f.value !== undefined) {
+                    savedVal = f.value;
+                }
 
                 html += '<div class="col-md-4">'
                     + '<label class="form-label small fw-semibold mb-1">' + esc(fLabel) + '</label>';
@@ -1476,6 +1571,18 @@ $nhcxCsrfHash    = csrf_hash();
         var snap = (raw && typeof raw === 'object') ? (raw.snapshot || raw.data || raw) : {};
         state.snapshot = snap;
 
+        var careTeam = Array.isArray(snap.care_team) ? snap.care_team : [];
+        var primaryDoc = null;
+        for (var ci = 0; ci < careTeam.length; ci++) {
+            if (careTeam[ci] && String(careTeam[ci].role || '').toLowerCase() === 'primary') {
+                primaryDoc = careTeam[ci];
+                break;
+            }
+        }
+        if (!primaryDoc && careTeam.length > 0) {
+            primaryDoc = careTeam[0];
+        }
+
         var sources = [
             snap,
             snap.wizard_draft,
@@ -1494,10 +1601,14 @@ $nhcxCsrfHash    = csrf_hash();
             snap.beneficiary,
             snap.kyc,
             snap.admission,
+            snap.clinical_flags,
             snap.clinical,
+            primaryDoc,
             snap.doctor,
             rowFallback
         ].filter(function (s) { return s && typeof s === 'object'; });
+
+        var doctorSources = (primaryDoc ? [primaryDoc] : []).concat(sources);
 
         state.preauthVerified = (
             snap.preauth_verified === true ||
@@ -1522,11 +1633,21 @@ $nhcxCsrfHash    = csrf_hash();
         document.getElementById('nhcxPolMemberId').textContent = pickFrom(sources, ['policy_number', 'policy_no', 'member_id', 'policy_id', 'card_no', 'policy.policy_number', 'policy.member_id'], '-');
         document.getElementById('nhcxPolClaimNo').textContent = cleanClaimNo || '-';
 
+        var planName = pickFrom(sources, ['plan_name', 'claim.plan_name', 'policy.plan_name'], '');
+        var allowedAmt = pickFrom(sources, ['allowed_amount', 'claim.allowed_amount', 'sum_insured', 'policy.sum_insured'], '');
         var entitlementText = pickFrom(sources, ['entitlement_details', 'entitlement', 'policy.entitlement_details', 'policy.entitlement'], '');
         if (!entitlementText) {
-            var numEntitlement = pickFrom(sources, ['sum_insured', 'approved_amount', 'claimed_amount', 'policy.sum_insured'], '');
-            if (numEntitlement !== '' && !isNaN(parseFloat(numEntitlement))) {
-                entitlementText = formatCurrency(numEntitlement);
+            if (planName && allowedAmt !== '' && !isNaN(parseFloat(allowedAmt))) {
+                entitlementText = planName + ' (' + formatCurrency(allowedAmt) + ')';
+            } else if (planName) {
+                entitlementText = planName;
+            } else {
+                var numEntitlement = (allowedAmt !== '' && !isNaN(parseFloat(allowedAmt)))
+                    ? allowedAmt
+                    : pickFrom(sources, ['approved_amount', 'claimed_amount'], '');
+                if (numEntitlement !== '' && !isNaN(parseFloat(numEntitlement))) {
+                    entitlementText = formatCurrency(numEntitlement);
+                }
             }
         }
         document.getElementById('nhcxPolEntitlement').textContent = entitlementText || '-';
@@ -1565,60 +1686,74 @@ $nhcxCsrfHash    = csrf_hash();
         document.getElementById('nhcxKycIdentifier').value = abhaPrefill || mobilePrefill || '';
         document.getElementById('nhcxKycOtpMobile').value = mobilePrefill || '';
 
-        // Admission
-        document.getElementById('nhcxAdmissionType').value = pickFrom(sources, ['admission_type', 'admission.admission_type'], '');
-        document.getElementById('nhcxAdmissionDate').value = normalizeDate(pickFrom(sources, ['admission_date', 'expected_admission_date', 'admission_state_date', 'admission.admission_date'], ''));
-        document.getElementById('nhcxExpectedTime').value = pickFrom(sources, ['expected_time', 'expected_los', 'admission.expected_time'], '');
+        // Admission (clinical_flags + claim + admission)
+        setSelectValueCaseInsensitive(
+            document.getElementById('nhcxAdmissionType'),
+            pickFrom(sources, ['clinical_flags.admission_type', 'admission_type', 'admission.admission_type'], '')
+        );
+        document.getElementById('nhcxAdmissionDate').value = normalizeDate(pickFrom(sources, ['claim.admission_date', 'admission_date', 'expected_admission_date', 'admission_state_date', 'admission.admission_date'], ''));
+        document.getElementById('nhcxExpectedTime').value = pickFrom(sources, ['clinical_flags.expected_time', 'expected_time', 'expected_los', 'admission.expected_time'], '');
 
         // Discharge (only populated if claim mode, always cleared otherwise)
         if (state.mode === 'claim') {
-            document.getElementById('nhcxDischargeDate').value = normalizeDate(pickFrom(sources, ['discharge_date', 'admission.discharge_date'], ''));
-            document.getElementById('nhcxTreatmentStageAtDischarge').value = pickFrom(sources, ['treatment_stage_at_discharge', 'admission.treatment_stage_at_discharge'], '');
+            document.getElementById('nhcxDischargeDate').value = normalizeDate(pickFrom(sources, ['claim.discharge_date', 'discharge_date', 'admission.discharge_date'], ''));
+            document.getElementById('nhcxDischargeTime').value = pickFrom(sources, ['clinical_flags.discharge_time', 'discharge_time', 'admission.discharge_time'], '');
+            document.getElementById('nhcxDischargeType').value = pickFrom(sources, ['clinical_flags.discharge_type', 'discharge_type', 'admission.discharge_type'], '');
+            setSelectValueCaseInsensitive(
+                document.getElementById('nhcxTreatmentStageAtDischarge'),
+                pickFrom(sources, ['claim.treatment_stage_at_discharge', 'treatment_stage_at_discharge', 'admission.treatment_stage_at_discharge'], '')
+            );
         } else {
             document.getElementById('nhcxDischargeDate').value = '';
+            document.getElementById('nhcxDischargeTime').value = '';
+            document.getElementById('nhcxDischargeType').value = '';
             document.getElementById('nhcxTreatmentStageAtDischarge').value = '';
         }
 
-        // Clinical
-        document.getElementById('nhcxDoctorName').value = pickFrom(sources, ['doctor_name', 'treating_doctor', 'doctor.name', 'clinical.doctor_name'], '');
-        document.getElementById('nhcxDoctorHprId').value = pickFrom(sources, ['doctor_hpr_id', 'hpr_id', 'doctor.hpr_id', 'clinical.doctor_hpr_id'], '');
-        document.getElementById('nhcxDoctorRegNo').value = pickFrom(sources, ['doctor_reg_no', 'reg_no', 'doctor.reg_no', 'clinical.doctor_reg_no'], '');
-        document.getElementById('nhcxDoctorQual').value = pickFrom(sources, ['doctor_qual', 'qualification', 'doctor.qualification', 'clinical.doctor_qual'], '');
+        // Clinical — Treating Doctor (care_team primary + doctors_master datalist)
+        renderDoctorsMaster(pickArray(sources, ['doctors_master']));
+        document.getElementById('nhcxDoctorName').value = pickFrom(doctorSources, ['doctor_name', 'treating_doctor', 'doctor.name', 'clinical.doctor_name'], '');
+        document.getElementById('nhcxDoctorHprId').value = pickFrom(doctorSources, ['doctor_hpr_id', 'hpr_id', 'doctor.hpr_id', 'clinical.doctor_hpr_id'], '');
+        document.getElementById('nhcxDoctorRegNo').value = pickFrom(doctorSources, ['registration_number', 'doctor_reg_no', 'reg_no', 'doctor.reg_no', 'clinical.doctor_reg_no'], '');
+        document.getElementById('nhcxDoctorQual').value = pickFrom(doctorSources, ['qualification', 'doctor_qual', 'doctor.qualification', 'clinical.doctor_qual'], '');
 
-        document.getElementById('nhcxComplaint').value = pickFrom(sources, ['complaint', 'chief_complaint', 'clinical.complaint'], '');
-        document.getElementById('nhcxComplaintDur').value = pickFrom(sources, ['complaint_dur', 'duration', 'clinical.complaint_dur'], '');
-        document.getElementById('nhcxComplaintOnset').value = pickFrom(sources, ['complaint_onset', 'onset', 'clinical.complaint_onset'], '');
+        // Clinical — Chief Complaint & Clinical Flags
+        document.getElementById('nhcxComplaint').value = pickFrom(sources, ['clinical_flags.complaint', 'complaint', 'chief_complaint', 'clinical.complaint'], '');
+        document.getElementById('nhcxComplaintDur').value = pickFrom(sources, ['clinical_flags.complaint_dur', 'complaint_dur', 'duration', 'clinical.complaint_dur'], '');
+        document.getElementById('nhcxComplaintOnset').value = pickFrom(sources, ['clinical_flags.complaint_onset', 'complaint_onset', 'onset', 'clinical.complaint_onset'], '');
 
-        document.getElementById('nhcxFlagAccident').checked = pickBool(sources, ['flag_accident', 'clinical.flag_accident']);
-        document.getElementById('nhcxFlagSubstance').checked = pickBool(sources, ['flag_substance', 'clinical.flag_substance']);
-        document.getElementById('nhcxFlagMlc').checked = pickBool(sources, ['flag_mlc', 'clinical.flag_mlc']);
-        document.getElementById('nhcxFlagMaternity').checked = pickBool(sources, ['flag_maternity', 'clinical.flag_maternity']);
+        document.getElementById('nhcxFlagAccident').checked = pickBool(sources, ['clinical_flags.accident', 'flag_accident', 'accident', 'clinical.flag_accident']);
+        document.getElementById('nhcxFlagSubstance').checked = pickBool(sources, ['clinical_flags.substance', 'flag_substance', 'substance', 'clinical.flag_substance']);
+        document.getElementById('nhcxFlagMlc').checked = pickBool(sources, ['clinical_flags.mlc', 'flag_mlc', 'mlc', 'clinical.flag_mlc']);
+        document.getElementById('nhcxFlagMaternity').checked = pickBool(sources, ['clinical_flags.maternity', 'flag_maternity', 'maternity', 'clinical.flag_maternity']);
 
-        // Package Catalog & Selected Procedures
+        // Package Catalog & Selected Procedures (snap.lines + procedures + packages)
         state.packageCatalog = pickArray(sources, ['package_catalog', 'catalog', 'packages_catalog']);
         renderPackageCatalog('');
 
-        var rawProcs = pickArray(sources, ['procedures', 'packages', 'items']);
+        var rawProcs = pickArray(sources, ['lines', 'procedures', 'packages', 'items']);
         state.procedures = rawProcs.map(function (p) {
             return {
-                ichi_code: p.ichi_code || p.code || p.package_code || '',
-                procedure: p.procedure || p.name || p.package_name || '',
-                speciality: p.speciality || p.specialty || '',
-                days: p.days !== undefined ? p.days : 1,
-                amount: p.amount !== undefined ? p.amount : (p.rate || p.price || 0)
+                ichi_code: p.ichi_code || p.item_code || p.code || p.package_code || '',
+                procedure: p.procedure || p.item_name || p.name || p.package_name || '',
+                speciality: p.speciality || p.category || p.specialty || '',
+                days: p.days !== undefined ? p.days : (p.quantity !== undefined ? p.quantity : 1),
+                amount: p.amount !== undefined ? p.amount : (p.total_price !== undefined ? p.total_price : (p.unit_price !== undefined ? p.unit_price : (p.rate || p.price || 0)))
             };
         });
         renderProceduresTable();
 
-        // Questionnaire pre-fill
-        var q = pickObject(sources, ['questionnaire', 'questionnaires']);
+        // Questionnaire pre-fill (snap.clinical_flags.questionnaire + snap.questionnaire)
+        var q = (snap.clinical_flags && snap.clinical_flags.questionnaire && typeof snap.clinical_flags.questionnaire === 'object')
+            ? snap.clinical_flags.questionnaire
+            : pickObject(sources, ['questionnaire', 'questionnaires']);
         var gf = q.general_findings_100008 || q['100008'] || q;
         var ad = q.admission_details_100020 || q['100020'] || q;
 
         document.getElementById('nhcxQTemp').value = pick(gf, ['temperature', 'temp'], '');
         document.getElementById('nhcxQPulse').value = pick(gf, ['pulse_rate', 'pulse'], '');
         document.getElementById('nhcxQBp').value = pick(gf, ['bp', 'blood_pressure'], '');
-        document.getElementById('nhcxQPallor').value = pick(gf, ['pallor_cyanosis', 'pallor'], '');
+        setSelectValueCaseInsensitive(document.getElementById('nhcxQPallor'), pick(gf, ['pallor_cyanosis', 'pallor'], ''));
         document.getElementById('nhcxQSpo2').value = pick(gf, ['spo2'], '');
         document.getElementById('nhcxQResp').value = pick(gf, ['resp_rate', 'respiratory_rate'], '');
         document.getElementById('nhcxQHeight').value = pick(gf, ['height'], '');
@@ -1628,14 +1763,19 @@ $nhcxCsrfHash    = csrf_hash();
         if (!document.getElementById('nhcxQBmi').value) recalcBmi();
 
         document.getElementById('nhcxQProvDiag').value = pick(ad, ['provisional_diagnosis'], '');
-        document.getElementById('nhcxQProposedLine').value = pick(ad, ['proposed_treatment'], '');
+        setSelectValueCaseInsensitive(document.getElementById('nhcxQProposedLine'), pick(ad, ['proposed_treatment'], ''));
         document.getElementById('nhcxQExpectedLos').value = pick(ad, ['expected_los'], '');
         document.getElementById('nhcxQPastHistory').value = pick(ad, ['past_medical_history'], '');
         document.getElementById('nhcxQClinicalNotes').value = pick(ad, ['clinical_findings'], '');
 
-        renderDynamicForms(pickArray(sources, ['questionnaire_forms', 'dynamic_forms']), q.procedure_forms || q);
+        var dynExisting = Object.assign({}, q, q.procedure_forms || {});
+        if (q.stg_answers && typeof q.stg_answers === 'object') {
+            dynExisting.stg_answers = q.stg_answers;
+        }
+        renderDynamicForms(pickArray(sources, ['questionnaire_forms', 'dynamic_forms']), dynExisting);
 
-        // Documents
+        // Documents & Doc Requirements
+        renderDocRequirements(pickArray(sources, ['doc_requirements']));
         state.documents = pickArray(sources, ['documents', 'attachments']).slice();
         renderDocumentsTable();
 
@@ -1959,6 +2099,10 @@ $nhcxCsrfHash    = csrf_hash();
         if (state.mode === 'claim') {
             payload.discharge_date = document.getElementById('nhcxDischargeDate').value;
             payload.treatment_stage_at_discharge = document.getElementById('nhcxTreatmentStageAtDischarge').value;
+            var dTime = document.getElementById('nhcxDischargeTime').value.trim();
+            var dType = document.getElementById('nhcxDischargeType').value.trim();
+            if (dTime) payload.discharge_time = dTime;
+            if (dType) payload.discharge_type = dType;
         }
 
         return payload;
@@ -2122,6 +2266,21 @@ $nhcxCsrfHash    = csrf_hash();
         }
     });
 
+    document.getElementById('nhcxDoctorName').addEventListener('change', function () {
+        var typed = this.value.trim().toLowerCase();
+        if (!typed || !state.doctorsMaster.length) return;
+        for (var i = 0; i < state.doctorsMaster.length; i++) {
+            var d = state.doctorsMaster[i] || {};
+            var dName = String(d.name || d.doctor_name || '').trim().toLowerCase();
+            if (dName && dName === typed) {
+                if (d.hpr_id || d.doctor_hpr_id) document.getElementById('nhcxDoctorHprId').value = d.hpr_id || d.doctor_hpr_id;
+                if (d.reg_no || d.registration_number) document.getElementById('nhcxDoctorRegNo').value = d.reg_no || d.registration_number;
+                if (d.qualification) document.getElementById('nhcxDoctorQual').value = d.qualification;
+                break;
+            }
+        }
+    });
+
     document.getElementById('nhcxQHeight').addEventListener('input', recalcBmi);
     document.getElementById('nhcxQWeight').addEventListener('input', recalcBmi);
 
@@ -2138,6 +2297,7 @@ $nhcxCsrfHash    = csrf_hash();
         state.kycTxnId = '';
         state.snapshot = null;
         state.packageCatalog = [];
+        state.doctorsMaster = [];
         state.procedures = [];
         state.documents = [];
         state.dynamicForms = [];

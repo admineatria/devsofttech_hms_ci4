@@ -217,15 +217,25 @@ $caseApiBaseUrl = base_url('nhcx/api/case');
         if (snap && typeof snap === 'object') {
             add(snap);
             var subKeys = [
-                'wizard_draft', 'draft', 'wizard', 'form', 'form_data', 'preauth',
+                'clinical_flags', 'wizard_draft', 'draft', 'wizard', 'form', 'form_data', 'preauth',
                 'case', 'claim', 'claim_data', 'policy', 'coverage', 'insurance',
                 'patient', 'beneficiary', 'kyc', 'admission', 'clinical', 'doctor'
             ];
             subKeys.forEach(function (k) { add(snap[k]); });
+            if (Array.isArray(snap.care_team) && snap.care_team.length > 0) {
+                var primaryDoc = null;
+                for (var i = 0; i < snap.care_team.length; i++) {
+                    if (snap.care_team[i] && String(snap.care_team[i].role || '').toLowerCase() === 'primary') {
+                        primaryDoc = snap.care_team[i];
+                        break;
+                    }
+                }
+                add(primaryDoc || snap.care_team[0]);
+            }
             var nestedParents = [snap.case, snap.claim, snap.wizard_draft, snap.draft, snap.wizard, snap.form];
             nestedParents.forEach(function (parent) {
                 if (parent && typeof parent === 'object' && !Array.isArray(parent)) {
-                    ['policy', 'coverage', 'insurance', 'patient', 'beneficiary', 'kyc', 'admission', 'clinical', 'doctor'].forEach(function (k) {
+                    ['clinical_flags', 'policy', 'coverage', 'insurance', 'patient', 'beneficiary', 'kyc', 'admission', 'clinical', 'doctor'].forEach(function (k) {
                         add(parent[k]);
                     });
                 }
@@ -295,9 +305,11 @@ $caseApiBaseUrl = base_url('nhcx/api/case');
 
         snap = snap || {};
         var sources = collectSources(snap, drawerState.rowFallback);
-        var procedures = pickArr(sources, ['procedures', 'packages', 'items']);
+        var procedures = pickArr(sources, ['lines', 'procedures', 'packages', 'items']);
         var documents = pickArr(sources, ['documents', 'attachments']);
-        var questionnaire = pickObj(sources, ['questionnaire', 'questionnaires']);
+        var questionnaire = (snap.clinical_flags && snap.clinical_flags.questionnaire && typeof snap.clinical_flags.questionnaire === 'object')
+            ? snap.clinical_flags.questionnaire
+            : pickObj(sources, ['questionnaire', 'questionnaires']);
         var statusBadge = pickObj(sources, ['status_badge']);
 
         var patientName = pickVal(sources, ['beneficiary_name', 'patient_name', 'name']) || ('Case #' + drawerState.caseId);
@@ -343,7 +355,30 @@ $caseApiBaseUrl = base_url('nhcx/api/case');
         '</div>';
 
         // 2. Policy, Admission & Financial Summary
-        var admStateLabel = pickVal(sources, ['admission_state_label', 'admission_type', 'admission_state']);
+        var admType = pickVal(sources, ['admission_type']);
+        var admStateLabel = pickVal(sources, ['admission_state_label', 'admission_state']);
+        var admDisplay = [admStateLabel, admType].filter(function (v, idx, arr) {
+            return v && (idx === 0 || String(v).toLowerCase() !== String(arr[0]).toLowerCase());
+        }).join(' · ');
+
+        var admDate = pickVal(sources, ['admission_date', 'expected_admission_date', 'exp_admission', 'admission_state_date']);
+        var expTime = pickVal(sources, ['expected_time']);
+        var admDateTime = [admDate, expTime].filter(Boolean).join(' ');
+
+        var disDate = pickVal(sources, ['discharge_date']);
+        var disTime = pickVal(sources, ['discharge_time']);
+        var disType = pickVal(sources, ['discharge_type']);
+        var disDisplay = [[disDate, disTime].filter(Boolean).join(' '), disType].filter(Boolean).join(' · ');
+
+        var planName = pickVal(sources, ['plan_name', 'entitlement_details', 'entitlement']);
+        var allowedAmt = pickVal(sources, ['allowed_amount', 'sum_insured']);
+        var entitlementParts = [];
+        if (planName) entitlementParts.push(String(planName));
+        if (allowedAmt !== '' && !isNaN(Number(allowedAmt)) && Number(allowedAmt) > 0) {
+            entitlementParts.push(fmtMoney(allowedAmt));
+        }
+        var entitlementDisplay = entitlementParts.join(' · ');
+
         var claimedAmt = pickVal(sources, ['claimed_amount', 'amount', 'total_amount']);
         var approvedAmt = pickVal(sources, ['approved_amount']);
         var paidAmt = pickVal(sources, ['paid_amount']);
@@ -359,9 +394,10 @@ $caseApiBaseUrl = base_url('nhcx/api/case');
                     kvCol('Scheme', scheme) +
                     kvCol('Payer / Insurer', pickVal(sources, ['payer_name', 'payer', 'tpa_name', 'insurer_name'])) +
                     kvCol('Policy / Member ID', pickVal(sources, ['policy_number', 'policy_no', 'member_id', 'pmjay_id', 'policy_id', 'card_no', 'beneficiary_id'])) +
-                    kvCol('Admission Status / Type', admStateLabel) +
-                    kvCol('Admission Date', pickVal(sources, ['admission_date', 'expected_admission_date', 'exp_admission', 'admission_state_date'])) +
-                    kvCol('Discharge Date', pickVal(sources, ['discharge_date'])) +
+                    (entitlementDisplay ? kvCol('Plan / Entitlement', entitlementDisplay, 'col-12') : '') +
+                    kvCol('Admission Status / Type', admDisplay) +
+                    kvCol('Admission Date / Time', admDateTime) +
+                    kvCol('Discharge Date / Type', disDisplay) +
                 '</div>' +
                 '<div class="row g-2 mt-1 pt-2 border-top">' +
                     '<div class="col-6 col-md-3"><div class="p-2 rounded bg-light border text-center">' +
@@ -382,14 +418,14 @@ $caseApiBaseUrl = base_url('nhcx/api/case');
 
         // 3. Clinical Information
         var flags = [];
-        if (pickFlag(sources, ['flag_accident', 'is_accident'])) flags.push('Accident / RTA');
-        if (pickFlag(sources, ['flag_substance', 'is_substance'])) flags.push('Substance Abuse');
-        if (pickFlag(sources, ['flag_mlc', 'is_mlc'])) flags.push('MLC');
-        if (pickFlag(sources, ['flag_maternity', 'is_maternity'])) flags.push('Maternity');
+        if (pickFlag(sources, ['accident', 'flag_accident', 'is_accident'])) flags.push('Accident / RTA');
+        if (pickFlag(sources, ['substance', 'flag_substance', 'is_substance'])) flags.push('Substance Abuse');
+        if (pickFlag(sources, ['mlc', 'flag_mlc', 'is_mlc'])) flags.push('MLC');
+        if (pickFlag(sources, ['maternity', 'flag_maternity', 'is_maternity'])) flags.push('Maternity');
 
         var regQual = [
-            pickVal(sources, ['doctor_reg_no', 'reg_no']),
-            pickVal(sources, ['doctor_qual', 'qualification'])
+            pickVal(sources, ['registration_number', 'doctor_reg_no', 'reg_no']),
+            pickVal(sources, ['qualification', 'doctor_qual'])
         ].filter(Boolean).join(' · ');
         var durOnset = [
             pickVal(sources, ['complaint_dur', 'duration']),
@@ -417,14 +453,24 @@ $caseApiBaseUrl = base_url('nhcx/api/case');
         var totalProcAmt = 0;
         if (Array.isArray(procedures) && procedures.length > 0) {
             procRowsHtml = procedures.map(function (p, i) {
-                var amt = Number(p.amount || p.total_amount || 0);
+                var amtRaw = (p.amount !== undefined && p.amount !== null && p.amount !== '')
+                    ? p.amount
+                    : ((p.total_price !== undefined && p.total_price !== null && p.total_price !== '')
+                        ? p.total_price
+                        : ((p.total_amount !== undefined && p.total_amount !== null && p.total_amount !== '')
+                            ? p.total_amount
+                            : (p.unit_price || 0)));
+                var amt = Number(amtRaw || 0);
                 if (!isNaN(amt)) totalProcAmt += amt;
+                var qty = (p.days !== undefined && p.days !== null && p.days !== '')
+                    ? p.days
+                    : ((p.quantity !== undefined && p.quantity !== null && p.quantity !== '') ? p.quantity : (p.qty || 1));
                 return '<tr>' +
                     '<td class="text-muted">' + (i + 1) + '</td>' +
-                    '<td><code>' + esc(p.ichi_code || p.code || '—') + '</code></td>' +
-                    '<td class="fw-semibold">' + esc(p.procedure || p.name || p.package_name || '—') + '</td>' +
-                    '<td class="small text-muted">' + esc(p.speciality || p.specialty || '—') + '</td>' +
-                    '<td class="text-center">' + esc(p.days || p.qty || 1) + '</td>' +
+                    '<td><code>' + esc(p.ichi_code || p.item_code || p.code || '—') + '</code></td>' +
+                    '<td class="fw-semibold">' + esc(p.procedure || p.item_name || p.name || p.package_name || '—') + '</td>' +
+                    '<td class="small text-muted">' + esc(p.speciality || p.category || p.specialty || '—') + '</td>' +
+                    '<td class="text-center">' + esc(qty) + '</td>' +
                     '<td class="text-end fw-semibold">' + fmtMoney(amt) + '</td>' +
                 '</tr>';
             }).join('');
@@ -454,7 +500,9 @@ $caseApiBaseUrl = base_url('nhcx/api/case');
         if (questionnaire && typeof questionnaire === 'object' && Object.keys(questionnaire).length > 0) {
             var qKeys = Object.keys(questionnaire).filter(function (k) {
                 var v = questionnaire[k];
-                return v !== null && v !== undefined && String(v).trim() !== '';
+                if (v === null || v === undefined) return false;
+                if (typeof v === 'object') return Object.keys(v).length > 0;
+                return String(v).trim() !== '';
             });
             if (qKeys.length > 0) {
                 html += '<div class="nhcx-drawer-section">' +
@@ -464,8 +512,17 @@ $caseApiBaseUrl = base_url('nhcx/api/case');
                     '<div class="nhcx-drawer-section-body"><div class="row">' +
                     qKeys.map(function (k) {
                         var val = questionnaire[k];
-                        var displayVal = (typeof val === 'object') ? JSON.stringify(val) : String(val);
-                        return kvCol(k.replace(/_/g, ' '), displayVal, 'col-6 col-md-4');
+                        var displayVal = '';
+                        if (val && typeof val === 'object' && !Array.isArray(val)) {
+                            displayVal = Object.keys(val).map(function (subK) {
+                                return 'Q' + subK + ': ' + val[subK];
+                            }).join(' · ');
+                        } else if (typeof val === 'object') {
+                            displayVal = JSON.stringify(val);
+                        } else {
+                            displayVal = String(val);
+                        }
+                        return kvCol(k.replace(/_/g, ' '), displayVal, k === 'stg_answers' ? 'col-12' : 'col-6 col-md-4');
                     }).join('') +
                     '</div></div>' +
                 '</div>';
@@ -477,14 +534,20 @@ $caseApiBaseUrl = base_url('nhcx/api/case');
         if (Array.isArray(documents) && documents.length > 0) {
             docsHtml = '<ul class="list-group list-group-flush">' +
                 documents.map(function (d) {
-                    var title = d.doc_title || d.title || d.filename || d.file_name || 'Document';
+                    var docType = d.document_type || '';
+                    var fileName = d.file_name || d.filename || '';
+                    var title = d.doc_title || d.title || docType || fileName || 'Document';
                     var code = d.doc_code || d.type || '';
                     var stage = d.stage || '';
                     var dt = d.uploaded_at || d.created_at || '';
                     var url = d.url || d.download_url || d.file_url || '';
+                    var showFileSub = fileName && fileName !== title;
+                    var showTypeSub = docType && docType !== title;
                     return '<li class="list-group-item px-3 py-2 d-flex justify-content-between align-items-center gap-2">' +
                         '<div>' +
                             '<div class="fw-semibold text-dark"><i class="bi bi-file-earmark-pdf text-danger me-1"></i>' + esc(title) + '</div>' +
+                            (showFileSub ? '<div class="small text-body-secondary"><i class="bi bi-paperclip me-1"></i>' + esc(fileName) + '</div>' : '') +
+                            (showTypeSub ? '<div class="small text-body-secondary">' + esc(docType) + '</div>' : '') +
                             '<div class="small text-muted">' +
                                 (code ? '<code>' + esc(code) + '</code> ' : '') +
                                 (stage ? '<span class="badge bg-light text-dark border">' + esc(stage) + '</span> ' : '') +
