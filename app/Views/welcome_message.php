@@ -777,6 +777,19 @@
         if ($idleLogoffMinutes > 240) {
             $idleLogoffMinutes = 240;
         }
+        // Per-user Auto Log-off override from User Management (IDLE_LOGOFF_ENABLED = '0' disables)
+        if ($idleLogoffMinutes > 0 && function_exists('auth') && auth()->loggedIn()) {
+            $idleAuthUser = auth()->user();
+            if ($idleAuthUser && ! empty($idleAuthUser->id)) {
+                try {
+                    $userIdlePref = model('App\Models\UserSettings')->getUserSetting((int) $idleAuthUser->id, 'IDLE_LOGOFF_ENABLED', '1');
+                    if ($userIdlePref === '0') {
+                        $idleLogoffMinutes = 0;
+                    }
+                } catch (\Throwable $e) {
+                }
+            }
+        }
     ?>
     <!-- NABH IMS.4a Idle Auto Log-off Warning Modal -->
     <div class="modal fade" id="nabhIdleWarningModal" tabindex="-1" data-bs-backdrop="static" data-bs-keyboard="false" aria-hidden="true">

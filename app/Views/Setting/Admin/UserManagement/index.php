@@ -69,7 +69,8 @@
                             <th>Clinical / Staff Link</th>
                             <th>Contact Details</th>
                             <th>Role</th>
-                            <th style="width: 140px;">Status</th>
+                            <th style="width: 120px;">Auto Log-off</th>
+                            <th style="width: 125px;">Status</th>
                             <th style="width: 170px;" class="text-end">Actions</th>
                         </tr>
                     </thead>
@@ -78,6 +79,7 @@
                             <?php
                             $rolesConfig = setting('AuthGroups.groups');
                             $currentUid = function_exists('auth') ? (int) (auth()->user()->id ?? 0) : 0;
+                            $idleLogoffMap = $idle_logoff_map ?? [];
                             ?>
                             <?php foreach ($users as $index => $user) : ?>
                                 <?php
@@ -174,6 +176,21 @@
                                         <?php else : ?>
                                             <span class="badge bg-light text-muted border">No role</span>
                                         <?php endif ?>
+                                    </td>
+                                    <td>
+                                        <?php $idleEnabled = (($idleLogoffMap[$userId] ?? '1') !== '0'); ?>
+                                        <div class="form-check form-switch d-inline-flex align-items-center gap-1 mb-0">
+                                            <input class="form-check-input btn-toggle-idle-logoff"
+                                                   type="checkbox"
+                                                   role="switch"
+                                                   data-user-id="<?= $userId ?>"
+                                                   data-username="<?= esc((string) ($user['username'] ?? ''), 'attr') ?>"
+                                                   <?= $idleEnabled ? 'checked' : '' ?>
+                                                   title="Enable or disable automatic idle log-off for this user">
+                                            <span class="idle-label small fw-semibold <?= $idleEnabled ? 'text-primary' : 'text-muted' ?>">
+                                                <?= $idleEnabled ? 'On' : 'Off' ?>
+                                            </span>
+                                        </div>
                                     </td>
                                     <td>
                                         <div class="form-check form-switch d-inline-flex align-items-center gap-1 mb-0">
@@ -302,6 +319,39 @@
             notify('success', 'User Status', res.message || 'Status updated successfully.');
         }, 'json').fail(function(xhr) {
             notify('error', 'Status Toggle', (xhr.responseJSON && xhr.responseJSON.error_text) || 'Request failed.');
+            $checkbox.prop('checked', !targetChecked);
+        });
+    });
+
+    // Quick Per-User Auto Log-off Enable / Disable Switcher
+    $(document).off('change.umToggleIdle', '.btn-toggle-idle-logoff').on('change.umToggleIdle', '.btn-toggle-idle-logoff', function() {
+        var $checkbox = $(this);
+        var userId = parseInt($checkbox.data('user-id') || '0', 10);
+        var targetChecked = $checkbox.is(':checked');
+
+        var postData = {};
+        postData['<?= csrf_token() ?>'] = $('input[name="<?= csrf_token() ?>"]').first().val() || '<?= csrf_hash() ?>';
+
+        $.post('<?= base_url('setting/admin/user-management/toggle-idle-logoff') ?>/' + userId, postData, function(res) {
+            if (res && res.csrfName && res.csrfHash) {
+                $('input[name="' + res.csrfName + '"]').val(res.csrfHash);
+            }
+            if (!res || parseInt(res.success || '0', 10) !== 1) {
+                notify('error', 'Auto Log-off', (res && res.error_text) || 'Failed to update setting.');
+                $checkbox.prop('checked', !targetChecked);
+                return;
+            }
+            var isEnabled = parseInt(res.enabled || '0', 10) === 1;
+            $checkbox.prop('checked', isEnabled);
+            var $label = $checkbox.siblings('.idle-label');
+            if (isEnabled) {
+                $label.removeClass('text-muted').addClass('text-primary').text('On');
+            } else {
+                $label.removeClass('text-primary').addClass('text-muted').text('Off');
+            }
+            notify('success', 'Auto Log-off', res.message || 'Auto Log-off preference updated.');
+        }, 'json').fail(function(xhr) {
+            notify('error', 'Auto Log-off', (xhr.responseJSON && xhr.responseJSON.error_text) || 'Request failed.');
             $checkbox.prop('checked', !targetChecked);
         });
     });

@@ -23,24 +23,33 @@ class UserSessionRegistry
         $this->ensureTable();
         $token = bin2hex(random_bytes(32));
         $now = date('Y-m-d H:i:s');
+        $client = $this->currentClientSignature();
 
         $this->db->transStart();
-        $this->db->table('user_active_sessions')
+        $activeRows = $this->db->table('user_active_sessions')
+            ->select('id, ip_address, user_agent')
             ->where('user_id', $userId)
             ->where('is_active', 1)
-            ->update([
-                'is_active' => 0,
-                'logout_at' => $now,
-                'revoked_reason' => 'signed_in_elsewhere',
-            ]);
+            ->get()
+            ->getResultArray();
 
-        $request = service('request');
+        foreach ($activeRows as $prev) {
+            $sameClient = $this->isSameClient($prev, $client);
+            $this->db->table('user_active_sessions')
+                ->where('id', (int) $prev['id'])
+                ->update([
+                    'is_active' => 0,
+                    'logout_at' => $now,
+                    'revoked_reason' => $sameClient ? 'session_rotated' : 'signed_in_elsewhere',
+                ]);
+        }
+
         $this->db->table('user_active_sessions')->insert([
             'user_id' => $userId,
             'session_token' => $token,
-            'session_id_hash' => hash('sha256', session_id()),
-            'ip_address' => $request instanceof IncomingRequest ? $request->getIPAddress() : null,
-            'user_agent' => $request instanceof IncomingRequest ? substr($request->getUserAgent()->getAgentString(), 0, 255) : null,
+            'session_id_hash' => $client['sid_hash'],
+            'ip_address' => $client['ip'],
+            'user_agent' => $client['ua'],
             'login_at' => $now,
             'last_activity' => $now,
             'is_active' => 1,
@@ -56,8 +65,18 @@ class UserSessionRegistry
     public function ensureCurrent(int $userId): array
     {
         $this->ensureTable();
+        $client = $this->currentClientSignature();
         $token = trim((string) session()->get(self::SESSION_TOKEN_KEY));
+
         if ($token === '') {
+            // Adopt existing active session if this is the same PC/browser (prevents race-condition self-logout)
+            $existingActive = $this->findActiveForSameClient($userId, $client);
+            if ($existingActive !== null) {
+                session()->set(self::SESSION_TOKEN_KEY, (string) $existingActive['session_token']);
+                session()->set(self::TOUCH_KEY, time());
+                return ['active' => true, 'reason' => null];
+            }
+
             $this->activate($userId);
             return ['active' => true, 'reason' => null];
         }
@@ -70,9 +89,21 @@ class UserSessionRegistry
             ->getRowArray();
 
         if (empty($row) || (int) ($row['is_active'] ?? 0) !== 1) {
+            $revokedReason = (string) ($row['revoked_reason'] ?? 'session_expired');
+
+            // Never falsely log out the same PC/browser due to session ID rotation or parallel AJAX race
+            if (in_array($revokedReason, ['session_rotated', 'signed_in_elsewhere', 'session_expired'], true)) {
+                $existingActive = $this->findActiveForSameClient($userId, $client);
+                if ($existingActive !== null) {
+                    session()->set(self::SESSION_TOKEN_KEY, (string) $existingActive['session_token']);
+                    session()->set(self::TOUCH_KEY, time());
+                    return ['active' => true, 'reason' => null];
+                }
+            }
+
             return [
                 'active' => false,
-                'reason' => (string) ($row['revoked_reason'] ?? 'session_expired'),
+                'reason' => $revokedReason,
             ];
         }
 
@@ -82,11 +113,72 @@ class UserSessionRegistry
                 ->where('user_id', $userId)
                 ->where('session_token', $token)
                 ->where('is_active', 1)
-                ->update(['last_activity' => date('Y-m-d H:i:s')]);
+                ->update([
+                    'last_activity' => date('Y-m-d H:i:s'),
+                    'session_id_hash' => $client['sid_hash'],
+                ]);
             session()->set(self::TOUCH_KEY, time());
         }
 
         return ['active' => true, 'reason' => null];
+    }
+
+    /**
+     * @return array{ip: ?string, ua: ?string, sid_hash: string}
+     */
+    private function currentClientSignature(): array
+    {
+        $request = service('request');
+        $ip = $request instanceof IncomingRequest ? trim((string) $request->getIPAddress()) : '';
+        $ua = $request instanceof IncomingRequest ? substr(trim((string) $request->getUserAgent()->getAgentString()), 0, 255) : '';
+
+        return [
+            'ip' => $ip !== '' ? $ip : null,
+            'ua' => $ua !== '' ? $ua : null,
+            'sid_hash' => hash('sha256', session_id()),
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $row
+     * @param array{ip: ?string, ua: ?string, sid_hash: string} $client
+     */
+    private function isSameClient(array $row, array $client): bool
+    {
+        $rowIp = trim((string) ($row['ip_address'] ?? ''));
+        $rowUa = trim((string) ($row['user_agent'] ?? ''));
+        $curIp = trim((string) ($client['ip'] ?? ''));
+        $curUa = trim((string) ($client['ua'] ?? ''));
+
+        if ($curIp !== '' && $rowIp !== '' && $curIp === $rowIp && $curUa !== '' && $rowUa !== '' && $curUa === $rowUa) {
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
+     * @param array{ip: ?string, ua: ?string, sid_hash: string} $client
+     * @return array<string, mixed>|null
+     */
+    private function findActiveForSameClient(int $userId, array $client): ?array
+    {
+        $rows = $this->db->table('user_active_sessions')
+            ->select('id, session_token, session_id_hash, ip_address, user_agent, last_activity')
+            ->where('user_id', $userId)
+            ->where('is_active', 1)
+            ->orderBy('id', 'DESC')
+            ->limit(5)
+            ->get()
+            ->getResultArray();
+
+        foreach ($rows as $row) {
+            if ((string) ($row['session_id_hash'] ?? '') === $client['sid_hash'] || $this->isSameClient($row, $client)) {
+                return $row;
+            }
+        }
+
+        return null;
     }
 
     public function deactivateCurrent(string $reason = 'logout'): void

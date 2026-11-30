@@ -41,6 +41,29 @@ class UserManagement extends BaseController
         return $user->inGroup('superadmin', 'admin', 'developer') || $user->can('users.manage-admins');
     }
 
+    /**
+     * @return array<int, string>
+     */
+    private function idleLogoffMap(): array
+    {
+        $map = [];
+        try {
+            if ($this->db->tableExists('user_settings')) {
+                $rows = $this->db->table('user_settings')
+                    ->select('user_id, setting_value')
+                    ->where('setting_key', 'IDLE_LOGOFF_ENABLED')
+                    ->get()
+                    ->getResultArray();
+                foreach ($rows as $row) {
+                    $map[(int) ($row['user_id'] ?? 0)] = (string) ($row['setting_value'] ?? '1');
+                }
+            }
+        } catch (\Throwable $e) {
+        }
+
+        return $map;
+    }
+
     public function index(): string
     {
         $profileModel = $this->profileModel();
@@ -53,9 +76,10 @@ class UserManagement extends BaseController
         $users = $profileModel->getUsersList($filters);
 
         return view('Setting/Admin/UserManagement/index', [
-            'users'   => $users,
-            'roles'   => $this->availableRoles(),
-            'filters' => $filters,
+            'users'           => $users,
+            'roles'           => $this->availableRoles(),
+            'filters'         => $filters,
+            'idle_logoff_map' => $this->idleLogoffMap(),
         ]);
     }
 
@@ -253,21 +277,27 @@ class UserManagement extends BaseController
         $emailIdentity = $user->getEmailIdentity();
         $email = $emailIdentity ? (string) ($emailIdentity->secret ?? '') : '';
         $profile = $profileModel->getProfile($userId);
+        $idleLogoffEnabled = '1';
+        try {
+            $idleLogoffEnabled = model('App\Models\UserSettings')->getUserSetting($userId, 'IDLE_LOGOFF_ENABLED', '1');
+        } catch (\Throwable $e) {
+        }
 
         return view('Setting/Admin/UserManagement/edit', [
-            'user'          => $user,
-            'email'         => $email,
-            'person_name'   => trim((string) ($profile['full_name'] ?? '')),
-            'phone_no'      => trim((string) ($profile['phone_no'] ?? '')),
-            'doctor_id'     => (int) ($profile['doctor_id'] ?? 0),
-            'nurse_id'      => (int) ($profile['nurse_id'] ?? 0),
-            'department'    => trim((string) ($profile['department'] ?? '')),
-            'designation'   => trim((string) ($profile['designation'] ?? '')),
-            'employee_code' => trim((string) ($profile['employee_code'] ?? '')),
-            'roles'         => $this->availableRoles(),
-            'current_role'  => (string) (($user->getGroups() ?? [])[0] ?? ''),
-            'doctors'       => $profileModel->getActiveDoctors(),
-            'nurses'        => $profileModel->getActiveNurses(),
+            'user'                => $user,
+            'email'               => $email,
+            'person_name'         => trim((string) ($profile['full_name'] ?? '')),
+            'phone_no'            => trim((string) ($profile['phone_no'] ?? '')),
+            'doctor_id'           => (int) ($profile['doctor_id'] ?? 0),
+            'nurse_id'            => (int) ($profile['nurse_id'] ?? 0),
+            'department'          => trim((string) ($profile['department'] ?? '')),
+            'designation'         => trim((string) ($profile['designation'] ?? '')),
+            'employee_code'       => trim((string) ($profile['employee_code'] ?? '')),
+            'idle_logoff_enabled' => $idleLogoffEnabled === '0' ? 0 : 1,
+            'roles'               => $this->availableRoles(),
+            'current_role'        => (string) (($user->getGroups() ?? [])[0] ?? ''),
+            'doctors'             => $profileModel->getActiveDoctors(),
+            'nurses'              => $profileModel->getActiveNurses(),
         ]);
     }
 
@@ -415,14 +445,23 @@ class UserManagement extends BaseController
         ]);
 
         $this->syncIdentityMeta($userId, $personName, $phoneNo);
+
+        // Save per-user Idle Auto Log-off preference (1 = enabled, 0 = disabled)
+        $idleLogoffEnabled = $this->request->getPost('idle_logoff_enabled') ? '1' : '0';
+        try {
+            model('App\Models\UserSettings')->setUserSetting($userId, 'IDLE_LOGOFF_ENABLED', $idleLogoffEnabled);
+        } catch (\Throwable $e) {
+        }
+
         $this->auditClinicalUpdate('user_management', 'update', $userId, $oldState, [
-            'username'      => $username,
-            'groups'        => [$role],
-            'active'        => $active,
-            'doctor_id'     => $doctorId > 0 ? $doctorId : null,
-            'nurse_id'      => $nurseId > 0 ? $nurseId : null,
-            'department'    => $department,
-            'employee_code' => $employeeCode,
+            'username'            => $username,
+            'groups'              => [$role],
+            'active'              => $active,
+            'idle_logoff_enabled' => $idleLogoffEnabled,
+            'doctor_id'           => $doctorId > 0 ? $doctorId : null,
+            'nurse_id'            => $nurseId > 0 ? $nurseId : null,
+            'department'          => $department,
+            'employee_code'       => $employeeCode,
         ]);
 
         if ($active !== 1) {
@@ -430,9 +469,10 @@ class UserManagement extends BaseController
         }
 
         return view('Setting/Admin/UserManagement/index', [
-            'users'   => $profileModel->getUsersList(),
-            'roles'   => $this->availableRoles(),
-            'message' => 'User updated successfully.',
+            'users'           => $profileModel->getUsersList(),
+            'roles'           => $this->availableRoles(),
+            'idle_logoff_map' => $this->idleLogoffMap(),
+            'message'         => 'User updated successfully.',
         ]);
     }
 
@@ -749,6 +789,50 @@ class UserManagement extends BaseController
         return view('Setting/Admin/UserManagement/sessions', [
             'sessions' => $rows,
             'current_user_id' => $this->currentUserId(),
+        ]);
+    }
+
+    public function toggleIdleLogoff(int $userId)
+    {
+        $user = model(UserModel::class)->withGroups()->find($userId);
+        if ($user === null) {
+            return $this->response->setJSON([
+                'success'    => 0,
+                'error_text' => 'User not found.',
+                'csrfName'   => csrf_token(),
+                'csrfHash'   => csrf_hash(),
+            ]);
+        }
+        if ($this->isPrivilegedUser($user) && ! $this->canManageAdmins()) {
+            return $this->response->setJSON([
+                'success'    => 0,
+                'error_text' => 'You cannot modify an administrator account.',
+                'csrfName'   => csrf_token(),
+                'csrfHash'   => csrf_hash(),
+            ]);
+        }
+
+        $settingsModel = model('App\Models\UserSettings');
+        $current = $settingsModel->getUserSetting($userId, 'IDLE_LOGOFF_ENABLED', '1');
+        $newVal = ($current === '0') ? '1' : '0';
+        $settingsModel->setUserSetting($userId, 'IDLE_LOGOFF_ENABLED', $newVal);
+
+        $this->auditClinicalUpdate(
+            'user_management',
+            'idle_logoff_enabled',
+            $userId,
+            $current,
+            $newVal,
+            null,
+            'Per-user Auto Log-off toggled in User Management'
+        );
+
+        return $this->response->setJSON([
+            'success'  => 1,
+            'enabled'  => (int) $newVal,
+            'message'  => 'Auto Log-off ' . ($newVal === '1' ? 'enabled' : 'disabled') . ' for ' . ($user->username ?? 'user') . '. Refresh browser to apply.',
+            'csrfName' => csrf_token(),
+            'csrfHash' => csrf_hash(),
         ]);
     }
 

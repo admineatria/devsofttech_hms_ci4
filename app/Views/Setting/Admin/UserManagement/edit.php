@@ -97,6 +97,14 @@
                             <div class="form-text">Deactivating terminates all active sessions immediately.</div>
                         </div>
                     </div>
+
+                    <div class="col-md-4 d-flex align-items-center">
+                        <div class="form-check form-switch mt-3">
+                            <input class="form-check-input" id="idle_logoff_enabled" name="idle_logoff_enabled" type="checkbox" role="switch" value="1" <?= (int) ($formData['idle_logoff_enabled'] ?? ($idle_logoff_enabled ?? 1)) === 1 ? 'checked' : '' ?>>
+                            <label class="form-check-label fw-semibold" for="idle_logoff_enabled">Enable Idle Auto Log-off</label>
+                            <div class="form-text">Disable if this user should stay signed in without inactivity timeout prompts.</div>
+                        </div>
+                    </div>
                 </div>
             </div>
 
