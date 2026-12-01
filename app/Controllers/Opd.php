@@ -4877,6 +4877,16 @@ class Opd extends BaseController
                 }
             }
 
+            // Check whether header or body content already occupies the top area before .RxPlace.
+            // If so, normal flow already starts right below the header/patient meta; adding
+            // padding-top would double-count the top offset and push .RxPlace to the middle of the page.
+            $hasPageHeader = preg_match('/<\s*htmlpageheader\b/i', $html) === 1;
+            $hasBodyBeforeRxPlace = false;
+            if (preg_match('/^(.*?)<\s*div\b[^>]*class\s*=\s*["\'][^"\']*\brxplace\b/is', $bodyOnly, $beforeMatch) === 1) {
+                $beforeText = trim((string) preg_replace('/\s+/', '', strip_tags((string) $beforeMatch[1])));
+                $hasBodyBeforeRxPlace = ($beforeText !== '');
+            }
+
             $flowProps = [
                 'position: static !important',
                 'top: auto !important',
@@ -4890,7 +4900,11 @@ class Opd extends BaseController
                 $effectiveLeft = max(0.0, $rxLeftMm - $pageMarginLeftMm);
                 $flowProps[] = 'margin-left: ' . number_format($effectiveLeft, 2, '.', '') . 'mm !important';
             }
-            if ($rxTopMm !== null) {
+            if ($hasBodyBeforeRxPlace || $hasPageHeader) {
+                $flowProps[] = 'padding-top: 0 !important';
+                $flowProps[] = 'margin-top: 2mm !important';
+            } elseif ($rxTopMm !== null) {
+                // Pure pre-printed physical paper letterhead (no digital header or content above .RxPlace)
                 $effectiveTop = max(0.0, $rxTopMm - $pageMarginTopMm);
                 if ($effectiveTop > 0.0) {
                     $flowProps[] = 'padding-top: ' . number_format($effectiveTop, 2, '.', '') . 'mm !important';
