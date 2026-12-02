@@ -82,7 +82,20 @@ class NhcxWorkspace extends BaseController
             $path .= '?' . http_build_query($params);
         }
 
-        return $this->proxyJsonRequest('GET', $path);
+        $response = $this->proxyJsonRequest('GET', $path);
+
+        if ($response->getStatusCode() === 200) {
+            $decoded = json_decode((string) $response->getBody(), true);
+            if (is_array($decoded) && isset($decoded['rows']) && is_array($decoded['rows'])) {
+                $decoded['rows'] = $this->reconcileAdmissionStatesWithHmis($decoded['rows']);
+                $encoded         = json_encode($decoded, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+                if ($encoded !== false) {
+                    return $this->buildProxyResponse(200, $encoded, $path);
+                }
+            }
+        }
+
+        return $response;
     }
 
     /**
@@ -1450,6 +1463,290 @@ class NhcxWorkspace extends BaseController
         }
 
         return $this->buildProxyResponse($statusCode, (string) $body, $path);
+    }
+
+    /**
+     * Reconciles each Bridge workspace row's admission_state against HMIS ipd_master
+     * (authoritative source of truth: ipd_status = 0 is admitted, ipd_status = 1 is discharged).
+     * Never leaves admission_state = 'admitted' when no IPD admission exists in HMIS.
+     *
+     * @param array<int, mixed> $rows
+     * @return array<int, mixed>
+     */
+    private function reconcileAdmissionStatesWithHmis(array $rows): array
+    {
+        if ($rows === []) {
+            return $rows;
+        }
+
+        try {
+            if (! $this->db || ! $this->db->tableExists('ipd_master')) {
+                return $rows;
+            }
+
+            $ipdFields   = $this->db->getFieldNames('ipd_master') ?? [];
+            $ipdFieldSet = array_flip($ipdFields);
+            if (! isset($ipdFieldSet['p_id']) || ! isset($ipdFieldSet['ipd_status'])) {
+                return $rows;
+            }
+
+            $ipdSelectCols = [];
+            foreach (['id', 'ipd_code', 'p_id', 'register_date', 'discharge_date', 'ipd_status'] as $col) {
+                if (isset($ipdFieldSet[$col])) {
+                    $ipdSelectCols[] = $col;
+                }
+            }
+            $ipdSelect = implode(', ', $ipdSelectCols);
+            $hasIpdId  = isset($ipdFieldSet['id']);
+
+            // Prepare patient_master metadata once (strictly using p_fname, never p_lname)
+            $hasPatientMaster = $this->db->tableExists('patient_master');
+            $pmFieldSet       = $hasPatientMaster ? array_flip($this->db->getFieldNames('patient_master') ?? []) : [];
+            $pmHasId          = isset($pmFieldSet['id']);
+            $pmHasUhid        = isset($pmFieldSet['p_code']);
+            $pmHasName        = isset($pmFieldSet['p_fname']);
+            $pmAbhaCols       = array_values(array_filter(['abha_id', 'abha_number', 'abha_no', 'health_id'], static fn ($c) => isset($pmFieldSet[$c])));
+            $pmMobileCols     = array_values(array_filter(['mphone1', 'mobile', 'phone'], static fn ($c) => isset($pmFieldSet[$c])));
+
+            $formatDate = static function ($raw): string {
+                $s = trim((string) ($raw ?? ''));
+                if ($s === '' || str_starts_with($s, '0000-00-00')) {
+                    return '';
+                }
+                if (preg_match('/^\d{4}-\d{2}-\d{2}/', $s)) {
+                    return substr($s, 0, 10);
+                }
+                $ts = strtotime($s);
+
+                return $ts !== false ? date('Y-m-d', $ts) : '';
+            };
+
+            $ipdByCodeCache = [];
+            $patientIdCache = [];
+
+            $findIpdByCode = function (string $code) use (&$ipdByCodeCache, $ipdSelect, $ipdFieldSet, $hasIpdId): ?array {
+                if ($code === '' || ! isset($ipdFieldSet['ipd_code'])) {
+                    return null;
+                }
+                if (array_key_exists($code, $ipdByCodeCache)) {
+                    return $ipdByCodeCache[$code];
+                }
+                $qb = $this->db->table('ipd_master')->select($ipdSelect)->where('ipd_code', $code);
+                if ($hasIpdId) {
+                    $qb->orderBy('id', 'DESC');
+                }
+                $found                  = $qb->limit(1)->get()->getRowArray();
+                $ipdByCodeCache[$code]  = is_array($found) ? $found : null;
+
+                return $ipdByCodeCache[$code];
+            };
+
+            $resolvePatientId = function (array $row) use (
+                &$patientIdCache,
+                $hasPatientMaster,
+                $pmHasId,
+                $pmHasUhid,
+                $pmHasName,
+                $pmAbhaCols,
+                $pmMobileCols
+            ): int {
+                if (! $hasPatientMaster || ! $pmHasId) {
+                    return 0;
+                }
+
+                $uhid   = trim((string) ($row['hmis_patient_uhid'] ?? $row['uhid'] ?? $row['p_code'] ?? ''));
+                $abha   = trim((string) ($row['abha_number'] ?? $row['abha_id'] ?? ''));
+                $mobile = trim((string) ($row['patient_mobile'] ?? $row['mobile'] ?? ''));
+                $name   = trim((string) ($row['patient_name'] ?? $row['beneficiary_name'] ?? ''));
+
+                $cacheKey = strtolower($uhid . '|' . $abha . '|' . $mobile . '|' . $name);
+                if (array_key_exists($cacheKey, $patientIdCache)) {
+                    return $patientIdCache[$cacheKey];
+                }
+
+                $abhaDigits   = preg_replace('/\D+/', '', $abha) ?? '';
+                $mobileDigits = preg_replace('/\D+/', '', $mobile) ?? '';
+
+                $lookupId = function (callable $applyWhere): int {
+                    $qb = $this->db->table('patient_master')->select('id');
+                    $applyWhere($qb);
+                    $res = $qb->orderBy('id', 'DESC')->limit(1)->get()->getRowArray();
+
+                    return is_array($res) ? (int) ($res['id'] ?? 0) : 0;
+                };
+
+                $pid = 0;
+
+                // Priority 1: p_code = $uhid (excluding placeholder PAT-...)
+                if ($pid <= 0 && $uhid !== '' && ! preg_match('/^PAT-/i', $uhid) && $pmHasUhid) {
+                    $pid = $lookupId(static function ($qb) use ($uhid): void {
+                        $qb->where('p_code', $uhid);
+                    });
+                }
+
+                // Priority 2: ABHA exact or REPLACE(col, '-', '') = $abhaDigits
+                if ($pid <= 0 && strlen($abhaDigits) >= 10 && $pmAbhaCols !== []) {
+                    $pid = $lookupId(static function ($qb) use ($pmAbhaCols, $abha, $abhaDigits): void {
+                        $qb->groupStart();
+                        foreach ($pmAbhaCols as $idx => $col) {
+                            if ($idx === 0) {
+                                $qb->where($col, $abha);
+                            } else {
+                                $qb->orWhere($col, $abha);
+                            }
+                            $qb->orWhere("REPLACE({$col}, '-', '')", $abhaDigits);
+                        }
+                        $qb->groupEnd();
+                    });
+                }
+
+                // Priority 3: mobile match (>= 10 digits)
+                if ($pid <= 0 && strlen($mobileDigits) >= 10 && $pmMobileCols !== []) {
+                    $last10 = substr($mobileDigits, -10);
+                    $pid    = $lookupId(static function ($qb) use ($pmMobileCols, $mobile, $mobileDigits, $last10): void {
+                        $qb->groupStart();
+                        foreach ($pmMobileCols as $idx => $col) {
+                            if ($idx === 0) {
+                                $qb->where($col, $mobile);
+                            } else {
+                                $qb->orWhere($col, $mobile);
+                            }
+                            if ($mobileDigits !== $mobile) {
+                                $qb->orWhere($col, $mobileDigits);
+                            }
+                            if ($last10 !== $mobile && $last10 !== $mobileDigits) {
+                                $qb->orWhere($col, $last10);
+                            }
+                        }
+                        $qb->groupEnd();
+                    });
+                }
+
+                // Priority 4: LOWER(TRIM(p_fname)) = LOWER($name)
+                if ($pid <= 0 && $name !== '' && $pmHasName) {
+                    $lowerName = function_exists('mb_strtolower') ? mb_strtolower($name) : strtolower($name);
+                    $pid       = $lookupId(static function ($qb) use ($lowerName): void {
+                        $qb->where('LOWER(TRIM(p_fname))', $lowerName);
+                    });
+                }
+
+                $patientIdCache[$cacheKey] = $pid;
+
+                return $pid;
+            };
+
+            foreach ($rows as $idx => $row) {
+                if (! is_array($row)) {
+                    continue;
+                }
+
+                $ipdRow      = null;
+                $rowIpdCode  = trim((string) ($row['ipd_no'] ?? $row['ipd_admission_number'] ?? $row['ipd_code'] ?? ''));
+
+                if ($rowIpdCode !== '') {
+                    $ipdRow = $findIpdByCode($rowIpdCode);
+                }
+
+                if ($ipdRow === null) {
+                    $pId = $resolvePatientId($row);
+                    if ($pId > 0) {
+                        // a) Active current admission (ipd_status = 0)
+                        $qbActive = $this->db->table('ipd_master')
+                            ->select($ipdSelect)
+                            ->where('p_id', $pId)
+                            ->where('ipd_status', 0);
+                        if ($hasIpdId) {
+                            $qbActive->orderBy('id', 'DESC');
+                        }
+                        $activeRow = $qbActive->limit(1)->get()->getRowArray();
+
+                        if (is_array($activeRow)) {
+                            $ipdRow = $activeRow;
+                        } else {
+                            // b) Discharged admission (ipd_status = 1) when Bridge already has discharge_date or ipd_admission_number
+                            $hasBridgeDischarge = $formatDate($row['discharge_date'] ?? '') !== '';
+                            $hasBridgeIpdRef    = trim((string) ($row['ipd_admission_number'] ?? $row['ipd_no'] ?? '')) !== '';
+
+                            if ($hasBridgeDischarge || $hasBridgeIpdRef) {
+                                $qbDis = $this->db->table('ipd_master')
+                                    ->select($ipdSelect)
+                                    ->where('p_id', $pId)
+                                    ->where('ipd_status', 1);
+
+                                $createdDate = $formatDate($row['created_at'] ?? '');
+                                if ($createdDate !== '' && isset($ipdFieldSet['register_date'])) {
+                                    $cutoffTs = strtotime($createdDate . ' -7 days');
+                                    if ($cutoffTs !== false) {
+                                        $qbDis->where('DATE(register_date) >=', date('Y-m-d', $cutoffTs));
+                                    }
+                                }
+
+                                if ($hasIpdId) {
+                                    $qbDis->orderBy('id', 'DESC');
+                                }
+                                $disRow = $qbDis->limit(1)->get()->getRowArray();
+                                if (is_array($disRow)) {
+                                    $ipdRow = $disRow;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if ($ipdRow !== null) {
+                    $ipdStatus = (int) ($ipdRow['ipd_status'] ?? 0);
+                    $ipdCode   = trim((string) ($ipdRow['ipd_code'] ?? ''));
+
+                    if ($ipdStatus === 0) {
+                        $row['admission_state']       = 'admitted';
+                        $row['admission_state_label'] = 'ADMITTED';
+                        $regDate                      = $formatDate($ipdRow['register_date'] ?? '');
+                        if ($regDate !== '') {
+                            $row['admission_state_date'] = $regDate;
+                        }
+                        if ($ipdCode !== '') {
+                            $row['ipd_no'] = $ipdCode;
+                        }
+                    } else {
+                        $row['admission_state']       = 'discharged';
+                        $row['admission_state_label'] = 'DISCHARGED';
+                        $disDate                      = $formatDate($ipdRow['discharge_date'] ?? '');
+                        if ($disDate !== '') {
+                            $row['admission_state_date'] = $disDate;
+                        }
+                        if ($ipdCode !== '') {
+                            $row['ipd_no'] = $ipdCode;
+                        }
+                    }
+                } else {
+                    // NO IPD found in HMIS: never leave admission_state = 'admitted'
+                    $bridgeState = strtolower(trim((string) ($row['admission_state'] ?? '')));
+                    $plannedDate = $formatDate(
+                        $row['admission_date']
+                        ?? $row['expected_admission_date']
+                        ?? $row['admission_state_date']
+                        ?? ''
+                    );
+
+                    if (in_array($bridgeState, ['admitted', 'planned'], true) && $plannedDate !== '') {
+                        $row['admission_state']       = 'planned';
+                        $row['admission_state_label'] = 'PLANNED';
+                        $row['admission_state_date']  = $plannedDate;
+                    } else {
+                        $row['admission_state']       = 'not_admitted';
+                        $row['admission_state_label'] = 'NOT ADMITTED';
+                    }
+                }
+
+                $rows[$idx] = $row;
+            }
+        } catch (\Throwable $e) {
+            log_message('debug', '[NhcxWorkspace::reconcileAdmissionStatesWithHmis] Skipped reconciliation: {msg}', [
+                'msg' => $e->getMessage(),
+            ]);
+        }
+
+        return $rows;
     }
 
     /**
