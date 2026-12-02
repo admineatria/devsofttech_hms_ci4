@@ -438,6 +438,9 @@ class NhcxWorkspace extends BaseController
     /**
      * Route: GET nhcx/api/case/(:segment)/snapshot
      * Proxies: GET /api/v3/nhcx/case/{id}/snapshot
+     *
+     * Enriches HTTP 200 JSON responses with matching HMIS patient_master fields
+     * (without overwriting existing non-empty Bridge values).
      */
     public function caseSnapshot(string $id): ResponseInterface
     {
@@ -451,7 +454,21 @@ class NhcxWorkspace extends BaseController
             return $this->jsonError(400, 'Invalid case ID.');
         }
 
-        return $this->proxyJsonRequest('GET', '/api/v3/nhcx/case/' . $encodedId . '/snapshot');
+        $path     = '/api/v3/nhcx/case/' . $encodedId . '/snapshot';
+        $response = $this->proxyJsonRequest('GET', $path);
+
+        if ($response->getStatusCode() === 200) {
+            $decoded = json_decode((string) $response->getBody(), true);
+            if (is_array($decoded)) {
+                $enriched = $this->enrichSnapshotWithHmisPatient($decoded);
+                $encoded  = json_encode($enriched, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+                if ($encoded !== false) {
+                    return $this->buildProxyResponse(200, $encoded, $path);
+                }
+            }
+        }
+
+        return $response;
     }
 
     /**
@@ -854,6 +871,223 @@ class NhcxWorkspace extends BaseController
         }
 
         return $this->buildProxyResponse($statusCode, (string) $body, $path);
+    }
+
+    /**
+     * Enriches a Bridge /snapshot payload with matching HMIS patient_master data
+     * (strictly using patient_master.p_fname; never referencing p_lname).
+     *
+     * @param array<string, mixed> $decoded
+     * @return array<string, mixed>
+     */
+    private function enrichSnapshotWithHmisPatient(array $decoded): array
+    {
+        try {
+            if (! $this->db || ! $this->db->tableExists('patient_master')) {
+                return $decoded;
+            }
+
+            $source = (isset($decoded['claim']) && is_array($decoded['claim'])) ? $decoded['claim'] : $decoded;
+
+            $uhid   = trim((string) ($source['hmis_patient_uhid'] ?? $source['uhid'] ?? $decoded['hmis_patient_uhid'] ?? $decoded['uhid'] ?? ''));
+            $abha   = trim((string) ($source['abha_number'] ?? $source['abha_id'] ?? $decoded['abha_number'] ?? ''));
+            $mobile = trim((string) ($source['patient_mobile'] ?? $source['mobile'] ?? $decoded['patient_mobile'] ?? $decoded['mobile'] ?? ''));
+            $name   = trim((string) ($source['beneficiary_name'] ?? $source['patient_name'] ?? $decoded['beneficiary_name'] ?? $decoded['patient_name'] ?? ''));
+
+            $abhaDigits   = preg_replace('/\D+/', '', $abha) ?? '';
+            $mobileDigits = preg_replace('/\D+/', '', $mobile) ?? '';
+
+            $fields    = $this->db->getFieldNames('patient_master') ?? [];
+            $fieldSet  = array_flip($fields);
+            $selectMap = [];
+
+            $pickExisting = static function (array $candidates) use ($fieldSet, &$selectMap): array {
+                $found = [];
+                foreach ($candidates as $col) {
+                    if (isset($fieldSet[$col])) {
+                        $found[]         = $col;
+                        $selectMap[$col] = true;
+                    }
+                }
+
+                return $found;
+            };
+
+            $idCols      = $pickExisting(['id']);
+            $uhidCols    = $pickExisting(['p_code']);
+            $nameCols    = $pickExisting(['p_fname']);
+            $abhaCols    = $pickExisting(['abha_id', 'abha_number', 'abha_no', 'health_id']);
+            $mobileCols  = $pickExisting(['mphone1', 'mobile', 'phone']);
+            $genderCols  = $pickExisting(['gender', 'xgender']);
+            $dobCols     = $pickExisting(['dob']);
+            $addressCols = $pickExisting(['add1', 'add2', 'city', 'state', 'zip']);
+
+            if ($selectMap === []) {
+                return $decoded;
+            }
+
+            $selectList = implode(', ', array_keys($selectMap));
+            $hasId      = $idCols !== [];
+            $matchedRow = null;
+
+            $runLookup = function (callable $applyWhere) use ($selectList, $hasId): ?array {
+                $builder = $this->db->table('patient_master')->select($selectList);
+                $applyWhere($builder);
+                if ($hasId) {
+                    $builder->orderBy('id', 'DESC');
+                }
+                $row = $builder->limit(1)->get()->getRowArray();
+
+                return is_array($row) ? $row : null;
+            };
+
+            // Priority 1: p_code = $uhid (when non-empty and not PAT-...)
+            if ($matchedRow === null && $uhid !== '' && ! preg_match('/^PAT-/i', $uhid) && $uhidCols !== []) {
+                $matchedRow = $runLookup(static function ($builder) use ($uhid): void {
+                    $builder->where('p_code', $uhid);
+                });
+            }
+
+            // Priority 2: ABHA column matches $abha or REPLACE(abha_col, '-', '') = $abhaDigits (>= 10 digits)
+            if ($matchedRow === null && strlen($abhaDigits) >= 10 && $abhaCols !== []) {
+                $matchedRow = $runLookup(static function ($builder) use ($abhaCols, $abha, $abhaDigits): void {
+                    $builder->groupStart();
+                    foreach ($abhaCols as $idx => $col) {
+                        if ($idx === 0) {
+                            $builder->where($col, $abha);
+                        } else {
+                            $builder->orWhere($col, $abha);
+                        }
+                        $builder->orWhere("REPLACE({$col}, '-', '')", $abhaDigits);
+                    }
+                    $builder->groupEnd();
+                });
+            }
+
+            // Priority 3: mobile column matches $mobile (>= 10 digits)
+            if ($matchedRow === null && strlen($mobileDigits) >= 10 && $mobileCols !== []) {
+                $last10     = substr($mobileDigits, -10);
+                $matchedRow = $runLookup(static function ($builder) use ($mobileCols, $mobile, $mobileDigits, $last10): void {
+                    $builder->groupStart();
+                    foreach ($mobileCols as $idx => $col) {
+                        if ($idx === 0) {
+                            $builder->where($col, $mobile);
+                        } else {
+                            $builder->orWhere($col, $mobile);
+                        }
+                        if ($mobileDigits !== $mobile) {
+                            $builder->orWhere($col, $mobileDigits);
+                        }
+                        if ($last10 !== $mobile && $last10 !== $mobileDigits) {
+                            $builder->orWhere($col, $last10);
+                        }
+                    }
+                    $builder->groupEnd();
+                });
+            }
+
+            // Priority 4: LOWER(TRIM(p_fname)) = LOWER($name)
+            if ($matchedRow === null && $name !== '' && $nameCols !== []) {
+                $lowerName  = function_exists('mb_strtolower') ? mb_strtolower($name) : strtolower($name);
+                $matchedRow = $runLookup(static function ($builder) use ($lowerName): void {
+                    $builder->where('LOWER(TRIM(p_fname))', $lowerName);
+                });
+            }
+
+            if ($matchedRow === null) {
+                return $decoded;
+            }
+
+            $hmisAbha = '';
+            foreach ($abhaCols as $col) {
+                $v = trim((string) ($matchedRow[$col] ?? ''));
+                if ($v !== '') {
+                    $hmisAbha = $v;
+                    break;
+                }
+            }
+
+            $hmisMobile = '';
+            foreach ($mobileCols as $col) {
+                $v = trim((string) ($matchedRow[$col] ?? ''));
+                if ($v !== '') {
+                    $hmisMobile = $v;
+                    break;
+                }
+            }
+
+            $genderRaw = '';
+            if (in_array('xgender', $genderCols, true) && trim((string) ($matchedRow['xgender'] ?? '')) !== '') {
+                $genderRaw = trim((string) $matchedRow['xgender']);
+            } elseif (in_array('gender', $genderCols, true)) {
+                $genderRaw = trim((string) ($matchedRow['gender'] ?? ''));
+            }
+            $hmisGender = strtolower($this->normalizeGender($genderRaw));
+
+            $hmisDob = '';
+            if (in_array('dob', $dobCols, true)) {
+                $rawDob = trim((string) ($matchedRow['dob'] ?? ''));
+                if ($rawDob !== '' && ! str_starts_with($rawDob, '0000-00-00')) {
+                    if (preg_match('/^\d{4}-\d{2}-\d{2}/', $rawDob)) {
+                        $hmisDob = substr($rawDob, 0, 10);
+                    } else {
+                        $ts = strtotime($rawDob);
+                        if ($ts !== false) {
+                            $hmisDob = date('Y-m-d', $ts);
+                        }
+                    }
+                }
+            }
+
+            $addrParts = [];
+            foreach ($addressCols as $col) {
+                $v = trim((string) ($matchedRow[$col] ?? ''));
+                if ($v !== '') {
+                    $addrParts[] = $v;
+                }
+            }
+
+            $hmisPatient = [
+                'id'          => (int) ($matchedRow['id'] ?? 0),
+                'uhid'        => trim((string) ($matchedRow['p_code'] ?? '')),
+                'name'        => trim((string) ($matchedRow['p_fname'] ?? '')),
+                'gender'      => $hmisGender,
+                'dob'         => $hmisDob,
+                'abha_number' => $hmisAbha,
+                'mobile'      => $hmisMobile,
+                'address'     => implode(', ', $addrParts),
+            ];
+
+            $decoded['hmis_patient'] = $hmisPatient;
+
+            if (isset($decoded['claim']) && is_array($decoded['claim'])) {
+                $fillMap = [
+                    'beneficiary_name'  => $hmisPatient['name'],
+                    'patient_gender'    => $hmisPatient['gender'],
+                    'patient_dob'       => $hmisPatient['dob'],
+                    'abha_number'       => $hmisPatient['abha_number'],
+                    'patient_mobile'    => $hmisPatient['mobile'],
+                    'patient_address'   => $hmisPatient['address'],
+                    'hmis_patient_uhid' => $hmisPatient['uhid'],
+                ];
+
+                foreach ($fillMap as $claimKey => $hmisVal) {
+                    if ($hmisVal === '') {
+                        continue;
+                    }
+                    $existing = $decoded['claim'][$claimKey] ?? null;
+                    if ($existing === null || trim((string) $existing) === '') {
+                        $decoded['claim'][$claimKey] = $hmisVal;
+                    }
+                }
+            }
+        } catch (\Throwable $e) {
+            log_message('debug', '[NhcxWorkspace::enrichSnapshotWithHmisPatient] Skipped enrichment: {msg}', [
+                'msg' => $e->getMessage(),
+            ]);
+        }
+
+        return $decoded;
     }
 
     /**
