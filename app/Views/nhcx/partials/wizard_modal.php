@@ -1304,19 +1304,19 @@ $nhcxCsrfHash      = csrf_hash();
         return state.hmisDoctorsCache;
     }
 
-    function mergeDoctorsLists(hmisList, snapList) {
-        var merged = [];
+    function normalizeHmisDoctorsList(hmisList) {
+        var list = [];
         var seen = {};
-        var combined = (Array.isArray(hmisList) ? hmisList : []).concat(Array.isArray(snapList) ? snapList : []);
-        for (var i = 0; i < combined.length; i++) {
-            var d = combined[i];
+        var arr = Array.isArray(hmisList) ? hmisList : [];
+        for (var i = 0; i < arr.length; i++) {
+            var d = arr[i];
             if (!d || typeof d !== 'object') continue;
             var name = String(d.name || d.doctor_name || '').trim();
             if (!name) continue;
             var key = name.toLowerCase();
             if (seen[key]) continue;
             seen[key] = true;
-            merged.push({
+            list.push({
                 id: d.id || '',
                 name: name,
                 hpr_id: String(d.hpr_id || d.doctor_hpr_id || '').trim(),
@@ -1325,11 +1325,11 @@ $nhcxCsrfHash      = csrf_hash();
                 contact: String(d.contact || '').trim()
             });
         }
-        return merged;
+        return list;
     }
 
-    function renderDoctorsMaster(snapshotList) {
-        state.doctorsMaster = mergeDoctorsLists(state.hmisDoctorsCache, snapshotList);
+    function renderDoctorsMaster() {
+        state.doctorsMaster = normalizeHmisDoctorsList(state.hmisDoctorsCache);
         var dl = document.getElementById('nhcxDoctorsMasterList');
         var sel = document.getElementById('nhcxDoctorMasterSelect');
 
@@ -1792,8 +1792,8 @@ $nhcxCsrfHash      = csrf_hash();
             document.getElementById('nhcxTreatmentStageAtDischarge').value = '';
         }
 
-        // Clinical — Treating Doctor (HMIS Doctor Master + care_team primary + datalist)
-        renderDoctorsMaster(pickArray(sources, ['doctors_master']));
+        // Clinical — Treating Doctor (strictly HMIS Doctor Master dropdown + care_team primary inputs)
+        renderDoctorsMaster();
         document.getElementById('nhcxDoctorName').value = pickFrom(doctorSources, ['doctor_name', 'treating_doctor', 'doctor.name', 'clinical.doctor_name'], '');
         document.getElementById('nhcxDoctorHprId').value = pickFrom(doctorSources, ['doctor_hpr_id', 'hpr_id', 'doctor.hpr_id', 'clinical.doctor_hpr_id'], '');
         document.getElementById('nhcxDoctorRegNo').value = pickFrom(doctorSources, ['registration_number', 'doctor_reg_no', 'reg_no', 'doctor.reg_no', 'clinical.doctor_reg_no'], '');
