@@ -487,6 +487,145 @@ class NhcxWorkspace extends BaseController
     }
 
     /**
+     * Route: GET nhcx/api/diagnosis-master?q=...
+     * Searches HMIS diagnosis master (disease_master / diagnosis_master / icd10_master)
+     * for NHCX Wizard Step 2 Provisional Diagnosis autocomplete.
+     */
+    public function diagnosisMaster(): ResponseInterface
+    {
+        $denied = $this->authorizeAccess(true);
+        if ($denied !== null) {
+            return $denied;
+        }
+
+        $q = trim((string) ($this->request->getGet('q') ?? ''));
+
+        try {
+            if (! $this->db) {
+                return $this->response->setStatusCode(200)->setHeader(csrf_header(), csrf_hash())->setJSON([
+                    'status' => 'success',
+                    'items'  => [],
+                ]);
+            }
+
+            $table = null;
+            foreach (['disease_master', 'diagnosis_master', 'opd_diagnosis_master', 'icd10_master'] as $candidate) {
+                if ($this->db->tableExists($candidate)) {
+                    $table = $candidate;
+                    break;
+                }
+            }
+
+            if ($table === null) {
+                return $this->response->setStatusCode(200)->setHeader(csrf_header(), csrf_hash())->setJSON([
+                    'status' => 'success',
+                    'items'  => [],
+                ]);
+            }
+
+            $fields   = $this->db->getFieldNames($table) ?? [];
+            $fieldSet = array_flip($fields);
+
+            $nameCol = null;
+            foreach (['Name', 'name', 'diagnosis_name', 'title', 'description'] as $col) {
+                if (isset($fieldSet[$col])) {
+                    $nameCol = $col;
+                    break;
+                }
+            }
+
+            if ($nameCol === null) {
+                return $this->response->setStatusCode(200)->setHeader(csrf_header(), csrf_hash())->setJSON([
+                    'status' => 'success',
+                    'items'  => [],
+                ]);
+            }
+
+            $icdCol = null;
+            foreach (['icd10_code', 'icd_code', 'icd10', 'icd_10_code', 'icd'] as $col) {
+                if (isset($fieldSet[$col])) {
+                    $icdCol = $col;
+                    break;
+                }
+            }
+
+            $snomedCol = isset($fieldSet['snomed_concept_id']) ? 'snomed_concept_id' : null;
+
+            $selectCols = [$nameCol];
+            foreach (array_filter([$icdCol, $snomedCol, 'snomed_term']) as $col) {
+                if (isset($fieldSet[$col]) && ! in_array($col, $selectCols, true)) {
+                    $selectCols[] = $col;
+                }
+            }
+
+            $builder = $this->db->table($table)->select(implode(', ', $selectCols));
+
+            if (isset($fieldSet['is_active'])) {
+                $builder->where('is_active', 1);
+            } elseif (isset($fieldSet['active'])) {
+                $builder->where('active', 1);
+            }
+
+            if ($q !== '') {
+                $searchCols = [$nameCol];
+                foreach (array_filter([$icdCol, 'snomed_term', 'keywords', 'name_hinglish']) as $col) {
+                    if (isset($fieldSet[$col]) && ! in_array($col, $searchCols, true)) {
+                        $searchCols[] = $col;
+                    }
+                }
+
+                $builder->groupStart();
+                foreach ($searchCols as $idx => $col) {
+                    if ($idx === 0) {
+                        $builder->like($col, $q);
+                    } else {
+                        $builder->orLike($col, $q);
+                    }
+                }
+                $builder->groupEnd();
+            }
+
+            $builder->orderBy($nameCol, 'ASC');
+
+            $rows  = $builder->limit(25)->get()->getResultArray();
+            $items = [];
+            $seen  = [];
+
+            foreach ($rows as $row) {
+                $name = trim((string) ($row[$nameCol] ?? ''));
+                if ($name === '') {
+                    continue;
+                }
+                $key = strtolower($name);
+                if (isset($seen[$key])) {
+                    continue;
+                }
+                $seen[$key] = true;
+
+                $items[] = [
+                    'name'        => $name,
+                    'icd10_code'  => $icdCol !== null ? trim((string) ($row[$icdCol] ?? '')) : '',
+                    'snomed_code' => $snomedCol !== null ? trim((string) ($row[$snomedCol] ?? '')) : '',
+                ];
+            }
+
+            return $this->response
+                ->setStatusCode(200)
+                ->setHeader(csrf_header(), csrf_hash())
+                ->setJSON([
+                    'status' => 'success',
+                    'items'  => $items,
+                ]);
+        } catch (\Throwable $e) {
+            log_message('error', '[NhcxWorkspace::diagnosisMaster] Query failed: {msg}', [
+                'msg' => $e->getMessage(),
+            ]);
+
+            return $this->jsonError(500, 'Unable to load diagnosis master right now.');
+        }
+    }
+
+    /**
      * Route: GET nhcx/api/patient-opd-complaints?patient_id=...&uhid=...
      * Fetches the patient's latest OPD consultation complaints & vitals from opd_prescription / opd_master.
      */
@@ -501,11 +640,16 @@ class NhcxWorkspace extends BaseController
         $uhid      = trim((string) ($this->request->getGet('uhid') ?? ''));
 
         $emptyResp = [
-            'status'     => 'success',
-            'found'      => false,
-            'visit_date' => '',
-            'complaints' => [],
-            'vitals'     => [],
+            'status'            => 'success',
+            'found'             => false,
+            'visit_date'        => '',
+            'complaints'        => [],
+            'vitals'            => [],
+            'admission_details' => [
+                'provisional_diagnosis' => '',
+                'past_history'          => '',
+                'clinical_findings'     => '',
+            ],
         ];
 
         try {
@@ -551,6 +695,20 @@ class NhcxWorkspace extends BaseController
                 'complaint_onset',
                 'complaint_severity',
                 'complaint_snomed_json',
+                'Provisional_diagnosis',
+                'provisional_diagnosis',
+                'diagnosis',
+                'Finding_Examinations',
+                'finding_examinations',
+                'examination',
+                'clinical_findings',
+                'general_exam',
+                'clinical_notes',
+                'medical_surgical_history',
+                'past_history',
+                'medical_history',
+                'comorbidities',
+                'Prescriber_Remarks',
                 'bp',
                 'diastolic',
                 'pulse',
@@ -727,15 +885,63 @@ class NhcxWorkspace extends BaseController
                 $vitals['weight'] = $weight;
             }
 
+            $firstNonEmpty = static function (array $row, array $keys): string {
+                foreach ($keys as $k) {
+                    $val = trim(strip_tags((string) ($row[$k] ?? '')));
+                    if ($val !== '') {
+                        return $val;
+                    }
+                }
+
+                return '';
+            };
+
+            $provDiag = $firstNonEmpty($selectedRow, [
+                'pr_Provisional_diagnosis',
+                'pr_provisional_diagnosis',
+                'pr_diagnosis',
+            ]);
+
+            $pastHistory = $firstNonEmpty($selectedRow, [
+                'pr_medical_surgical_history',
+                'pr_past_history',
+                'pr_medical_history',
+                'pr_comorbidities',
+            ]);
+            if ($pastHistory === '') {
+                $remarks = (string) ($selectedRow['pr_Prescriber_Remarks'] ?? '');
+                if ($remarks !== '' && preg_match('/^\s*Co-Morbidities\s*:\s*(.+)$/im', $remarks, $m)) {
+                    $pastHistory = trim($m[1]);
+                }
+            }
+
+            $clinicalFindings = $firstNonEmpty($selectedRow, [
+                'pr_Finding_Examinations',
+                'pr_finding_examinations',
+                'pr_clinical_findings',
+                'pr_examination',
+                'pr_general_exam',
+                'pr_clinical_notes',
+            ]);
+
+            $admissionDetails = [
+                'provisional_diagnosis' => $provDiag,
+                'past_history'          => $pastHistory,
+                'clinical_findings'     => $clinicalFindings,
+            ];
+
+            $hasAdmissionDetails = ($provDiag !== '' || $pastHistory !== '' || $clinicalFindings !== '');
+
             return $this->response
                 ->setStatusCode(200)
                 ->setHeader(csrf_header(), csrf_hash())
                 ->setJSON([
-                    'status'     => 'success',
-                    'found'      => ($complaints !== [] || $vitals !== []),
-                    'visit_date' => $visitDate,
-                    'complaints' => $complaints,
-                    'vitals'     => $vitals,
+                    'status'            => 'success',
+                    'found'             => ($complaints !== [] || $vitals !== [] || $hasAdmissionDetails),
+                    'visit_date'        => $visitDate,
+                    'complaints'        => $complaints,
+                    'vitals'            => $vitals,
+                    'admission_details' => $admissionDetails,
                 ]);
         } catch (\Throwable $e) {
             log_message('error', '[NhcxWorkspace::patientOpdComplaints] Query failed: {msg}', [

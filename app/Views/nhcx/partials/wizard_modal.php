@@ -3,6 +3,7 @@ $nhcxCaseApiBase         = rtrim(base_url('nhcx/api/case'), '/');
 $nhcxDoctorsApiUrl       = base_url('nhcx/api/doctors');
 $nhcxComplaintsMasterUrl = base_url('nhcx/api/complaints-master');
 $nhcxOpdComplaintsUrl    = base_url('nhcx/api/patient-opd-complaints');
+$nhcxDiagnosisMasterUrl  = base_url('nhcx/api/diagnosis-master');
 $nhcxCsrfName            = csrf_token();
 $nhcxCsrfHash            = csrf_hash();
 ?>
@@ -165,6 +166,26 @@ $nhcxCsrfHash            = csrf_hash();
         background: #dbeafe;
         color: #0d6efd;
         font-weight: 600;
+    }
+    #nhcxWizardModal .nhcx-comorb-chip {
+        font-size: 11.5px;
+        padding: 0.15rem 0.5rem;
+        border-radius: 999px;
+        border: 1px solid #cbd5e1;
+        background: #f8fafc;
+        color: #334155;
+        cursor: pointer;
+        transition: all 0.12s ease;
+    }
+    #nhcxWizardModal .nhcx-comorb-chip:hover {
+        border-color: #0d6efd;
+        background: #eff6ff;
+        color: #0d6efd;
+    }
+    #nhcxWizardModal .nhcx-comorb-chip.active {
+        border-color: #0d6efd;
+        background: #0d6efd;
+        color: #ffffff;
     }
     #nhcxWizardToastStack {
         position: fixed;
@@ -659,22 +680,22 @@ $nhcxCsrfHash            = csrf_hash();
                             </div>
                             <div class="card-body">
                                 <div class="row g-2 align-items-end mb-3">
-                                    <div class="col-md-4">
-                                        <label class="form-label small fw-semibold mb-1" for="nhcxPkgSearch">Filter Package Catalog</label>
-                                        <input type="text" class="form-control form-control-sm" id="nhcxPkgSearch" placeholder="Type code, procedure, or speciality...">
-                                    </div>
-                                    <div class="col-md-5">
-                                        <label class="form-label small fw-semibold mb-1" for="nhcxPkgSelect">Select Procedure / Package</label>
-                                        <select class="form-select form-select-sm" id="nhcxPkgSelect">
-                                            <option value="">-- Choose from catalog --</option>
+                                    <div class="col-md-3">
+                                        <label class="form-label small fw-semibold mb-1" for="nhcxPkgSpecFilter">Speciality Filter</label>
+                                        <select class="form-select form-select-sm" id="nhcxPkgSpecFilter">
+                                            <option value="">All Specialities</option>
                                         </select>
                                     </div>
-                                    <div class="col-md-3 d-flex gap-1">
-                                        <button type="button" class="btn btn-sm btn-primary flex-grow-1" id="nhcxBtnAddCatalogProc">
-                                            <i class="bi bi-plus-circle me-1"></i>Add
-                                        </button>
-                                        <button type="button" class="btn btn-sm btn-outline-secondary" id="nhcxBtnAddCustomProc" title="Add blank custom procedure row">
-                                            <i class="bi bi-plus-lg"></i> Custom
+                                    <div class="col-md-7">
+                                        <label class="form-label small fw-semibold mb-1" for="nhcxPkgComboInput">Search Procedure / Package <span class="text-muted fw-normal" id="nhcxPkgCountHint"></span></label>
+                                        <div class="nhcx-ac-wrap">
+                                            <input type="text" class="form-control form-control-sm" id="nhcxPkgComboInput" placeholder="Search by ICHI code, procedure name, or speciality (click or press Enter to add)..." autocomplete="off">
+                                            <div id="nhcxPkgComboMenu" class="nhcx-ac-list d-none" style="max-height: 260px;"></div>
+                                        </div>
+                                    </div>
+                                    <div class="col-md-2">
+                                        <button type="button" class="btn btn-sm btn-outline-secondary w-100" id="nhcxBtnAddCustomProc" title="Add blank custom procedure row">
+                                            <i class="bi bi-plus-lg me-1"></i>Custom
                                         </button>
                                     </div>
                                 </div>
@@ -710,8 +731,11 @@ $nhcxCsrfHash            = csrf_hash();
 
                         <!-- 2. Clinical Questionnaire -->
                         <div class="card nhcx-section-card">
-                            <div class="card-header">
-                                <i class="bi bi-clipboard2-check text-primary me-2"></i>Clinical Questionnaire
+                            <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+                                <span><i class="bi bi-clipboard2-check text-primary me-2"></i>Clinical Questionnaire</span>
+                                <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" id="nhcxBtnImportOpdStep2">
+                                    <i class="bi bi-download me-1"></i>Import from Last OPD Consult
+                                </button>
                             </div>
                             <div class="card-body">
                                 <!-- General Findings [100008] -->
@@ -722,23 +746,23 @@ $nhcxCsrfHash            = csrf_hash();
                                     <div class="row g-2">
                                         <div class="col-6 col-md-2">
                                             <label class="form-label small fw-semibold mb-1" for="nhcxQTemp">Temperature (°F)</label>
-                                            <input type="text" class="form-control form-control-sm" id="nhcxQTemp" placeholder="98.6">
+                                            <input type="text" class="form-control form-control-sm" id="nhcxQTemp">
                                         </div>
                                         <div class="col-6 col-md-2">
                                             <label class="form-label small fw-semibold mb-1" for="nhcxQPulse">Pulse Rate (/min)</label>
-                                            <input type="text" class="form-control form-control-sm" id="nhcxQPulse" placeholder="76">
+                                            <input type="text" class="form-control form-control-sm" id="nhcxQPulse">
                                         </div>
                                         <div class="col-6 col-md-2">
                                             <label class="form-label small fw-semibold mb-1" for="nhcxQBp">BP (mmHg)</label>
-                                            <input type="text" class="form-control form-control-sm" id="nhcxQBp" placeholder="120/80">
+                                            <input type="text" class="form-control form-control-sm" id="nhcxQBp">
                                         </div>
                                         <div class="col-6 col-md-2">
                                             <label class="form-label small fw-semibold mb-1" for="nhcxQSpo2">SpO2 (%)</label>
-                                            <input type="text" class="form-control form-control-sm" id="nhcxQSpo2" placeholder="98">
+                                            <input type="text" class="form-control form-control-sm" id="nhcxQSpo2">
                                         </div>
                                         <div class="col-6 col-md-2">
                                             <label class="form-label small fw-semibold mb-1" for="nhcxQResp">Resp. Rate (/min)</label>
-                                            <input type="text" class="form-control form-control-sm" id="nhcxQResp" placeholder="16">
+                                            <input type="text" class="form-control form-control-sm" id="nhcxQResp">
                                         </div>
                                         <div class="col-6 col-md-2">
                                             <label class="form-label small fw-semibold mb-1" for="nhcxQPallor">Pallor / Cyanosis</label>
@@ -752,19 +776,19 @@ $nhcxCsrfHash            = csrf_hash();
                                         </div>
                                         <div class="col-4 col-md-2">
                                             <label class="form-label small fw-semibold mb-1" for="nhcxQHeight">Height (cm)</label>
-                                            <input type="number" step="0.1" min="0" class="form-control form-control-sm" id="nhcxQHeight" placeholder="170">
+                                            <input type="number" step="0.1" min="0" class="form-control form-control-sm" id="nhcxQHeight">
                                         </div>
                                         <div class="col-4 col-md-2">
                                             <label class="form-label small fw-semibold mb-1" for="nhcxQWeight">Weight (kg)</label>
-                                            <input type="number" step="0.1" min="0" class="form-control form-control-sm" id="nhcxQWeight" placeholder="65">
+                                            <input type="number" step="0.1" min="0" class="form-control form-control-sm" id="nhcxQWeight">
                                         </div>
                                         <div class="col-4 col-md-2">
                                             <label class="form-label small fw-semibold mb-1" for="nhcxQBmi">BMI (kg/m²)</label>
-                                            <input type="text" class="form-control form-control-sm bg-light" id="nhcxQBmi" readonly placeholder="Auto">
+                                            <input type="text" class="form-control form-control-sm bg-light" id="nhcxQBmi" readonly>
                                         </div>
                                         <div class="col-12 col-md-6">
                                             <label class="form-label small fw-semibold mb-1" for="nhcxQGeneralExam">General Exam Findings</label>
-                                            <input type="text" class="form-control form-control-sm" id="nhcxQGeneralExam" placeholder="Conscious, oriented, systemic exam notes...">
+                                            <input type="text" class="form-control form-control-sm" id="nhcxQGeneralExam">
                                         </div>
                                     </div>
                                 </div>
@@ -777,7 +801,10 @@ $nhcxCsrfHash            = csrf_hash();
                                     <div class="row g-2">
                                         <div class="col-md-6">
                                             <label class="form-label small fw-semibold mb-1" for="nhcxQProvDiag">Provisional Diagnosis</label>
-                                            <input type="text" class="form-control form-control-sm" id="nhcxQProvDiag" placeholder="Working / provisional diagnosis">
+                                            <div class="nhcx-ac-wrap">
+                                                <input type="text" class="form-control form-control-sm" id="nhcxQProvDiag" autocomplete="off">
+                                                <div id="nhcxDiagAcResults" class="nhcx-ac-list d-none"></div>
+                                            </div>
                                         </div>
                                         <div class="col-md-3">
                                             <label class="form-label small fw-semibold mb-1" for="nhcxQProposedLine">Proposed Line of Treatment</label>
@@ -791,15 +818,25 @@ $nhcxCsrfHash            = csrf_hash();
                                         </div>
                                         <div class="col-md-3">
                                             <label class="form-label small fw-semibold mb-1" for="nhcxQExpectedLos">Expected LOS (Days)</label>
-                                            <input type="number" min="0" class="form-control form-control-sm" id="nhcxQExpectedLos" placeholder="e.g. 3">
+                                            <input type="number" min="0" class="form-control form-control-sm" id="nhcxQExpectedLos">
                                         </div>
                                         <div class="col-md-6">
                                             <label class="form-label small fw-semibold mb-1" for="nhcxQPastHistory">Past Medical / Surgical History</label>
-                                            <input type="text" class="form-control form-control-sm" id="nhcxQPastHistory" placeholder="DM, HTN, Asthma, prior surgeries...">
+                                            <input type="text" class="form-control form-control-sm" id="nhcxQPastHistory">
+                                            <div class="d-flex flex-wrap gap-1 mt-1" id="nhcxComorbChips">
+                                                <button type="button" class="nhcx-comorb-chip" data-chip="DM">DM</button>
+                                                <button type="button" class="nhcx-comorb-chip" data-chip="HTN">HTN</button>
+                                                <button type="button" class="nhcx-comorb-chip" data-chip="Asthma">Asthma</button>
+                                                <button type="button" class="nhcx-comorb-chip" data-chip="CAD">CAD</button>
+                                                <button type="button" class="nhcx-comorb-chip" data-chip="CKD">CKD</button>
+                                                <button type="button" class="nhcx-comorb-chip" data-chip="Hypothyroid">Hypothyroid</button>
+                                                <button type="button" class="nhcx-comorb-chip" data-chip="TB">TB</button>
+                                                <button type="button" class="nhcx-comorb-chip" data-chip="No significant history">No significant history</button>
+                                            </div>
                                         </div>
                                         <div class="col-md-6">
                                             <label class="form-label small fw-semibold mb-1" for="nhcxQClinicalNotes">Relevant Clinical Findings / Justification</label>
-                                            <input type="text" class="form-control form-control-sm" id="nhcxQClinicalNotes" placeholder="Key lab/imaging findings justifying admission">
+                                            <input type="text" class="form-control form-control-sm" id="nhcxQClinicalNotes">
                                         </div>
                                     </div>
                                 </div>
@@ -977,6 +1014,7 @@ $nhcxCsrfHash            = csrf_hash();
     var DOCTORS_API_URL       = <?= json_encode($nhcxDoctorsApiUrl) ?>;
     var COMPLAINTS_MASTER_URL = <?= json_encode($nhcxComplaintsMasterUrl) ?>;
     var OPD_COMPLAINTS_URL    = <?= json_encode($nhcxOpdComplaintsUrl) ?>;
+    var DIAGNOSIS_MASTER_URL  = <?= json_encode($nhcxDiagnosisMasterUrl) ?>;
     var CSRF_TOKEN_NAME       = <?= json_encode($nhcxCsrfName) ?>;
 
     var state = {
@@ -994,6 +1032,7 @@ $nhcxCsrfHash            = csrf_hash();
         activeSuggestIdx: -1,
         pendingComplaintSnomed: '',
         complaintAcTimer: null,
+        diagAcTimer: null,
         procedures: [],
         documents: [],
         dynamicForms: [],
@@ -1335,45 +1374,95 @@ $nhcxCsrfHash            = csrf_hash();
         return flat;
     }
 
-    function renderPackageCatalog(filterText) {
-        var sel = document.getElementById('nhcxPkgSelect');
+    function renderPackageSpecialityFilter() {
+        var sel = document.getElementById('nhcxPkgSpecFilter');
+        var hint = document.getElementById('nhcxPkgCountHint');
+        if (hint) {
+            hint.textContent = state.packageCatalog.length ? ('(' + state.packageCatalog.length + ' packages)') : '';
+        }
         if (!sel) return;
+        var seen = {};
+        var specs = [];
+        for (var i = 0; i < state.packageCatalog.length; i++) {
+            var sp = String((state.packageCatalog[i] && state.packageCatalog[i].speciality) || '').trim();
+            if (sp && !seen[sp]) {
+                seen[sp] = true;
+                specs.push(sp);
+            }
+        }
+        var html = '<option value="">All Specialities</option>';
+        for (var j = 0; j < specs.length; j++) {
+            html += '<option value="' + esc(specs[j]) + '">' + esc(specs[j]) + '</option>';
+        }
+        sel.innerHTML = html;
+    }
+
+    function renderPackageCatalog(filterText) {
+        var menu = document.getElementById('nhcxPkgComboMenu');
+        var specSel = document.getElementById('nhcxPkgSpecFilter');
+        if (!menu) return;
         var q = String(filterText || '').trim().toLowerCase();
+        var specFilter = specSel ? String(specSel.value || '').trim().toLowerCase() : '';
 
-        var grouped = {};
-        var groupOrder = [];
-        var matchedCount = 0;
-
+        var matches = [];
         for (var i = 0; i < state.packageCatalog.length; i++) {
             var item = state.packageCatalog[i] || {};
             var code = item.ichi_code || '';
             var name = item.procedure || '';
             var spec = item.speciality || 'General';
-            var amt = item.amount !== undefined ? item.amount : 0;
+            if (specFilter && spec.toLowerCase() !== specFilter) continue;
             var hay = (code + ' ' + name + ' ' + spec + ' ' + (item.stratification || '')).toLowerCase();
             if (q && hay.indexOf(q) === -1) continue;
-
-            if (!grouped[spec]) {
-                grouped[spec] = [];
-                groupOrder.push(spec);
-            }
-            grouped[spec].push({ idx: i, code: code, name: name, amt: amt });
-            matchedCount++;
+            matches.push({ idx: i, item: item });
+            if (matches.length >= 60) break;
         }
 
-        var html = '<option value="">-- Choose from catalog (' + matchedCount + ' of ' + state.packageCatalog.length + ' items) --</option>';
-        for (var g = 0; g < groupOrder.length; g++) {
-            var sp = groupOrder[g];
-            var rows = grouped[sp];
-            html += '<optgroup label="' + esc(sp) + '">';
-            for (var r = 0; r < rows.length; r++) {
-                var row = rows[r];
-                var lbl = (row.code ? row.code + ' — ' : '') + row.name + ' (' + formatCurrency(row.amt) + ')';
-                html += '<option value="' + row.idx + '">' + esc(lbl) + '</option>';
-            }
-            html += '</optgroup>';
+        if (!matches.length) {
+            menu.innerHTML = '<div class="p-2 small text-muted text-center">No matching procedures found.</div>';
+            menu._activeIdx = -1;
+            menu.classList.remove('d-none');
+            return;
         }
-        sel.innerHTML = html;
+
+        var html = '';
+        for (var m = 0; m < matches.length; m++) {
+            var it = matches[m].item;
+            html += '<div class="nhcx-ac-item d-flex justify-content-between align-items-center gap-2' + (m === 0 ? ' active' : '') + '" data-pkg-idx="' + matches[m].idx + '">'
+                + '<div class="min-w-0">'
+                + (it.ichi_code ? '<span class="badge bg-primary-subtle text-primary-emphasis border me-1">' + esc(it.ichi_code) + '</span>' : '')
+                + '<span class="fw-semibold">' + esc(it.procedure || '-') + '</span>'
+                + (it.speciality ? ' <span class="badge bg-light text-secondary border ms-1" style="font-size:10.5px;">' + esc(it.speciality) + '</span>' : '')
+                + '</div>'
+                + '<span class="fw-bold text-success text-nowrap">' + esc(formatCurrency(it.amount || 0)) + '</span>'
+                + '</div>';
+        }
+        menu.innerHTML = html;
+        menu._activeIdx = 0;
+        menu.classList.remove('d-none');
+    }
+
+    function addProcedureFromCatalogIdx(idx) {
+        if (isNaN(idx) || !state.packageCatalog[idx]) return;
+        var item = state.packageCatalog[idx];
+        state.procedures.push({
+            ichi_code: item.ichi_code || '',
+            procedure: item.procedure || '',
+            speciality: item.speciality || '',
+            days: 1,
+            amount: item.amount !== undefined ? item.amount : 0
+        });
+        renderProceduresTable();
+        renderDynamicForms();
+        var comboInput = document.getElementById('nhcxPkgComboInput');
+        var comboMenu = document.getElementById('nhcxPkgComboMenu');
+        if (comboInput) {
+            comboInput.value = '';
+            comboInput.focus();
+        }
+        if (comboMenu) {
+            comboMenu.classList.add('d-none');
+            comboMenu._activeIdx = -1;
+        }
     }
 
     function recalcProceduresTotal() {
@@ -2129,7 +2218,110 @@ $nhcxCsrfHash            = csrf_hash();
         }
     }
 
-    async function handleImportOpdComplaints() {
+    function syncComorbChips() {
+        var input = document.getElementById('nhcxQPastHistory');
+        var container = document.getElementById('nhcxComorbChips');
+        if (!input || !container) return;
+        var parts = input.value.split(',').map(function (s) { return s.trim().toLowerCase(); }).filter(Boolean);
+        var chips = container.querySelectorAll('.nhcx-comorb-chip');
+        for (var i = 0; i < chips.length; i++) {
+            var val = String(chips[i].getAttribute('data-chip') || '').trim().toLowerCase();
+            chips[i].classList.toggle('active', parts.indexOf(val) !== -1);
+        }
+    }
+
+    function toggleComorbChip(chipText) {
+        var input = document.getElementById('nhcxQPastHistory');
+        if (!input || !chipText) return;
+        var lowerTarget = chipText.toLowerCase();
+        var parts = input.value.split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+        var idx = -1;
+        for (var i = 0; i < parts.length; i++) {
+            if (parts[i].toLowerCase() === lowerTarget) {
+                idx = i;
+                break;
+            }
+        }
+        if (lowerTarget === 'no significant history') {
+            parts = (idx !== -1) ? [] : ['No significant history'];
+        } else {
+            parts = parts.filter(function (p) { return p.toLowerCase() !== 'no significant history'; });
+            if (idx !== -1) {
+                parts = parts.filter(function (p) { return p.toLowerCase() !== lowerTarget; });
+            } else {
+                parts.push(chipText);
+            }
+        }
+        input.value = parts.join(', ');
+        syncComorbChips();
+    }
+
+    function selectDiagnosisSuggestion(itemEl) {
+        var input = document.getElementById('nhcxQProvDiag');
+        var box = document.getElementById('nhcxDiagAcResults');
+        if (!input || !itemEl) return;
+        var chosen = itemEl.getAttribute('data-diag-label') || '';
+        if (!chosen) return;
+        var cur = input.value;
+        var lastComma = cur.lastIndexOf(',');
+        if (lastComma !== -1) {
+            var prefix = cur.substring(0, lastComma + 1).trim();
+            input.value = prefix + ' ' + chosen;
+        } else {
+            input.value = chosen;
+        }
+        if (box) {
+            box.classList.add('d-none');
+            box._activeIdx = -1;
+        }
+        input.focus();
+    }
+
+    async function searchDiagnosisMaster(rawVal) {
+        var box = document.getElementById('nhcxDiagAcResults');
+        if (!box) return;
+        var parts = String(rawVal || '').split(',');
+        var q = parts[parts.length - 1].trim();
+        if (!q || q.length < 1) {
+            box.classList.add('d-none');
+            box._activeIdx = -1;
+            return;
+        }
+        try {
+            var res = await apiRequest(DIAGNOSIS_MASTER_URL + '?q=' + encodeURIComponent(q), { method: 'GET' });
+            var items = Array.isArray(res.items) ? res.items : [];
+            if (!items.length) {
+                box.classList.add('d-none');
+                box._activeIdx = -1;
+                return;
+            }
+            var html = '';
+            for (var i = 0; i < items.length; i++) {
+                var it = items[i] || {};
+                var name = String(it.name || '').trim();
+                if (!name) continue;
+                var icd = String(it.icd10_code || '').trim();
+                var fullLabel = icd ? (name + ' (' + icd + ')') : name;
+                html += '<div class="nhcx-ac-item d-flex justify-content-between align-items-center gap-2' + (i === 0 ? ' active' : '') + '" data-diag-label="' + esc(fullLabel) + '">'
+                    + '<span>' + esc(name) + '</span>'
+                    + (icd ? '<span class="badge bg-info-subtle text-info-emphasis border" style="font-size:10.5px;">' + esc(icd) + '</span>' : '')
+                    + '</div>';
+            }
+            if (!html) {
+                box.classList.add('d-none');
+                box._activeIdx = -1;
+                return;
+            }
+            box.innerHTML = html;
+            box._activeIdx = 0;
+            box.classList.remove('d-none');
+        } catch (err) {
+            box.classList.add('d-none');
+            box._activeIdx = -1;
+        }
+    }
+
+    async function handleImportOpdComplaints(triggerBtn) {
         var snap = state.snapshot || {};
         var hp = (snap.hmis_patient && typeof snap.hmis_patient === 'object') ? snap.hmis_patient : {};
         var cl = (snap.claim && typeof snap.claim === 'object') ? snap.claim : {};
@@ -2137,13 +2329,16 @@ $nhcxCsrfHash            = csrf_hash();
         var uhid = hp.uhid || cl.hmis_patient_uhid || snap.hmis_patient_uhid || snap.uhid || '';
 
         if (!patientId && !uhid) {
-            showToast('No linked HMIS patient UHID/ID found on this case to import OPD complaints.', 'warning');
+            showToast('No linked HMIS patient UHID/ID found on this case to import OPD consult data.', 'warning');
             return;
         }
 
-        var btn = document.getElementById('nhcxBtnImportOpdComplaints');
-        btn.disabled = true;
-        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Importing...';
+        var btn = (triggerBtn && triggerBtn.nodeType === 1) ? triggerBtn : document.getElementById('nhcxBtnImportOpdComplaints');
+        var origHtml = btn ? btn.innerHTML : '';
+        if (btn) {
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Importing...';
+        }
 
         try {
             var qs = [];
@@ -2195,13 +2390,36 @@ $nhcxCsrfHash            = csrf_hash();
             }
             if (vitalsFilled > 0) recalcBmi();
 
+            // Fill empty Admission Details [100020] if returned
+            var admDet = (res.admission_details && typeof res.admission_details === 'object') ? res.admission_details : {};
+            var admFilled = 0;
+            var admMap = [
+                ['nhcxQProvDiag', admDet.provisional_diagnosis],
+                ['nhcxQPastHistory', admDet.past_history || admDet.past_medical_history],
+                ['nhcxQClinicalNotes', admDet.clinical_findings]
+            ];
+            for (var a = 0; a < admMap.length; a++) {
+                var aEl = document.getElementById(admMap[a][0]);
+                var aVal = admMap[a][1];
+                if (aEl && !aEl.value.trim() && aVal !== undefined && aVal !== null && String(aVal).trim() !== '') {
+                    aEl.value = String(aVal).trim();
+                    admFilled++;
+                }
+            }
+            syncComorbChips();
+
             var visitNote = res.visit_date ? (' from OPD visit (' + res.visit_date + ')') : '';
-            showToast('Imported ' + addedCount + ' complaint(s)' + (vitalsFilled > 0 ? (' and ' + vitalsFilled + ' vital(s)') : '') + visitNote + '.', 'success');
+            var summaryParts = [addedCount + ' complaint(s)'];
+            if (vitalsFilled > 0) summaryParts.push(vitalsFilled + ' vital(s)');
+            if (admFilled > 0) summaryParts.push(admFilled + ' admission detail(s)');
+            showToast('Imported ' + summaryParts.join(', ') + visitNote + '.', 'success');
         } catch (err) {
-            showToast(err.message || 'Failed to import OPD complaints.', 'danger');
+            showToast(err.message || 'Failed to import OPD consult data.', 'danger');
         } finally {
-            btn.disabled = false;
-            btn.innerHTML = '<i class="bi bi-download me-1"></i>Import from Last OPD Consult';
+            if (btn) {
+                btn.disabled = false;
+                btn.innerHTML = origHtml || '<i class="bi bi-download me-1"></i>Import from Last OPD Consult';
+            }
         }
     }
 
@@ -2488,8 +2706,9 @@ $nhcxCsrfHash            = csrf_hash();
             }
         }
         state.packageCatalog = flattenPackageCatalog(rawPkgCatalog);
-        document.getElementById('nhcxPkgSearch').value = '';
-        renderPackageCatalog('');
+        renderPackageSpecialityFilter();
+        document.getElementById('nhcxPkgComboInput').value = '';
+        document.getElementById('nhcxPkgComboMenu').classList.add('d-none');
 
         var rawProcs = pickArray(sources, ['lines', 'procedures', 'packages', 'items']);
         state.procedures = rawProcs.map(function (p) {
@@ -2527,6 +2746,7 @@ $nhcxCsrfHash            = csrf_hash();
         document.getElementById('nhcxQExpectedLos').value = pick(ad, ['expected_los'], '');
         document.getElementById('nhcxQPastHistory').value = pick(ad, ['past_medical_history'], '');
         document.getElementById('nhcxQClinicalNotes').value = pick(ad, ['clinical_findings'], '');
+        syncComorbChips();
 
         var dynExisting = Object.assign({}, q, q.procedure_forms || {});
         if (q.stg_answers && typeof q.stg_answers === 'object') {
@@ -2976,26 +3196,112 @@ $nhcxCsrfHash            = csrf_hash();
         switchKycTab('otp');
     });
 
-    document.getElementById('nhcxPkgSearch').addEventListener('input', function () {
-        renderPackageCatalog(this.value);
+    // Searchable Combobox for Procedures / Packages
+    (function () {
+        var comboInput = document.getElementById('nhcxPkgComboInput');
+        var comboMenu = document.getElementById('nhcxPkgComboMenu');
+        var specFilter = document.getElementById('nhcxPkgSpecFilter');
+        if (!comboInput || !comboMenu) return;
+
+        comboInput.addEventListener('focus', function () {
+            renderPackageCatalog(this.value);
+        });
+        comboInput.addEventListener('input', function () {
+            renderPackageCatalog(this.value);
+        });
+        if (specFilter) {
+            specFilter.addEventListener('change', function () {
+                renderPackageCatalog(comboInput.value);
+                comboInput.focus();
+            });
+        }
+        comboInput.addEventListener('keydown', function (e) {
+            var isOpen = !comboMenu.classList.contains('d-none');
+            if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                if (!isOpen) renderPackageCatalog(this.value);
+                else moveMenuActive(comboMenu, 1);
+            } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                if (isOpen) moveMenuActive(comboMenu, -1);
+            } else if (e.key === 'Escape') {
+                e.preventDefault();
+                comboMenu.classList.add('d-none');
+            } else if (e.key === 'Enter') {
+                if (isOpen) {
+                    var active = getMenuActiveItem(comboMenu);
+                    if (active) {
+                        e.preventDefault();
+                        addProcedureFromCatalogIdx(parseInt(active.getAttribute('data-pkg-idx'), 10));
+                    }
+                }
+            }
+        });
+        comboMenu.addEventListener('mousedown', function (e) {
+            var item = e.target.closest('.nhcx-ac-item[data-pkg-idx]');
+            if (!item) return;
+            e.preventDefault();
+            addProcedureFromCatalogIdx(parseInt(item.getAttribute('data-pkg-idx'), 10));
+        });
+        comboInput.addEventListener('blur', function () {
+            setTimeout(function () { comboMenu.classList.add('d-none'); }, 150);
+        });
+    })();
+
+    // Step 2 OPD Import + Provisional Diagnosis Autocomplete + Comorbidity Chips
+    document.getElementById('nhcxBtnImportOpdStep2').addEventListener('click', function () {
+        handleImportOpdComplaints(this);
     });
 
-    document.getElementById('nhcxBtnAddCatalogProc').addEventListener('click', function () {
-        var sel = document.getElementById('nhcxPkgSelect');
-        var idx = parseInt(sel.value, 10);
-        if (isNaN(idx) || !state.packageCatalog[idx]) return;
-        var item = state.packageCatalog[idx];
-        state.procedures.push({
-            ichi_code: item.ichi_code || item.code || item.package_code || '',
-            procedure: item.procedure || item.name || item.package_name || '',
-            speciality: item.speciality || item.specialty || '',
-            days: item.days || 1,
-            amount: item.amount !== undefined ? item.amount : (item.rate || item.price || 0)
+    (function () {
+        var diagInput = document.getElementById('nhcxQProvDiag');
+        var diagMenu = document.getElementById('nhcxDiagAcResults');
+        if (!diagInput || !diagMenu) return;
+
+        diagInput.addEventListener('input', function () {
+            var val = this.value;
+            clearTimeout(state.diagAcTimer);
+            state.diagAcTimer = setTimeout(function () {
+                searchDiagnosisMaster(val);
+            }, 250);
         });
-        renderProceduresTable();
-        renderDynamicForms();
-        sel.value = '';
+        diagInput.addEventListener('keydown', function (e) {
+            var isOpen = !diagMenu.classList.contains('d-none');
+            if (!isOpen) return;
+            if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                moveMenuActive(diagMenu, 1);
+            } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                moveMenuActive(diagMenu, -1);
+            } else if (e.key === 'Escape') {
+                e.preventDefault();
+                diagMenu.classList.add('d-none');
+            } else if (e.key === 'Enter') {
+                var active = getMenuActiveItem(diagMenu);
+                if (active) {
+                    e.preventDefault();
+                    selectDiagnosisSuggestion(active);
+                }
+            }
+        });
+        diagMenu.addEventListener('mousedown', function (e) {
+            var item = e.target.closest('.nhcx-ac-item');
+            if (!item) return;
+            e.preventDefault();
+            selectDiagnosisSuggestion(item);
+        });
+        diagInput.addEventListener('blur', function () {
+            setTimeout(function () { diagMenu.classList.add('d-none'); }, 150);
+        });
+    })();
+
+    document.getElementById('nhcxComorbChips').addEventListener('click', function (e) {
+        var chip = e.target.closest('.nhcx-comorb-chip');
+        if (!chip) return;
+        toggleComorbChip(chip.getAttribute('data-chip') || '');
     });
+    document.getElementById('nhcxQPastHistory').addEventListener('input', syncComorbChips);
 
     document.getElementById('nhcxBtnAddCustomProc').addEventListener('click', function () {
         state.procedures.push({ ichi_code: '', procedure: '', speciality: '', days: 1, amount: 0 });

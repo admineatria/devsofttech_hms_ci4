@@ -869,6 +869,7 @@ $routes->get('nhcx/api/workspace', 'NhcxWorkspace::workspaceJson');
 $routes->get('nhcx/api/patient-search', 'NhcxWorkspace::patientSearch');
 $routes->get('nhcx/api/doctors', 'NhcxWorkspace::doctorsList');
 $routes->get('nhcx/api/complaints-master', 'NhcxWorkspace::complaintsMaster');
+$routes->get('nhcx/api/diagnosis-master', 'NhcxWorkspace::diagnosisMaster');
 $routes->get('nhcx/api/patient-opd-complaints', 'NhcxWorkspace::patientOpdComplaints');
 $routes->post('nhcx/api/policy/search', 'NhcxWorkspace::policySearch');
 $routes->post('nhcx/api/eligibility/check', 'NhcxWorkspace::eligibilityCheck');
