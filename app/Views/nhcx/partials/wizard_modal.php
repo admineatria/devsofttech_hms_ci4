@@ -160,8 +160,11 @@ $nhcxCsrfHash            = csrf_hash();
     #nhcxWizardModal .nhcx-ac-item:last-child {
         border-bottom: none;
     }
-    #nhcxWizardModal .nhcx-ac-item:hover {
-        background: #f0f6ff;
+    #nhcxWizardModal .nhcx-ac-item:hover,
+    #nhcxWizardModal .nhcx-ac-item.active {
+        background: #dbeafe;
+        color: #0d6efd;
+        font-weight: 600;
     }
     #nhcxWizardToastStack {
         position: fixed;
@@ -479,7 +482,10 @@ $nhcxCsrfHash            = csrf_hash();
                                     </div>
                                     <div class="col-md-4">
                                         <label class="form-label small fw-semibold mb-1" for="nhcxExpectedTime">Expected Time / Stay</label>
-                                        <input type="text" class="form-control form-control-sm" id="nhcxExpectedTime" placeholder="e.g. 10:00 or 3 days">
+                                        <div class="nhcx-ac-wrap">
+                                            <input type="text" class="form-control form-control-sm" id="nhcxExpectedTime" placeholder="e.g. 3 Days or 10:00" autocomplete="off">
+                                            <div id="nhcxExpectedTimeMenu" class="nhcx-ac-list d-none"></div>
+                                        </div>
                                     </div>
                                 </div>
 
@@ -570,7 +576,10 @@ $nhcxCsrfHash            = csrf_hash();
                                         </div>
                                         <div class="col-md-2">
                                             <label class="form-label small fw-semibold mb-1" for="nhcxComplaintDurInput">Duration</label>
-                                            <input type="text" class="form-control form-control-sm" id="nhcxComplaintDurInput" placeholder="e.g. 3 days">
+                                            <div class="nhcx-ac-wrap">
+                                                <input type="text" class="form-control form-control-sm" id="nhcxComplaintDurInput" placeholder="Type number e.g. 3" autocomplete="off">
+                                                <div id="nhcxDurationSuggestMenu" class="nhcx-ac-list d-none"></div>
+                                            </div>
                                         </div>
                                         <div class="col-md-2">
                                             <label class="form-label small fw-semibold mb-1" for="nhcxComplaintOnsetInput">Onset</label>
@@ -592,15 +601,15 @@ $nhcxCsrfHash            = csrf_hash();
                                             </button>
                                         </div>
                                     </div>
-                                    <div class="table-responsive">
+                                    <div class="table-responsive" style="overflow: visible;">
                                         <table class="table table-sm table-bordered align-middle mb-0">
                                             <thead class="table-light small">
                                                 <tr>
-                                                    <th style="width: 34%;">Complaint</th>
-                                                    <th style="width: 15%;">Duration</th>
-                                                    <th style="width: 16%;">Onset</th>
-                                                    <th style="width: 29%;">Notes</th>
-                                                    <th style="width: 6%;" class="text-center">Del</th>
+                                                    <th style="width: 33%;">Complaint</th>
+                                                    <th style="width: 16%;">Duration</th>
+                                                    <th style="width: 15%;">Onset</th>
+                                                    <th style="width: 26%;">Notes</th>
+                                                    <th style="width: 10%;" class="text-center">Action</th>
                                                 </tr>
                                             </thead>
                                             <tbody id="nhcxComplaintsTbody">
@@ -981,6 +990,8 @@ $nhcxCsrfHash            = csrf_hash();
         hmisDoctorsCache: null,
         doctorsMaster: [],
         complaints: [],
+        editingComplaintIdx: null,
+        activeSuggestIdx: -1,
         pendingComplaintSnomed: '',
         complaintAcTimer: null,
         procedures: [],
@@ -1685,6 +1696,89 @@ $nhcxCsrfHash            = csrf_hash();
         }).join('; ');
     }
 
+    function buildDurationOptions(rawVal) {
+        var m = String(rawVal || '').trim().match(/^(\d+(?:\.\d+)?)$/);
+        if (!m) return [];
+        var nStr = m[1];
+        var n = parseFloat(nStr);
+        if (!(n > 0)) return [];
+        var isOne = (n === 1);
+        return [
+            nStr + (isOne ? ' Day' : ' Days'),
+            nStr + (isOne ? ' Week' : ' Weeks'),
+            nStr + (isOne ? ' Month' : ' Months'),
+            nStr + (isOne ? ' Year' : ' Years'),
+            nStr + (isOne ? ' Hour' : ' Hours')
+        ];
+    }
+
+    function buildExpectedStayOptions(rawVal) {
+        var m = String(rawVal || '').trim().match(/^(\d+)$/);
+        if (!m) return [];
+        var n = parseInt(m[1], 10);
+        if (!(n > 0)) return [];
+        var opts = [n + (n === 1 ? ' Day' : ' Days')];
+        if (n === 1) {
+            opts.push('1 Night / 2 Days');
+        } else {
+            opts.push(n + ' Nights / ' + (n + 1) + ' Days');
+        }
+        opts.push(n + (n === 1 ? ' Hour' : ' Hours'));
+        return opts;
+    }
+
+    function renderSimpleMenu(menuEl, options) {
+        if (!menuEl) return;
+        if (!options || !options.length) {
+            menuEl.innerHTML = '';
+            menuEl.classList.add('d-none');
+            menuEl._activeIdx = -1;
+            return;
+        }
+        var html = '';
+        for (var i = 0; i < options.length; i++) {
+            html += '<div class="nhcx-ac-item' + (i === 0 ? ' active' : '') + '" data-opt-val="' + esc(options[i]) + '">' + esc(options[i]) + '</div>';
+        }
+        menuEl.innerHTML = html;
+        menuEl._activeIdx = 0;
+        menuEl.classList.remove('d-none');
+    }
+
+    function moveMenuActive(menuEl, delta) {
+        if (!menuEl || menuEl.classList.contains('d-none')) return false;
+        var items = menuEl.querySelectorAll('.nhcx-ac-item');
+        if (!items.length) return false;
+        var cur = typeof menuEl._activeIdx === 'number' ? menuEl._activeIdx : -1;
+        var next = cur + delta;
+        if (next < 0) next = items.length - 1;
+        if (next >= items.length) next = 0;
+        for (var i = 0; i < items.length; i++) {
+            items[i].classList.toggle('active', i === next);
+        }
+        menuEl._activeIdx = next;
+        if (items[next] && typeof items[next].scrollIntoView === 'function') {
+            items[next].scrollIntoView({ block: 'nearest' });
+        }
+        return true;
+    }
+
+    function getMenuActiveItem(menuEl) {
+        if (!menuEl || menuEl.classList.contains('d-none')) return null;
+        var items = menuEl.querySelectorAll('.nhcx-ac-item');
+        var idx = typeof menuEl._activeIdx === 'number' ? menuEl._activeIdx : -1;
+        return (idx >= 0 && items[idx]) ? items[idx] : null;
+    }
+
+    function resetComplaintEditorMode() {
+        state.editingComplaintIdx = null;
+        var addBtn = document.getElementById('nhcxBtnAddComplaint');
+        if (addBtn) {
+            addBtn.innerHTML = '<i class="bi bi-plus-lg"></i> Add';
+            addBtn.classList.remove('btn-success');
+            addBtn.classList.add('btn-primary');
+        }
+    }
+
     function renderComplaintsTable() {
         var tbody = document.getElementById('nhcxComplaintsTbody');
         if (!tbody) return;
@@ -1695,15 +1789,19 @@ $nhcxCsrfHash            = csrf_hash();
         var html = '';
         for (var i = 0; i < state.complaints.length; i++) {
             var c = state.complaints[i];
+            var isEditing = (state.editingComplaintIdx === i);
             var snomedBadge = c.snomed_code
                 ? '<div class="mt-1"><span class="badge bg-info-subtle text-info-emphasis border" style="font-size:10.5px;">SNOMED: ' + esc(c.snomed_code) + '</span></div>'
                 : '';
-            html += '<tr data-comp-idx="' + i + '">'
+            html += '<tr data-comp-idx="' + i + '"' + (isEditing ? ' class="table-primary"' : '') + '>'
                 + '<td><input type="text" class="form-control form-control-sm nhcx-comp-field" data-field="complaint" value="' + esc(c.complaint || '') + '" placeholder="Complaint">' + snomedBadge + '</td>'
-                + '<td><input type="text" class="form-control form-control-sm nhcx-comp-field" data-field="duration" value="' + esc(c.duration || '') + '" placeholder="Duration"></td>'
-                + '<td><input type="text" class="form-control form-control-sm nhcx-comp-field" data-field="onset" list="nhcxOnsetSuggestions" value="' + esc(c.onset || '') + '" placeholder="Onset"></td>'
+                + '<td><div class="nhcx-ac-wrap"><input type="text" class="form-control form-control-sm nhcx-comp-field nhcx-row-dur-input" data-field="duration" value="' + esc(c.duration || '') + '" placeholder="e.g. 3 Days" autocomplete="off"><div class="nhcx-ac-list nhcx-row-dur-menu d-none"></div></div></td>'
+                + '<td><input type="text" class="form-control form-control-sm nhcx-comp-field nhcx-row-onset-input" data-field="onset" list="nhcxOnsetSuggestions" value="' + esc(c.onset || '') + '" placeholder="Onset"></td>'
                 + '<td><input type="text" class="form-control form-control-sm nhcx-comp-field" data-field="notes" value="' + esc(c.notes || '') + '" placeholder="Notes"></td>'
-                + '<td class="text-center"><button type="button" class="btn btn-sm btn-outline-danger py-0 px-1 nhcx-btn-rm-comp" title="Remove">&times;</button></td>'
+                + '<td class="text-center text-nowrap">'
+                + '<button type="button" class="btn btn-sm btn-outline-primary py-0 px-1 me-1 nhcx-btn-edit-comp" title="Edit in top bar"><i class="bi bi-pencil"></i></button>'
+                + '<button type="button" class="btn btn-sm btn-outline-danger py-0 px-1 nhcx-btn-rm-comp" title="Remove">&times;</button>'
+                + '</td>'
                 + '</tr>';
         }
         tbody.innerHTML = html;
@@ -1719,21 +1817,42 @@ $nhcxCsrfHash            = csrf_hash();
             if (cEl) cEl.focus();
             return;
         }
-        state.complaints.push({
+        var item = {
             complaint: text,
             duration: dEl ? dEl.value.trim() : '',
             onset: oEl ? oEl.value.trim() : '',
             snomed_code: state.pendingComplaintSnomed || '',
             notes: nEl ? nEl.value.trim() : ''
-        });
+        };
+        if (state.editingComplaintIdx !== null && state.complaints[state.editingComplaintIdx]) {
+            state.complaints[state.editingComplaintIdx] = item;
+            resetComplaintEditorMode();
+        } else {
+            state.complaints.push(item);
+        }
         if (cEl) cEl.value = '';
         if (dEl) dEl.value = '';
         if (oEl) oEl.value = '';
         if (nEl) nEl.value = '';
         state.pendingComplaintSnomed = '';
+        state.activeSuggestIdx = -1;
         document.getElementById('nhcxComplaintAcResults').classList.add('d-none');
+        document.getElementById('nhcxDurationSuggestMenu').classList.add('d-none');
         renderComplaintsTable();
         if (cEl) cEl.focus();
+    }
+
+    function selectComplaintSuggestion(itemEl) {
+        if (!itemEl) return;
+        document.getElementById('nhcxComplaintInput').value = itemEl.getAttribute('data-comp-text') || '';
+        state.pendingComplaintSnomed = itemEl.getAttribute('data-comp-snomed') || '';
+        var box = document.getElementById('nhcxComplaintAcResults');
+        if (box) {
+            box.classList.add('d-none');
+            box._activeIdx = -1;
+        }
+        state.activeSuggestIdx = -1;
+        document.getElementById('nhcxComplaintDurInput').focus();
     }
 
     async function searchComplaintsMaster(q) {
@@ -1741,6 +1860,8 @@ $nhcxCsrfHash            = csrf_hash();
         if (!box) return;
         if (!q || q.length < 1) {
             box.classList.add('d-none');
+            box._activeIdx = -1;
+            state.activeSuggestIdx = -1;
             return;
         }
         try {
@@ -1748,6 +1869,8 @@ $nhcxCsrfHash            = csrf_hash();
             var items = Array.isArray(res.items) ? res.items : [];
             if (!items.length) {
                 box.classList.add('d-none');
+                box._activeIdx = -1;
+                state.activeSuggestIdx = -1;
                 return;
             }
             var html = '';
@@ -1763,12 +1886,18 @@ $nhcxCsrfHash            = csrf_hash();
             }
             if (!html) {
                 box.classList.add('d-none');
+                box._activeIdx = -1;
+                state.activeSuggestIdx = -1;
                 return;
             }
             box.innerHTML = html;
+            box._activeIdx = -1;
+            state.activeSuggestIdx = -1;
             box.classList.remove('d-none');
         } catch (err) {
             box.classList.add('d-none');
+            box._activeIdx = -1;
+            state.activeSuggestIdx = -1;
         }
     }
 
@@ -2691,7 +2820,117 @@ $nhcxCsrfHash            = csrf_hash();
     document.getElementById('nhcxBtnImportOpdComplaints').addEventListener('click', handleImportOpdComplaints);
     document.getElementById('nhcxBtnAddComplaint').addEventListener('click', addComplaintFromInputs);
 
-    ['nhcxComplaintInput', 'nhcxComplaintDurInput', 'nhcxComplaintOnsetInput', 'nhcxComplaintNotesInput'].forEach(function (id) {
+    // 1. Complaint Autocomplete Keyboard Navigation (ArrowDown / ArrowUp / Enter / Escape)
+    document.getElementById('nhcxComplaintInput').addEventListener('keydown', function (e) {
+        var box = document.getElementById('nhcxComplaintAcResults');
+        var isOpen = box && !box.classList.contains('d-none');
+        if (isOpen && e.key === 'ArrowDown') {
+            e.preventDefault();
+            moveMenuActive(box, 1);
+            state.activeSuggestIdx = box._activeIdx;
+            return;
+        }
+        if (isOpen && e.key === 'ArrowUp') {
+            e.preventDefault();
+            moveMenuActive(box, -1);
+            state.activeSuggestIdx = box._activeIdx;
+            return;
+        }
+        if (isOpen && e.key === 'Escape') {
+            e.preventDefault();
+            box.classList.add('d-none');
+            box._activeIdx = -1;
+            state.activeSuggestIdx = -1;
+            return;
+        }
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            if (isOpen) {
+                var activeItem = getMenuActiveItem(box);
+                if (activeItem) {
+                    selectComplaintSuggestion(activeItem);
+                    return;
+                }
+            }
+            addComplaintFromInputs();
+        }
+    });
+
+    document.getElementById('nhcxComplaintInput').addEventListener('input', function () {
+        state.pendingComplaintSnomed = '';
+        var q = this.value.trim();
+        clearTimeout(state.complaintAcTimer);
+        if (!q) {
+            var box = document.getElementById('nhcxComplaintAcResults');
+            box.classList.add('d-none');
+            box._activeIdx = -1;
+            state.activeSuggestIdx = -1;
+            return;
+        }
+        state.complaintAcTimer = setTimeout(function () {
+            searchComplaintsMaster(q);
+        }, 250);
+    });
+
+    document.getElementById('nhcxComplaintAcResults').addEventListener('mousedown', function (e) {
+        var item = e.target.closest('.nhcx-ac-item');
+        if (!item) return;
+        e.preventDefault();
+        selectComplaintSuggestion(item);
+    });
+
+    // 2. OPD-Consult-Style Duration Auto-Options for Top Duration Input
+    (function () {
+        var durInput = document.getElementById('nhcxComplaintDurInput');
+        var durMenu = document.getElementById('nhcxDurationSuggestMenu');
+        if (!durInput || !durMenu) return;
+
+        durInput.addEventListener('input', function () {
+            renderSimpleMenu(durMenu, buildDurationOptions(this.value));
+        });
+        durInput.addEventListener('keydown', function (e) {
+            var isOpen = !durMenu.classList.contains('d-none');
+            if (isOpen && e.key === 'ArrowDown') {
+                e.preventDefault();
+                moveMenuActive(durMenu, 1);
+                return;
+            }
+            if (isOpen && e.key === 'ArrowUp') {
+                e.preventDefault();
+                moveMenuActive(durMenu, -1);
+                return;
+            }
+            if (isOpen && e.key === 'Escape') {
+                e.preventDefault();
+                durMenu.classList.add('d-none');
+                return;
+            }
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                var active = isOpen ? getMenuActiveItem(durMenu) : null;
+                if (active) {
+                    durInput.value = active.getAttribute('data-opt-val') || '';
+                    durMenu.classList.add('d-none');
+                    document.getElementById('nhcxComplaintOnsetInput').focus();
+                    return;
+                }
+                addComplaintFromInputs();
+            }
+        });
+        durMenu.addEventListener('mousedown', function (e) {
+            var item = e.target.closest('.nhcx-ac-item');
+            if (!item) return;
+            e.preventDefault();
+            durInput.value = item.getAttribute('data-opt-val') || '';
+            durMenu.classList.add('d-none');
+            document.getElementById('nhcxComplaintOnsetInput').focus();
+        });
+        durInput.addEventListener('blur', function () {
+            setTimeout(function () { durMenu.classList.add('d-none'); }, 150);
+        });
+    })();
+
+    ['nhcxComplaintOnsetInput', 'nhcxComplaintNotesInput'].forEach(function (id) {
         var el = document.getElementById(id);
         if (!el) return;
         el.addEventListener('keydown', function (e) {
@@ -2702,30 +2941,9 @@ $nhcxCsrfHash            = csrf_hash();
         });
     });
 
-    document.getElementById('nhcxComplaintInput').addEventListener('input', function () {
-        state.pendingComplaintSnomed = '';
-        var q = this.value.trim();
-        clearTimeout(state.complaintAcTimer);
-        if (!q) {
-            document.getElementById('nhcxComplaintAcResults').classList.add('d-none');
-            return;
-        }
-        state.complaintAcTimer = setTimeout(function () {
-            searchComplaintsMaster(q);
-        }, 250);
-    });
-
-    document.getElementById('nhcxComplaintAcResults').addEventListener('click', function (e) {
-        var item = e.target.closest('.nhcx-ac-item');
-        if (!item) return;
-        document.getElementById('nhcxComplaintInput').value = item.getAttribute('data-comp-text') || '';
-        state.pendingComplaintSnomed = item.getAttribute('data-comp-snomed') || '';
-        this.classList.add('d-none');
-        document.getElementById('nhcxComplaintDurInput').focus();
-    });
-
-    document.getElementById('nhcxComplaintsTbody').addEventListener('input', function (e) {
-        var input = e.target.closest('.nhcx-comp-field');
+    // 3. Added Complaint Rows: Inline Edit (input + change), Row Duration Auto-Options, Edit & Delete Buttons
+    function syncRowComplaintField(target) {
+        var input = target.closest('.nhcx-comp-field');
         if (!input) return;
         var tr = input.closest('tr[data-comp-idx]');
         if (!tr) return;
@@ -2733,9 +2951,95 @@ $nhcxCsrfHash            = csrf_hash();
         var field = input.getAttribute('data-field');
         if (!state.complaints[idx] || !field) return;
         state.complaints[idx][field] = input.value;
-    });
+    }
 
-    document.getElementById('nhcxComplaintsTbody').addEventListener('click', function (e) {
+    var complaintsTbody = document.getElementById('nhcxComplaintsTbody');
+    complaintsTbody.addEventListener('input', function (e) {
+        syncRowComplaintField(e.target);
+        if (e.target.classList && e.target.classList.contains('nhcx-row-dur-input')) {
+            var wrap = e.target.closest('.nhcx-ac-wrap');
+            var menu = wrap ? wrap.querySelector('.nhcx-row-dur-menu') : null;
+            renderSimpleMenu(menu, buildDurationOptions(e.target.value));
+        }
+    });
+    complaintsTbody.addEventListener('change', function (e) {
+        syncRowComplaintField(e.target);
+    });
+    complaintsTbody.addEventListener('keydown', function (e) {
+        if (!e.target.classList || !e.target.classList.contains('nhcx-row-dur-input')) return;
+        var wrap = e.target.closest('.nhcx-ac-wrap');
+        var menu = wrap ? wrap.querySelector('.nhcx-row-dur-menu') : null;
+        var isOpen = menu && !menu.classList.contains('d-none');
+        if (!isOpen) return;
+
+        if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            moveMenuActive(menu, 1);
+        } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            moveMenuActive(menu, -1);
+        } else if (e.key === 'Escape') {
+            e.preventDefault();
+            menu.classList.add('d-none');
+        } else if (e.key === 'Enter') {
+            var active = getMenuActiveItem(menu);
+            if (active) {
+                e.preventDefault();
+                e.target.value = active.getAttribute('data-opt-val') || '';
+                syncRowComplaintField(e.target);
+                menu.classList.add('d-none');
+                var tr = e.target.closest('tr[data-comp-idx]');
+                var onsetEl = tr ? tr.querySelector('.nhcx-row-onset-input') : null;
+                if (onsetEl) onsetEl.focus();
+            }
+        }
+    });
+    complaintsTbody.addEventListener('mousedown', function (e) {
+        var item = e.target.closest('.nhcx-row-dur-menu .nhcx-ac-item');
+        if (!item) return;
+        e.preventDefault();
+        var wrap = item.closest('.nhcx-ac-wrap');
+        var input = wrap ? wrap.querySelector('.nhcx-row-dur-input') : null;
+        var menu = wrap ? wrap.querySelector('.nhcx-row-dur-menu') : null;
+        if (input) {
+            input.value = item.getAttribute('data-opt-val') || '';
+            syncRowComplaintField(input);
+        }
+        if (menu) menu.classList.add('d-none');
+        var tr = item.closest('tr[data-comp-idx]');
+        var onsetEl = tr ? tr.querySelector('.nhcx-row-onset-input') : null;
+        if (onsetEl) onsetEl.focus();
+    });
+    complaintsTbody.addEventListener('focusout', function (e) {
+        if (!e.target.classList || !e.target.classList.contains('nhcx-row-dur-input')) return;
+        var wrap = e.target.closest('.nhcx-ac-wrap');
+        var menu = wrap ? wrap.querySelector('.nhcx-row-dur-menu') : null;
+        if (menu) setTimeout(function () { menu.classList.add('d-none'); }, 150);
+    });
+    complaintsTbody.addEventListener('click', function (e) {
+        var editBtn = e.target.closest('.nhcx-btn-edit-comp');
+        if (editBtn) {
+            var trEdit = editBtn.closest('tr[data-comp-idx]');
+            var idxEdit = trEdit ? parseInt(trEdit.getAttribute('data-comp-idx'), 10) : -1;
+            if (!isNaN(idxEdit) && state.complaints[idxEdit]) {
+                var c = state.complaints[idxEdit];
+                state.editingComplaintIdx = idxEdit;
+                state.pendingComplaintSnomed = c.snomed_code || '';
+                document.getElementById('nhcxComplaintInput').value = c.complaint || '';
+                document.getElementById('nhcxComplaintDurInput').value = c.duration || '';
+                document.getElementById('nhcxComplaintOnsetInput').value = c.onset || '';
+                document.getElementById('nhcxComplaintNotesInput').value = c.notes || '';
+                var addBtn = document.getElementById('nhcxBtnAddComplaint');
+                if (addBtn) {
+                    addBtn.innerHTML = '<i class="bi bi-check-lg"></i> Update';
+                    addBtn.classList.remove('btn-primary');
+                    addBtn.classList.add('btn-success');
+                }
+                renderComplaintsTable();
+                document.getElementById('nhcxComplaintInput').focus();
+            }
+            return;
+        }
         var btn = e.target.closest('.nhcx-btn-rm-comp');
         if (!btn) return;
         var tr = btn.closest('tr[data-comp-idx]');
@@ -2743,7 +3047,71 @@ $nhcxCsrfHash            = csrf_hash();
         var idx = parseInt(tr.getAttribute('data-comp-idx'), 10);
         if (!isNaN(idx)) {
             state.complaints.splice(idx, 1);
+            if (state.editingComplaintIdx === idx) {
+                resetComplaintEditorMode();
+            } else if (state.editingComplaintIdx !== null && state.editingComplaintIdx > idx) {
+                state.editingComplaintIdx -= 1;
+            }
             renderComplaintsTable();
+        }
+    });
+
+    // 4. Planned Admission — Expected Time / Stay Auto "Day" / "Days"
+    (function () {
+        var expInput = document.getElementById('nhcxExpectedTime');
+        var expMenu = document.getElementById('nhcxExpectedTimeMenu');
+        if (!expInput || !expMenu) return;
+
+        expInput.addEventListener('input', function () {
+            renderSimpleMenu(expMenu, buildExpectedStayOptions(this.value));
+        });
+        expInput.addEventListener('keydown', function (e) {
+            var isOpen = !expMenu.classList.contains('d-none');
+            if (!isOpen) return;
+            if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                moveMenuActive(expMenu, 1);
+            } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                moveMenuActive(expMenu, -1);
+            } else if (e.key === 'Escape') {
+                e.preventDefault();
+                expMenu.classList.add('d-none');
+            } else if (e.key === 'Enter') {
+                var active = getMenuActiveItem(expMenu);
+                if (active) {
+                    e.preventDefault();
+                    expInput.value = active.getAttribute('data-opt-val') || '';
+                    expMenu.classList.add('d-none');
+                }
+            }
+        });
+        expMenu.addEventListener('mousedown', function (e) {
+            var item = e.target.closest('.nhcx-ac-item');
+            if (!item) return;
+            e.preventDefault();
+            expInput.value = item.getAttribute('data-opt-val') || '';
+            expMenu.classList.add('d-none');
+        });
+        expInput.addEventListener('blur', function () {
+            var v = this.value.trim();
+            if (/^\d+$/.test(v)) {
+                var n = parseInt(v, 10);
+                if (n > 0) {
+                    this.value = n + (n === 1 ? ' Day' : ' Days');
+                }
+            }
+            setTimeout(function () { expMenu.classList.add('d-none'); }, 150);
+        });
+    })();
+
+    // Close open autocomplete menus on click outside
+    document.addEventListener('mousedown', function (e) {
+        if (!e.target.closest('.nhcx-ac-wrap')) {
+            var menus = modalEl ? modalEl.querySelectorAll('.nhcx-ac-list') : [];
+            for (var i = 0; i < menus.length; i++) {
+                menus[i].classList.add('d-none');
+            }
         }
     });
 
@@ -2765,6 +3133,8 @@ $nhcxCsrfHash            = csrf_hash();
         state.packageCatalog = [];
         state.doctorsMaster = [];
         state.complaints = [];
+        resetComplaintEditorMode();
+        state.activeSuggestIdx = -1;
         state.pendingComplaintSnomed = '';
         state.procedures = [];
         state.documents = [];
