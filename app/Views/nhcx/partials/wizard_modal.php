@@ -997,6 +997,9 @@ $nhcxCsrfHash            = csrf_hash();
         procedures: [],
         documents: [],
         dynamicForms: [],
+        allStageForms: [],
+        showAllStageForms: false,
+        dynamicFormValues: {},
         busy: false
     };
 
@@ -1293,23 +1296,82 @@ $nhcxCsrfHash            = csrf_hash();
         }
     }
 
+    function flattenPackageCatalog(rawCatalog) {
+        var flat = [];
+        if (!rawCatalog) return flat;
+
+        function pushNorm(item, groupName) {
+            if (!item || typeof item !== 'object') return;
+            var code = String(item.code || item.ichi_code || item.package_code || '').trim();
+            var name = String(item.name || item.procedure || item.package_name || '').trim();
+            if (!code && !name) return;
+            var spec = String(groupName || item.speciality || item.specialty || item.category || 'General').trim();
+            var amtRaw = item.rate !== undefined ? item.rate : (item.amount !== undefined ? item.amount : (item.price !== undefined ? item.price : 0));
+            flat.push({
+                ichi_code: code,
+                procedure: name,
+                speciality: spec,
+                amount: Number(amtRaw) || 0,
+                stratification: String(item.stratification || '').trim()
+            });
+        }
+
+        if (Array.isArray(rawCatalog)) {
+            for (var i = 0; i < rawCatalog.length; i++) {
+                pushNorm(rawCatalog[i], '');
+            }
+        } else if (typeof rawCatalog === 'object') {
+            var groups = Object.keys(rawCatalog);
+            for (var g = 0; g < groups.length; g++) {
+                var groupName = groups[g];
+                var arr = rawCatalog[groupName];
+                if (Array.isArray(arr)) {
+                    for (var j = 0; j < arr.length; j++) {
+                        pushNorm(arr[j], groupName);
+                    }
+                }
+            }
+        }
+        return flat;
+    }
+
     function renderPackageCatalog(filterText) {
         var sel = document.getElementById('nhcxPkgSelect');
         if (!sel) return;
         var q = String(filterText || '').trim().toLowerCase();
-        var html = '<option value="">-- Choose from catalog (' + state.packageCatalog.length + ' items) --</option>';
+
+        var grouped = {};
+        var groupOrder = [];
+        var matchedCount = 0;
 
         for (var i = 0; i < state.packageCatalog.length; i++) {
             var item = state.packageCatalog[i] || {};
-            var code = item.ichi_code || item.code || item.package_code || '';
-            var name = item.procedure || item.name || item.package_name || '';
-            var spec = item.speciality || item.specialty || '';
-            var amt = item.amount !== undefined ? item.amount : (item.rate || item.price || 0);
-            var hay = (code + ' ' + name + ' ' + spec).toLowerCase();
+            var code = item.ichi_code || '';
+            var name = item.procedure || '';
+            var spec = item.speciality || 'General';
+            var amt = item.amount !== undefined ? item.amount : 0;
+            var hay = (code + ' ' + name + ' ' + spec + ' ' + (item.stratification || '')).toLowerCase();
             if (q && hay.indexOf(q) === -1) continue;
-            html += '<option value="' + i + '">'
-                + esc((code ? '[' + code + '] ' : '') + name + (spec ? ' — ' + spec : '') + ' (' + formatCurrency(amt) + ')')
-                + '</option>';
+
+            if (!grouped[spec]) {
+                grouped[spec] = [];
+                groupOrder.push(spec);
+            }
+            grouped[spec].push({ idx: i, code: code, name: name, amt: amt });
+            matchedCount++;
+        }
+
+        var html = '<option value="">-- Choose from catalog (' + matchedCount + ' of ' + state.packageCatalog.length + ' items) --</option>';
+        for (var g = 0; g < groupOrder.length; g++) {
+            var sp = groupOrder[g];
+            var rows = grouped[sp];
+            html += '<optgroup label="' + esc(sp) + '">';
+            for (var r = 0; r < rows.length; r++) {
+                var row = rows[r];
+                var lbl = (row.code ? row.code + ' — ' : '') + row.name + ' (' + formatCurrency(row.amt) + ')';
+                html += '<option value="' + row.idx + '">' + esc(lbl) + '</option>';
+            }
+            html += '</optgroup>';
         }
         sel.innerHTML = html;
     }
@@ -1462,32 +1524,67 @@ $nhcxCsrfHash            = csrf_hash();
     }
 
     var DEFAULT_DOC_OPTIONS = [
-        { code: 'CLINICAL_NOTES', title: 'Clinical Notes' },
-        { code: 'LAB_REPORT', title: 'Lab / Pathology Report' },
-        { code: 'RADIOLOGY_REPORT', title: 'Radiology / Imaging Report' },
-        { code: 'PRESCRIPTION', title: 'Prescription / Advice' },
-        { code: 'ESTIMATE', title: 'Treatment Estimate' },
-        { code: 'DISCHARGE_SUMMARY', title: 'Discharge Summary' },
-        { code: 'FINAL_BILL', title: 'Final Bill / Breakup' },
-        { code: 'CONSENT_FORM', title: 'Signed Consent Form' },
-        { code: 'ID_PROOF', title: 'Beneficiary ID Proof' },
-        { code: 'OTHER', title: 'Other Supporting Document' }
+        { code: 'CLINICAL_NOTES', title: 'Clinical Notes', stage: '' },
+        { code: 'LAB_REPORT', title: 'Lab / Pathology Report', stage: '' },
+        { code: 'RADIOLOGY_REPORT', title: 'Radiology / Imaging Report', stage: '' },
+        { code: 'PRESCRIPTION', title: 'Prescription / Advice', stage: 'preauth' },
+        { code: 'ESTIMATE', title: 'Treatment Estimate', stage: 'preauth' },
+        { code: 'CONSENT_FORM', title: 'Signed Consent Form', stage: 'preauth' },
+        { code: 'ID_PROOF', title: 'Beneficiary ID Proof', stage: 'preauth' },
+        { code: 'DISCHARGE_SUMMARY', title: 'Discharge Summary', stage: 'claim' },
+        { code: 'FINAL_BILL', title: 'Final Bill / Breakup', stage: 'claim' },
+        { code: 'OTHER', title: 'Other Supporting Document', stage: '' }
     ];
 
     function renderDocRequirements(reqs) {
         var sel = document.getElementById('nhcxDocCode');
         if (!sel) return;
-        var list = (Array.isArray(reqs) && reqs.length > 0) ? reqs : DEFAULT_DOC_OPTIONS;
+        var isClaim = state.mode === 'claim';
+        var hasBridgeReqs = Array.isArray(reqs) && reqs.length > 0;
+        var sourceList = hasBridgeReqs ? reqs : DEFAULT_DOC_OPTIONS;
+
+        var primary = [];
+        var general = [];
+        var seenCodes = {};
+
+        for (var i = 0; i < sourceList.length; i++) {
+            var r = sourceList[i] || {};
+            var code = String(r.code || r.doc_code || ('DOC_' + i)).trim();
+            var title = String(r.title || r.name || code).trim();
+            var stg = String(r.stage || '').trim().toLowerCase();
+            if (seenCodes[code]) continue;
+
+            if (isClaim) {
+                if (stg === 'claim' || stg === 'post') {
+                    seenCodes[code] = true;
+                    primary.push({ code: code, title: title, mandatory: Boolean(r.mandatory) });
+                } else if (stg === '' || stg === 'all' || stg === 'both') {
+                    seenCodes[code] = true;
+                    general.push({ code: code, title: title, mandatory: Boolean(r.mandatory) });
+                }
+            } else {
+                // Pre-Auth / Enhancement / Query Reply: NEVER show claim-only documents
+                if (stg === 'claim' || stg === 'post') continue;
+                if (stg === 'preauth' || stg === 'pre' || stg === '' || stg === 'all' || stg === 'both') {
+                    seenCodes[code] = true;
+                    primary.push({ code: code, title: title, mandatory: Boolean(r.mandatory) });
+                }
+            }
+        }
+
+        var finalList = primary.concat(general);
+        if (!seenCodes['OTHER']) {
+            finalList.push({ code: 'OTHER', title: 'Other Supporting Document', mandatory: false });
+        }
+
         var html = '';
-        for (var i = 0; i < list.length; i++) {
-            var r = list[i] || {};
-            var code = r.code || r.doc_code || ('DOC_' + i);
-            var title = r.title || r.name || code;
-            var mand = r.mandatory ? ' *' : '';
-            var label = (Array.isArray(reqs) && reqs.length > 0)
-                ? (code + ' — ' + title + mand)
-                : title;
-            html += '<option value="' + esc(code) + '">' + esc(label) + '</option>';
+        for (var k = 0; k < finalList.length; k++) {
+            var item = finalList[k];
+            var mand = item.mandatory ? ' *' : '';
+            var label = hasBridgeReqs
+                ? (item.code + ' — ' + item.title + mand)
+                : (item.title + mand);
+            html += '<option value="' + esc(item.code) + '">' + esc(label) + '</option>';
         }
         sel.innerHTML = html;
     }
@@ -1519,51 +1616,182 @@ $nhcxCsrfHash            = csrf_hash();
         tbody.innerHTML = html;
     }
 
-    function renderDynamicForms(forms, existingValues) {
+    var STG_STOPWORDS = {
+        standard: 1, treatment: 1, guideline: 1, procedure: 1, surgery: 1, general: 1,
+        package: 1, with: 1, without: 1, from: 1, into: 1, under: 1, over: 1,
+        management: 1, medical: 1, surgical: 1, open: 1, closed: 1, acute: 1, chronic: 1,
+        left: 1, right: 1, bilateral: 1, unilateral: 1, stage: 1, type: 1, grade: 1,
+        hospital: 1, care: 1, day: 1, days: 1, test: 1, form: 1, details: 1, findings: 1
+    };
+
+    function prepareStageForms(rawForms) {
+        var list = Array.isArray(rawForms) ? rawForms : [];
+        var isClaim = state.mode === 'claim';
+        var byKey = {};
+        var order = [];
+
+        for (var i = 0; i < list.length; i++) {
+            var form = list[i];
+            if (!form || typeof form !== 'object') continue;
+            var stg = String(form.stage || '').trim().toLowerCase();
+            if (isClaim) {
+                if (stg && stg !== 'post' && stg !== 'claim') continue;
+            } else {
+                if (stg && stg !== 'pre' && stg !== 'preauth') continue;
+            }
+
+            var fid = String(form.form_id || form.code || form.id || form.form_title || form.title || form.name || ('f_' + i)).trim();
+            var dedupKey = fid + '|' + stg;
+            var items = form.fields || form.questions || form.items || [];
+            if (!byKey[dedupKey]) {
+                byKey[dedupKey] = form;
+                order.push(dedupKey);
+            } else {
+                var existingItems = byKey[dedupKey].fields || byKey[dedupKey].questions || byKey[dedupKey].items || [];
+                if (!existingItems.length && items.length) {
+                    byKey[dedupKey] = form;
+                }
+            }
+        }
+
+        var result = [];
+        for (var k = 0; k < order.length; k++) {
+            result.push(byKey[order[k]]);
+        }
+        return result;
+    }
+
+    function formMatchesProcedures(form, procedures) {
+        if (!form || !Array.isArray(procedures) || !procedures.length) return false;
+        var formTitle = String(form.form_title || form.title || form.name || '').toLowerCase();
+        var formPkg = String(form.package_code || form.ichi_code || form.procedure_code || '').trim().toLowerCase();
+
+        for (var i = 0; i < procedures.length; i++) {
+            var p = procedures[i] || {};
+            var pCode = String(p.ichi_code || '').trim().toLowerCase();
+            var pName = String(p.procedure || '').trim().toLowerCase();
+
+            if (formPkg && pCode && (formPkg === pCode || formPkg.indexOf(pCode) !== -1 || pCode.indexOf(formPkg) !== -1)) {
+                return true;
+            }
+            if (!pName || !formTitle) continue;
+            if (formTitle.indexOf(pName) !== -1) return true;
+
+            var words = pName.replace(/[^a-z0-9\s]/g, ' ').split(/\s+/);
+            for (var w = 0; w < words.length; w++) {
+                var word = words[w];
+                if (word.length < 4 || STG_STOPWORDS[word]) continue;
+                if (formTitle.indexOf(word) !== -1) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    function snapshotLiveDynamicAnswers() {
+        var dynInputs = document.querySelectorAll('#nhcxDynamicFormsContainer .nhcx-dyn-q');
+        if (!dynInputs.length) return;
+        if (!state.dynamicFormValues || typeof state.dynamicFormValues !== 'object') {
+            state.dynamicFormValues = {};
+        }
+        for (var i = 0; i < dynInputs.length; i++) {
+            var el = dynInputs[i];
+            var fc = el.getAttribute('data-form-code') || 'custom';
+            var fk = el.getAttribute('data-field-key') || ('field_' + i);
+            if (!state.dynamicFormValues[fc] || typeof state.dynamicFormValues[fc] !== 'object') {
+                state.dynamicFormValues[fc] = {};
+            }
+            state.dynamicFormValues[fc][fk] = (el.type === 'checkbox') ? el.checked : el.value;
+        }
+    }
+
+    function renderDynamicForms(rawForms, existingValues) {
         var container = document.getElementById('nhcxDynamicFormsContainer');
         if (!container) return;
 
-        var list = Array.isArray(forms) ? forms : [];
-        state.dynamicForms = list;
+        if (rawForms !== undefined) {
+            state.allStageForms = prepareStageForms(rawForms);
+            state.showAllStageForms = false;
+        }
+        if (existingValues !== undefined) {
+            state.dynamicFormValues = Object.assign({}, existingValues || {});
+        } else {
+            snapshotLiveDynamicAnswers();
+        }
 
-        if (!list.length) {
+        if (!state.allStageForms.length) {
+            state.dynamicForms = [];
             container.innerHTML = '';
             container.classList.add('d-none');
             return;
         }
 
-        existingValues = existingValues || {};
-        var stgAnswers = (existingValues.stg_answers && typeof existingValues.stg_answers === 'object') ? existingValues.stg_answers : {};
+        var matchedForms = [];
+        for (var m = 0; m < state.allStageForms.length; m++) {
+            if (formMatchesProcedures(state.allStageForms[m], state.procedures)) {
+                matchedForms.push(state.allStageForms[m]);
+            }
+        }
+
+        var formsToRender = state.showAllStageForms ? state.allStageForms : matchedForms;
+        state.dynamicForms = formsToRender;
+
+        var vals = state.dynamicFormValues || {};
+        var stgAnswers = (vals.stg_answers && typeof vals.stg_answers === 'object') ? vals.stg_answers : {};
         var html = '';
 
-        for (var i = 0; i < list.length; i++) {
-            var form = list[i] || {};
-            var formTitle = form.title || form.name || ('Procedure Questionnaire #' + (i + 1));
-            var formCode = form.code || form.id || ('form_' + i);
+        // Header bar with toggle button
+        html += '<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">'
+            + '<div class="small fw-bold text-secondary text-uppercase">'
+            + '<i class="bi bi-ui-checks-grid me-1"></i>Procedure-Specific STG Questionnaires'
+            + (matchedForms.length ? ' <span class="badge bg-primary-subtle text-primary-emphasis border ms-1">' + matchedForms.length + ' matched</span>' : '')
+            + '</div>';
+        if (state.allStageForms.length > matchedForms.length || state.showAllStageForms) {
+            var toggleText = state.showAllStageForms
+                ? ('Show matched only (' + matchedForms.length + ')')
+                : ('Show all stage STG forms (' + state.allStageForms.length + ')');
+            html += '<button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" id="nhcxBtnToggleAllStg">' + esc(toggleText) + '</button>';
+        }
+        html += '</div>';
+
+        if (!formsToRender.length) {
+            html += '<div class="alert alert-light border py-2 px-3 small text-muted mb-0">'
+                + '<i class="bi bi-info-circle me-1"></i>Add a procedure/package above to load matching Standard Treatment Guideline (STG) questionnaires.'
+                + '</div>';
+            container.innerHTML = html;
+            container.classList.remove('d-none');
+            return;
+        }
+
+        for (var i = 0; i < formsToRender.length; i++) {
+            var form = formsToRender[i] || {};
+            var formTitle = form.form_title || form.title || form.name || ('Procedure Questionnaire #' + (i + 1));
+            var formCode = String(form.form_id || form.code || form.id || ('form_' + i));
             var fields = form.fields || form.questions || form.items || [];
 
-            html += '<div class="mb-3">'
+            html += '<div class="mb-3 p-2 border rounded bg-light-subtle">'
                 + '<h6 class="fw-bold text-primary small text-uppercase mb-2">'
                 + '<i class="bi bi-ui-checks me-1"></i>' + esc(formTitle)
-                + (form.code ? ' [' + esc(form.code) + ']' : '')
+                + (formCode ? ' [' + esc(formCode) + ']' : '')
                 + '</h6><div class="row g-2">';
 
             for (var j = 0; j < fields.length; j++) {
                 var f = fields[j] || {};
-                var fKey = String(f.key || f.name || f.code || f.id || (j + 1));
+                var fKey = String(f.key || f.name || f.code || f.id || f.linkId || (j + 1));
                 var fLabel = f.label || f.text || f.question || fKey;
                 var fType = String(f.type || 'text').toLowerCase();
                 var savedVal = '';
-                if (existingValues[formCode] && existingValues[formCode][fKey] !== undefined) {
-                    savedVal = existingValues[formCode][fKey];
+                if (vals[formCode] && vals[formCode][fKey] !== undefined) {
+                    savedVal = vals[formCode][fKey];
                 } else if (stgAnswers[fKey] !== undefined) {
                     savedVal = stgAnswers[fKey];
                 } else if (f.id !== undefined && stgAnswers[String(f.id)] !== undefined) {
                     savedVal = stgAnswers[String(f.id)];
                 } else if (stgAnswers[String(j + 1)] !== undefined) {
                     savedVal = stgAnswers[String(j + 1)];
-                } else if (existingValues[fKey] !== undefined) {
-                    savedVal = existingValues[fKey];
+                } else if (vals[fKey] !== undefined) {
+                    savedVal = vals[fKey];
                 } else if (f.value !== undefined) {
                     savedVal = f.value;
                 }
@@ -2251,8 +2479,16 @@ $nhcxCsrfHash            = csrf_hash();
         document.getElementById('nhcxFlagMlc').checked = pickBool(sources, ['clinical_flags.mlc', 'flag_mlc', 'mlc', 'clinical.flag_mlc']);
         document.getElementById('nhcxFlagMaternity').checked = pickBool(sources, ['clinical_flags.maternity', 'flag_maternity', 'maternity', 'clinical.flag_maternity']);
 
-        // Package Catalog & Selected Procedures (snap.lines + procedures + packages)
-        state.packageCatalog = pickArray(sources, ['package_catalog', 'catalog', 'packages_catalog']);
+        // Package Catalog (supports grouped object { "General Surgery": [...] } AND flat array)
+        var rawPkgCatalog = snap.package_catalog;
+        if (!rawPkgCatalog) {
+            rawPkgCatalog = pickObject(sources, ['package_catalog', 'catalog', 'packages_catalog']);
+            if (!rawPkgCatalog || !Object.keys(rawPkgCatalog).length) {
+                rawPkgCatalog = pickArray(sources, ['package_catalog', 'catalog', 'packages_catalog']);
+            }
+        }
+        state.packageCatalog = flattenPackageCatalog(rawPkgCatalog);
+        document.getElementById('nhcxPkgSearch').value = '';
         renderPackageCatalog('');
 
         var rawProcs = pickArray(sources, ['lines', 'procedures', 'packages', 'items']);
@@ -2757,6 +2993,7 @@ $nhcxCsrfHash            = csrf_hash();
             amount: item.amount !== undefined ? item.amount : (item.rate || item.price || 0)
         });
         renderProceduresTable();
+        renderDynamicForms();
         sel.value = '';
     });
 
@@ -2779,6 +3016,15 @@ $nhcxCsrfHash            = csrf_hash();
         }
     });
 
+    document.getElementById('nhcxProceduresTbody').addEventListener('change', function (e) {
+        var input = e.target.closest('.nhcx-proc-field');
+        if (!input) return;
+        var field = input.getAttribute('data-field');
+        if (field === 'ichi_code' || field === 'procedure') {
+            renderDynamicForms();
+        }
+    });
+
     document.getElementById('nhcxProceduresTbody').addEventListener('click', function (e) {
         var btn = e.target.closest('.nhcx-btn-rm-proc');
         if (!btn) return;
@@ -2788,7 +3034,15 @@ $nhcxCsrfHash            = csrf_hash();
         if (!isNaN(idx)) {
             state.procedures.splice(idx, 1);
             renderProceduresTable();
+            renderDynamicForms();
         }
+    });
+
+    document.getElementById('nhcxDynamicFormsContainer').addEventListener('click', function (e) {
+        var toggleBtn = e.target.closest('#nhcxBtnToggleAllStg');
+        if (!toggleBtn) return;
+        state.showAllStageForms = !state.showAllStageForms;
+        renderDynamicForms();
     });
 
     document.getElementById('nhcxDoctorMasterSelect').addEventListener('change', function () {
@@ -3139,6 +3393,9 @@ $nhcxCsrfHash            = csrf_hash();
         state.procedures = [];
         state.documents = [];
         state.dynamicForms = [];
+        state.allStageForms = [];
+        state.showAllStageForms = false;
+        state.dynamicFormValues = {};
 
         applyModeVisibility();
         setModalAlert('');
