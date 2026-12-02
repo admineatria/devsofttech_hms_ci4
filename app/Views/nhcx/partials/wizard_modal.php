@@ -1,8 +1,10 @@
 <?php
-$nhcxCaseApiBase   = rtrim(base_url('nhcx/api/case'), '/');
-$nhcxDoctorsApiUrl = base_url('nhcx/api/doctors');
-$nhcxCsrfName      = csrf_token();
-$nhcxCsrfHash      = csrf_hash();
+$nhcxCaseApiBase         = rtrim(base_url('nhcx/api/case'), '/');
+$nhcxDoctorsApiUrl       = base_url('nhcx/api/doctors');
+$nhcxComplaintsMasterUrl = base_url('nhcx/api/complaints-master');
+$nhcxOpdComplaintsUrl    = base_url('nhcx/api/patient-opd-complaints');
+$nhcxCsrfName            = csrf_token();
+$nhcxCsrfHash            = csrf_hash();
 ?>
 
 <style>
@@ -131,6 +133,35 @@ $nhcxCsrfHash      = csrf_hash();
     }
     #nhcxWizardModal .nhcx-clinical-row:first-child {
         padding-top: 0;
+    }
+    #nhcxWizardModal .nhcx-ac-wrap {
+        position: relative;
+    }
+    #nhcxWizardModal .nhcx-ac-list {
+        position: absolute;
+        top: 100%;
+        left: 0;
+        right: 0;
+        z-index: 1065;
+        max-height: 210px;
+        overflow-y: auto;
+        background: #ffffff;
+        border: 1px solid #cbd5e1;
+        border-radius: 0.375rem;
+        box-shadow: 0 8px 18px rgba(15, 23, 42, 0.14);
+        margin-top: 2px;
+    }
+    #nhcxWizardModal .nhcx-ac-item {
+        padding: 0.4rem 0.65rem;
+        border-bottom: 1px solid #f1f5f9;
+        cursor: pointer;
+        font-size: 12.5px;
+    }
+    #nhcxWizardModal .nhcx-ac-item:last-child {
+        border-bottom: none;
+    }
+    #nhcxWizardModal .nhcx-ac-item:hover {
+        background: #f0f6ff;
     }
     #nhcxWizardToastStack {
         position: fixed;
@@ -519,30 +550,65 @@ $nhcxCsrfHash      = csrf_hash();
                                     </div>
                                 </div>
 
-                                <!-- Chief Complaint Row -->
+                                <!-- Chief Complaint(s) Row -->
                                 <div class="nhcx-clinical-row">
-                                    <div class="small fw-bold text-primary text-uppercase mb-2">
-                                        <i class="bi bi-clipboard2-pulse me-1"></i>Chief Complaint
+                                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                                        <div class="small fw-bold text-primary text-uppercase">
+                                            <i class="bi bi-clipboard2-pulse me-1"></i>Chief Complaint(s)
+                                        </div>
+                                        <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" id="nhcxBtnImportOpdComplaints">
+                                            <i class="bi bi-download me-1"></i>Import from Last OPD Consult
+                                        </button>
                                     </div>
-                                    <div class="row g-2">
-                                        <div class="col-md-6">
-                                            <label class="form-label small fw-semibold mb-1" for="nhcxComplaint">Chief Complaint / Presenting Illness</label>
-                                            <input type="text" class="form-control form-control-sm" id="nhcxComplaint" placeholder="Primary clinical complaint">
+                                    <div class="row g-2 align-items-end mb-2">
+                                        <div class="col-md-4">
+                                            <label class="form-label small fw-semibold mb-1" for="nhcxComplaintInput">Complaint (HMIS Master / SNOMED)</label>
+                                            <div class="nhcx-ac-wrap">
+                                                <input type="text" class="form-control form-control-sm" id="nhcxComplaintInput" placeholder="Search or type chief complaint..." autocomplete="off">
+                                                <div id="nhcxComplaintAcResults" class="nhcx-ac-list d-none"></div>
+                                            </div>
                                         </div>
-                                        <div class="col-md-3">
-                                            <label class="form-label small fw-semibold mb-1" for="nhcxComplaintDur">Duration</label>
-                                            <input type="text" class="form-control form-control-sm" id="nhcxComplaintDur" placeholder="e.g. 5 days">
+                                        <div class="col-md-2">
+                                            <label class="form-label small fw-semibold mb-1" for="nhcxComplaintDurInput">Duration</label>
+                                            <input type="text" class="form-control form-control-sm" id="nhcxComplaintDurInput" placeholder="e.g. 3 days">
                                         </div>
-                                        <div class="col-md-3">
-                                            <label class="form-label small fw-semibold mb-1" for="nhcxComplaintOnset">Onset</label>
-                                            <input type="text" class="form-control form-control-sm" id="nhcxComplaintOnset" list="nhcxOnsetSuggestions" placeholder="e.g. 2026-11-30 or Acute">
+                                        <div class="col-md-2">
+                                            <label class="form-label small fw-semibold mb-1" for="nhcxComplaintOnsetInput">Onset</label>
+                                            <input type="text" class="form-control form-control-sm" id="nhcxComplaintOnsetInput" list="nhcxOnsetSuggestions" placeholder="Acute / Gradual">
                                             <datalist id="nhcxOnsetSuggestions">
-                                                <option value="Acute / Sudden"></option>
-                                                <option value="Subacute"></option>
+                                                <option value="Acute"></option>
                                                 <option value="Gradual"></option>
                                                 <option value="Chronic"></option>
+                                                <option value="Sudden"></option>
                                             </datalist>
                                         </div>
+                                        <div class="col-md-3">
+                                            <label class="form-label small fw-semibold mb-1" for="nhcxComplaintNotesInput">Notes <span class="text-muted fw-normal">(optional)</span></label>
+                                            <input type="text" class="form-control form-control-sm" id="nhcxComplaintNotesInput" placeholder="Severity, site, radiation...">
+                                        </div>
+                                        <div class="col-md-1">
+                                            <button type="button" class="btn btn-sm btn-primary w-100" id="nhcxBtnAddComplaint" title="Add complaint">
+                                                <i class="bi bi-plus-lg"></i> Add
+                                            </button>
+                                        </div>
+                                    </div>
+                                    <div class="table-responsive">
+                                        <table class="table table-sm table-bordered align-middle mb-0">
+                                            <thead class="table-light small">
+                                                <tr>
+                                                    <th style="width: 34%;">Complaint</th>
+                                                    <th style="width: 15%;">Duration</th>
+                                                    <th style="width: 16%;">Onset</th>
+                                                    <th style="width: 29%;">Notes</th>
+                                                    <th style="width: 6%;" class="text-center">Del</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody id="nhcxComplaintsTbody">
+                                                <tr>
+                                                    <td colspan="5" class="text-center text-muted small py-2">No complaints added yet. Type above and click + Add or import from Last OPD Consult.</td>
+                                                </tr>
+                                            </tbody>
+                                        </table>
                                     </div>
                                 </div>
 
@@ -898,9 +964,11 @@ $nhcxCsrfHash      = csrf_hash();
 (function () {
     'use strict';
 
-    var CASE_API_BASE   = <?= json_encode($nhcxCaseApiBase) ?>;
-    var DOCTORS_API_URL = <?= json_encode($nhcxDoctorsApiUrl) ?>;
-    var CSRF_TOKEN_NAME = <?= json_encode($nhcxCsrfName) ?>;
+    var CASE_API_BASE         = <?= json_encode($nhcxCaseApiBase) ?>;
+    var DOCTORS_API_URL       = <?= json_encode($nhcxDoctorsApiUrl) ?>;
+    var COMPLAINTS_MASTER_URL = <?= json_encode($nhcxComplaintsMasterUrl) ?>;
+    var OPD_COMPLAINTS_URL    = <?= json_encode($nhcxOpdComplaintsUrl) ?>;
+    var CSRF_TOKEN_NAME       = <?= json_encode($nhcxCsrfName) ?>;
 
     var state = {
         caseId: null,
@@ -912,6 +980,9 @@ $nhcxCsrfHash      = csrf_hash();
         packageCatalog: [],
         hmisDoctorsCache: null,
         doctorsMaster: [],
+        complaints: [],
+        pendingComplaintSnomed: '',
+        complaintAcTimer: null,
         procedures: [],
         documents: [],
         dynamicForms: [],
@@ -1559,6 +1630,224 @@ $nhcxCsrfHash      = csrf_hash();
         return q;
     }
 
+    function normalizeComplaintItem(c) {
+        if (!c || typeof c !== 'object') {
+            var s = String(c || '').trim();
+            return s ? { complaint: s, duration: '', onset: '', snomed_code: '', notes: '' } : null;
+        }
+        var text = String(c.complaint || c.text || c.name || '').trim();
+        if (!text) return null;
+        return {
+            complaint: text,
+            duration: String(c.duration || c.complaint_dur || '').trim(),
+            onset: String(c.onset || c.complaint_onset || '').trim(),
+            snomed_code: String(c.snomed_code || c.snomed || c.code || '').trim(),
+            notes: String(c.notes || c.remarks || '').trim()
+        };
+    }
+
+    function getEffectiveComplaints() {
+        var list = [];
+        for (var i = 0; i < state.complaints.length; i++) {
+            var norm = normalizeComplaintItem(state.complaints[i]);
+            if (norm) list.push(norm);
+        }
+        var pendingText = document.getElementById('nhcxComplaintInput') ? document.getElementById('nhcxComplaintInput').value.trim() : '';
+        if (pendingText) {
+            var exists = false;
+            var lower = pendingText.toLowerCase();
+            for (var j = 0; j < list.length; j++) {
+                if (list[j].complaint.toLowerCase() === lower) {
+                    exists = true;
+                    break;
+                }
+            }
+            if (!exists) {
+                list.push({
+                    complaint: pendingText,
+                    duration: document.getElementById('nhcxComplaintDurInput') ? document.getElementById('nhcxComplaintDurInput').value.trim() : '',
+                    onset: document.getElementById('nhcxComplaintOnsetInput') ? document.getElementById('nhcxComplaintOnsetInput').value.trim() : '',
+                    snomed_code: state.pendingComplaintSnomed || '',
+                    notes: document.getElementById('nhcxComplaintNotesInput') ? document.getElementById('nhcxComplaintNotesInput').value.trim() : ''
+                });
+            }
+        }
+        return list;
+    }
+
+    function formatComplaintsSummary(list) {
+        if (!Array.isArray(list) || !list.length) return '';
+        return list.map(function (c) {
+            var parts = [];
+            if (c.duration) parts.push(c.duration);
+            if (c.onset) parts.push(c.onset);
+            return c.complaint + (parts.length ? ' (' + parts.join(', ') + ')' : '');
+        }).join('; ');
+    }
+
+    function renderComplaintsTable() {
+        var tbody = document.getElementById('nhcxComplaintsTbody');
+        if (!tbody) return;
+        if (!state.complaints.length) {
+            tbody.innerHTML = '<tr><td colspan="5" class="text-center text-muted small py-2">No complaints added yet. Type above and click + Add or import from Last OPD Consult.</td></tr>';
+            return;
+        }
+        var html = '';
+        for (var i = 0; i < state.complaints.length; i++) {
+            var c = state.complaints[i];
+            var snomedBadge = c.snomed_code
+                ? '<div class="mt-1"><span class="badge bg-info-subtle text-info-emphasis border" style="font-size:10.5px;">SNOMED: ' + esc(c.snomed_code) + '</span></div>'
+                : '';
+            html += '<tr data-comp-idx="' + i + '">'
+                + '<td><input type="text" class="form-control form-control-sm nhcx-comp-field" data-field="complaint" value="' + esc(c.complaint || '') + '" placeholder="Complaint">' + snomedBadge + '</td>'
+                + '<td><input type="text" class="form-control form-control-sm nhcx-comp-field" data-field="duration" value="' + esc(c.duration || '') + '" placeholder="Duration"></td>'
+                + '<td><input type="text" class="form-control form-control-sm nhcx-comp-field" data-field="onset" list="nhcxOnsetSuggestions" value="' + esc(c.onset || '') + '" placeholder="Onset"></td>'
+                + '<td><input type="text" class="form-control form-control-sm nhcx-comp-field" data-field="notes" value="' + esc(c.notes || '') + '" placeholder="Notes"></td>'
+                + '<td class="text-center"><button type="button" class="btn btn-sm btn-outline-danger py-0 px-1 nhcx-btn-rm-comp" title="Remove">&times;</button></td>'
+                + '</tr>';
+        }
+        tbody.innerHTML = html;
+    }
+
+    function addComplaintFromInputs() {
+        var cEl = document.getElementById('nhcxComplaintInput');
+        var dEl = document.getElementById('nhcxComplaintDurInput');
+        var oEl = document.getElementById('nhcxComplaintOnsetInput');
+        var nEl = document.getElementById('nhcxComplaintNotesInput');
+        var text = cEl ? cEl.value.trim() : '';
+        if (!text) {
+            if (cEl) cEl.focus();
+            return;
+        }
+        state.complaints.push({
+            complaint: text,
+            duration: dEl ? dEl.value.trim() : '',
+            onset: oEl ? oEl.value.trim() : '',
+            snomed_code: state.pendingComplaintSnomed || '',
+            notes: nEl ? nEl.value.trim() : ''
+        });
+        if (cEl) cEl.value = '';
+        if (dEl) dEl.value = '';
+        if (oEl) oEl.value = '';
+        if (nEl) nEl.value = '';
+        state.pendingComplaintSnomed = '';
+        document.getElementById('nhcxComplaintAcResults').classList.add('d-none');
+        renderComplaintsTable();
+        if (cEl) cEl.focus();
+    }
+
+    async function searchComplaintsMaster(q) {
+        var box = document.getElementById('nhcxComplaintAcResults');
+        if (!box) return;
+        if (!q || q.length < 1) {
+            box.classList.add('d-none');
+            return;
+        }
+        try {
+            var res = await apiRequest(COMPLAINTS_MASTER_URL + '?q=' + encodeURIComponent(q), { method: 'GET' });
+            var items = Array.isArray(res.items) ? res.items : [];
+            if (!items.length) {
+                box.classList.add('d-none');
+                return;
+            }
+            var html = '';
+            for (var i = 0; i < items.length; i++) {
+                var it = items[i] || {};
+                var label = it.complaint || it.name || '';
+                if (!label) continue;
+                var code = it.snomed_code || it.code || '';
+                html += '<div class="nhcx-ac-item d-flex justify-content-between align-items-center gap-2" data-comp-text="' + esc(label) + '" data-comp-snomed="' + esc(code) + '">'
+                    + '<span>' + esc(label) + '</span>'
+                    + (code ? '<span class="badge bg-info-subtle text-info-emphasis border" style="font-size:10.5px;">' + esc(code) + '</span>' : '')
+                    + '</div>';
+            }
+            if (!html) {
+                box.classList.add('d-none');
+                return;
+            }
+            box.innerHTML = html;
+            box.classList.remove('d-none');
+        } catch (err) {
+            box.classList.add('d-none');
+        }
+    }
+
+    async function handleImportOpdComplaints() {
+        var snap = state.snapshot || {};
+        var hp = (snap.hmis_patient && typeof snap.hmis_patient === 'object') ? snap.hmis_patient : {};
+        var cl = (snap.claim && typeof snap.claim === 'object') ? snap.claim : {};
+        var patientId = hp.id || snap.patient_id || '';
+        var uhid = hp.uhid || cl.hmis_patient_uhid || snap.hmis_patient_uhid || snap.uhid || '';
+
+        if (!patientId && !uhid) {
+            showToast('No linked HMIS patient UHID/ID found on this case to import OPD complaints.', 'warning');
+            return;
+        }
+
+        var btn = document.getElementById('nhcxBtnImportOpdComplaints');
+        btn.disabled = true;
+        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Importing...';
+
+        try {
+            var qs = [];
+            if (patientId) qs.push('patient_id=' + encodeURIComponent(patientId));
+            if (uhid) qs.push('uhid=' + encodeURIComponent(uhid));
+            var res = await apiRequest(OPD_COMPLAINTS_URL + '?' + qs.join('&'), { method: 'GET' });
+            if (!res.found) {
+                showToast('No previous OPD consultation found for this patient.', 'info');
+                return;
+            }
+
+            var incoming = Array.isArray(res.complaints) ? res.complaints : [];
+            var existingMap = {};
+            for (var i = 0; i < state.complaints.length; i++) {
+                existingMap[String(state.complaints[i].complaint || '').trim().toLowerCase()] = true;
+            }
+            var addedCount = 0;
+            for (var j = 0; j < incoming.length; j++) {
+                var norm = normalizeComplaintItem(incoming[j]);
+                if (!norm) continue;
+                var key = norm.complaint.toLowerCase();
+                if (!existingMap[key]) {
+                    state.complaints.push(norm);
+                    existingMap[key] = true;
+                    addedCount++;
+                }
+            }
+            renderComplaintsTable();
+
+            // Fill empty General Findings [100008] vitals if returned
+            var vitals = (res.vitals && typeof res.vitals === 'object') ? res.vitals : {};
+            var vitalsFilled = 0;
+            var vitalMap = [
+                ['nhcxQTemp', vitals.temp || vitals.temperature],
+                ['nhcxQPulse', vitals.pulse || vitals.pulse_rate],
+                ['nhcxQBp', vitals.bp || vitals.blood_pressure],
+                ['nhcxQSpo2', vitals.spo2],
+                ['nhcxQResp', vitals.resp_rate || vitals.respiratory_rate],
+                ['nhcxQHeight', vitals.height],
+                ['nhcxQWeight', vitals.weight]
+            ];
+            for (var v = 0; v < vitalMap.length; v++) {
+                var vEl = document.getElementById(vitalMap[v][0]);
+                var vVal = vitalMap[v][1];
+                if (vEl && !vEl.value.trim() && vVal !== undefined && vVal !== null && String(vVal).trim() !== '') {
+                    vEl.value = String(vVal).trim();
+                    vitalsFilled++;
+                }
+            }
+            if (vitalsFilled > 0) recalcBmi();
+
+            var visitNote = res.visit_date ? (' from OPD visit (' + res.visit_date + ')') : '';
+            showToast('Imported ' + addedCount + ' complaint(s)' + (vitalsFilled > 0 ? (' and ' + vitalsFilled + ' vital(s)') : '') + visitNote + '.', 'success');
+        } catch (err) {
+            showToast(err.message || 'Failed to import OPD complaints.', 'danger');
+        } finally {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="bi bi-download me-1"></i>Import from Last OPD Consult';
+        }
+    }
+
     function renderReviewSummary() {
         var name = document.getElementById('nhcxBeneficiaryName').value.trim() || '-';
         var gender = document.getElementById('nhcxPatientGender').value || '-';
@@ -1571,7 +1860,7 @@ $nhcxCsrfHash      = csrf_hash();
         var admDate = document.getElementById('nhcxAdmissionDate').value || '-';
         var expTime = document.getElementById('nhcxExpectedTime').value.trim();
         var docName = document.getElementById('nhcxDoctorName').value.trim() || '-';
-        var complaint = document.getElementById('nhcxComplaint').value.trim() || '-';
+        var complaint = formatComplaintsSummary(getEffectiveComplaints()) || '-';
 
         document.getElementById('nhcxRevBeneficiary').textContent = name;
         document.getElementById('nhcxRevGenderDob').textContent = gender + ' / ' + dob;
@@ -1800,10 +2089,33 @@ $nhcxCsrfHash      = csrf_hash();
         document.getElementById('nhcxDoctorQual').value = pickFrom(doctorSources, ['qualification', 'doctor_qual', 'doctor.qualification', 'clinical.doctor_qual'], '');
         syncDoctorMasterSelection();
 
-        // Clinical — Chief Complaint & Clinical Flags
-        document.getElementById('nhcxComplaint').value = pickFrom(sources, ['clinical_flags.complaint', 'complaint', 'chief_complaint', 'clinical.complaint'], '');
-        document.getElementById('nhcxComplaintDur').value = pickFrom(sources, ['clinical_flags.complaint_dur', 'complaint_dur', 'duration', 'clinical.complaint_dur'], '');
-        document.getElementById('nhcxComplaintOnset').value = pickFrom(sources, ['clinical_flags.complaint_onset', 'complaint_onset', 'onset', 'clinical.complaint_onset'], '');
+        // Clinical — Chief Complaint(s) & Clinical Flags
+        var rawComplaints = pickArray(sources, ['clinical_flags.complaints', 'complaints']);
+        var parsedComplaints = [];
+        for (var ci2 = 0; ci2 < rawComplaints.length; ci2++) {
+            var normC = normalizeComplaintItem(rawComplaints[ci2]);
+            if (normC) parsedComplaints.push(normC);
+        }
+        if (!parsedComplaints.length) {
+            var legComp = pickFrom(sources, ['clinical_flags.complaint', 'complaint', 'chief_complaint', 'clinical.complaint'], '');
+            if (legComp) {
+                parsedComplaints.push({
+                    complaint: String(legComp).trim(),
+                    duration: String(pickFrom(sources, ['clinical_flags.complaint_dur', 'complaint_dur', 'duration', 'clinical.complaint_dur'], '')).trim(),
+                    onset: String(pickFrom(sources, ['clinical_flags.complaint_onset', 'complaint_onset', 'onset', 'clinical.complaint_onset'], '')).trim(),
+                    snomed_code: '',
+                    notes: ''
+                });
+            }
+        }
+        state.complaints = parsedComplaints;
+        state.pendingComplaintSnomed = '';
+        document.getElementById('nhcxComplaintInput').value = '';
+        document.getElementById('nhcxComplaintDurInput').value = '';
+        document.getElementById('nhcxComplaintOnsetInput').value = '';
+        document.getElementById('nhcxComplaintNotesInput').value = '';
+        document.getElementById('nhcxComplaintAcResults').classList.add('d-none');
+        renderComplaintsTable();
 
         document.getElementById('nhcxFlagAccident').checked = pickBool(sources, ['clinical_flags.accident', 'flag_accident', 'accident', 'clinical.flag_accident']);
         document.getElementById('nhcxFlagSubstance').checked = pickBool(sources, ['clinical_flags.substance', 'flag_substance', 'substance', 'clinical.flag_substance']);
@@ -2157,9 +2469,10 @@ $nhcxCsrfHash      = csrf_hash();
             doctor_hpr_id: document.getElementById('nhcxDoctorHprId').value.trim(),
             doctor_reg_no: document.getElementById('nhcxDoctorRegNo').value.trim(),
             doctor_qual: document.getElementById('nhcxDoctorQual').value.trim(),
-            complaint: document.getElementById('nhcxComplaint').value.trim(),
-            complaint_dur: document.getElementById('nhcxComplaintDur').value.trim(),
-            complaint_onset: document.getElementById('nhcxComplaintOnset').value,
+            complaints: (function () { return getEffectiveComplaints(); })(),
+            complaint: formatComplaintsSummary(getEffectiveComplaints()),
+            complaint_dur: (function () { var list = getEffectiveComplaints(); return list.length ? (list[0].duration || '') : ''; })(),
+            complaint_onset: (function () { var list = getEffectiveComplaints(); return list.length ? (list[0].onset || '') : ''; })(),
             flag_accident: document.getElementById('nhcxFlagAccident').checked,
             flag_substance: document.getElementById('nhcxFlagSubstance').checked,
             flag_mlc: document.getElementById('nhcxFlagMlc').checked,
@@ -2375,6 +2688,65 @@ $nhcxCsrfHash      = csrf_hash();
         }
     });
 
+    document.getElementById('nhcxBtnImportOpdComplaints').addEventListener('click', handleImportOpdComplaints);
+    document.getElementById('nhcxBtnAddComplaint').addEventListener('click', addComplaintFromInputs);
+
+    ['nhcxComplaintInput', 'nhcxComplaintDurInput', 'nhcxComplaintOnsetInput', 'nhcxComplaintNotesInput'].forEach(function (id) {
+        var el = document.getElementById(id);
+        if (!el) return;
+        el.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                addComplaintFromInputs();
+            }
+        });
+    });
+
+    document.getElementById('nhcxComplaintInput').addEventListener('input', function () {
+        state.pendingComplaintSnomed = '';
+        var q = this.value.trim();
+        clearTimeout(state.complaintAcTimer);
+        if (!q) {
+            document.getElementById('nhcxComplaintAcResults').classList.add('d-none');
+            return;
+        }
+        state.complaintAcTimer = setTimeout(function () {
+            searchComplaintsMaster(q);
+        }, 250);
+    });
+
+    document.getElementById('nhcxComplaintAcResults').addEventListener('click', function (e) {
+        var item = e.target.closest('.nhcx-ac-item');
+        if (!item) return;
+        document.getElementById('nhcxComplaintInput').value = item.getAttribute('data-comp-text') || '';
+        state.pendingComplaintSnomed = item.getAttribute('data-comp-snomed') || '';
+        this.classList.add('d-none');
+        document.getElementById('nhcxComplaintDurInput').focus();
+    });
+
+    document.getElementById('nhcxComplaintsTbody').addEventListener('input', function (e) {
+        var input = e.target.closest('.nhcx-comp-field');
+        if (!input) return;
+        var tr = input.closest('tr[data-comp-idx]');
+        if (!tr) return;
+        var idx = parseInt(tr.getAttribute('data-comp-idx'), 10);
+        var field = input.getAttribute('data-field');
+        if (!state.complaints[idx] || !field) return;
+        state.complaints[idx][field] = input.value;
+    });
+
+    document.getElementById('nhcxComplaintsTbody').addEventListener('click', function (e) {
+        var btn = e.target.closest('.nhcx-btn-rm-comp');
+        if (!btn) return;
+        var tr = btn.closest('tr[data-comp-idx]');
+        if (!tr) return;
+        var idx = parseInt(tr.getAttribute('data-comp-idx'), 10);
+        if (!isNaN(idx)) {
+            state.complaints.splice(idx, 1);
+            renderComplaintsTable();
+        }
+    });
+
     document.getElementById('nhcxQHeight').addEventListener('input', recalcBmi);
     document.getElementById('nhcxQWeight').addEventListener('input', recalcBmi);
 
@@ -2392,6 +2764,8 @@ $nhcxCsrfHash      = csrf_hash();
         state.snapshot = null;
         state.packageCatalog = [];
         state.doctorsMaster = [];
+        state.complaints = [];
+        state.pendingComplaintSnomed = '';
         state.procedures = [];
         state.documents = [];
         state.dynamicForms = [];

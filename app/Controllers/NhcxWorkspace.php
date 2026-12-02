@@ -374,6 +374,379 @@ class NhcxWorkspace extends BaseController
     }
 
     /**
+     * Route: GET nhcx/api/complaints-master?q=...
+     * Searches HMIS complaints_master for NHCX Wizard Chief Complaint autocomplete.
+     */
+    public function complaintsMaster(): ResponseInterface
+    {
+        $denied = $this->authorizeAccess(true);
+        if ($denied !== null) {
+            return $denied;
+        }
+
+        $q = trim((string) ($this->request->getGet('q') ?? ''));
+
+        try {
+            if (! $this->db || ! $this->db->tableExists('complaints_master')) {
+                return $this->response
+                    ->setStatusCode(200)
+                    ->setHeader(csrf_header(), csrf_hash())
+                    ->setJSON([
+                        'status' => 'success',
+                        'items'  => [],
+                    ]);
+            }
+
+            $fields   = $this->db->getFieldNames('complaints_master') ?? [];
+            $fieldSet = array_flip($fields);
+
+            $nameCol = isset($fieldSet['Name']) ? 'Name' : (isset($fieldSet['name']) ? 'name' : null);
+            if ($nameCol === null) {
+                return $this->response
+                    ->setStatusCode(200)
+                    ->setHeader(csrf_header(), csrf_hash())
+                    ->setJSON([
+                        'status' => 'success',
+                        'items'  => [],
+                    ]);
+            }
+
+            $selectCols = [$nameCol];
+            foreach (['snomed_concept_id', 'snomed_term', 'show_in_short', 'is_active'] as $col) {
+                if (isset($fieldSet[$col])) {
+                    $selectCols[] = $col;
+                }
+            }
+
+            $builder = $this->db->table('complaints_master')
+                ->select(implode(', ', $selectCols));
+
+            if (isset($fieldSet['is_active'])) {
+                $builder->where('is_active', 1);
+            }
+
+            if ($q !== '') {
+                $searchCols = [$nameCol];
+                foreach (['name_hinglish', 'keywords', 'snomed_term'] as $col) {
+                    if (isset($fieldSet[$col])) {
+                        $searchCols[] = $col;
+                    }
+                }
+
+                $builder->groupStart();
+                foreach ($searchCols as $idx => $col) {
+                    if ($idx === 0) {
+                        $builder->like($col, $q);
+                    } else {
+                        $builder->orLike($col, $q);
+                    }
+                }
+                $builder->groupEnd();
+            }
+
+            if (isset($fieldSet['show_in_short'])) {
+                $builder->orderBy('show_in_short', 'DESC');
+            }
+            $builder->orderBy($nameCol, 'ASC');
+
+            $rows  = $builder->limit(25)->get()->getResultArray();
+            $items = [];
+            $seen  = [];
+
+            foreach ($rows as $row) {
+                $complaint = trim((string) ($row[$nameCol] ?? ''));
+                if ($complaint === '') {
+                    continue;
+                }
+                $key = strtolower($complaint);
+                if (isset($seen[$key])) {
+                    continue;
+                }
+                $seen[$key] = true;
+
+                $items[] = [
+                    'complaint'   => $complaint,
+                    'snomed_code' => trim((string) ($row['snomed_concept_id'] ?? '')),
+                ];
+            }
+
+            return $this->response
+                ->setStatusCode(200)
+                ->setHeader(csrf_header(), csrf_hash())
+                ->setJSON([
+                    'status' => 'success',
+                    'items'  => $items,
+                ]);
+        } catch (\Throwable $e) {
+            log_message('error', '[NhcxWorkspace::complaintsMaster] Query failed: {msg}', [
+                'msg' => $e->getMessage(),
+            ]);
+
+            return $this->jsonError(500, 'Unable to load complaints master right now.');
+        }
+    }
+
+    /**
+     * Route: GET nhcx/api/patient-opd-complaints?patient_id=...&uhid=...
+     * Fetches the patient's latest OPD consultation complaints & vitals from opd_prescription / opd_master.
+     */
+    public function patientOpdComplaints(): ResponseInterface
+    {
+        $denied = $this->authorizeAccess(true);
+        if ($denied !== null) {
+            return $denied;
+        }
+
+        $patientId = (int) ($this->request->getGet('patient_id') ?? 0);
+        $uhid      = trim((string) ($this->request->getGet('uhid') ?? ''));
+
+        $emptyResp = [
+            'status'     => 'success',
+            'found'      => false,
+            'visit_date' => '',
+            'complaints' => [],
+            'vitals'     => [],
+        ];
+
+        try {
+            if (! $this->db) {
+                return $this->response->setStatusCode(200)->setHeader(csrf_header(), csrf_hash())->setJSON($emptyResp);
+            }
+
+            // Resolve patient_id from patient_master via p_code if only uhid was provided
+            if ($patientId <= 0 && $uhid !== '' && ! preg_match('/^PAT-/i', $uhid) && $this->db->tableExists('patient_master')) {
+                $pmFields = $this->db->getFieldNames('patient_master') ?? [];
+                if (in_array('id', $pmFields, true) && in_array('p_code', $pmFields, true)) {
+                    $pRow = $this->db->table('patient_master')
+                        ->select('id')
+                        ->where('p_code', $uhid)
+                        ->orderBy('id', 'DESC')
+                        ->limit(1)
+                        ->get()
+                        ->getRowArray();
+                    if (is_array($pRow)) {
+                        $patientId = (int) ($pRow['id'] ?? 0);
+                    }
+                }
+            }
+
+            if ($patientId <= 0 || ! $this->db->tableExists('opd_prescription') || ! $this->db->tableExists('opd_master')) {
+                return $this->response->setStatusCode(200)->setHeader(csrf_header(), csrf_hash())->setJSON($emptyResp);
+            }
+
+            $prFields   = $this->db->getFieldNames('opd_prescription') ?? [];
+            $prFieldSet = array_flip($prFields);
+            $omFields   = $this->db->getFieldNames('opd_master') ?? [];
+            $omFieldSet = array_flip($omFields);
+
+            if (! isset($prFieldSet['opd_id']) || ! isset($omFieldSet['opd_id']) || ! isset($omFieldSet['p_id'])) {
+                return $this->response->setStatusCode(200)->setHeader(csrf_header(), csrf_hash())->setJSON($emptyResp);
+            }
+
+            $selectParts = ['pr.opd_id'];
+            foreach ([
+                'id',
+                'complaints',
+                'complaint_duration_days',
+                'complaint_onset',
+                'complaint_severity',
+                'complaint_snomed_json',
+                'bp',
+                'diastolic',
+                'pulse',
+                'temp',
+                'spo2',
+                'rr_min',
+                'resp_rate',
+                'height',
+                'weight',
+                'created_at',
+            ] as $col) {
+                if (isset($prFieldSet[$col])) {
+                    $selectParts[] = 'pr.' . $col . ' AS pr_' . $col;
+                }
+            }
+
+            foreach (['apointment_date', 'opd_date', 'created_at'] as $col) {
+                if (isset($omFieldSet[$col])) {
+                    $selectParts[] = 'om.' . $col . ' AS om_' . $col;
+                }
+            }
+
+            $builder = $this->db->table('opd_prescription pr')
+                ->select(implode(', ', $selectParts))
+                ->join('opd_master om', 'om.opd_id = pr.opd_id', 'inner')
+                ->where('om.p_id', $patientId);
+
+            if (isset($prFieldSet['id'])) {
+                $builder->orderBy('pr.id', 'DESC');
+            }
+            $builder->orderBy('om.opd_id', 'DESC');
+
+            $rows = $builder->limit(5)->get()->getResultArray();
+            if ($rows === []) {
+                return $this->response->setStatusCode(200)->setHeader(csrf_header(), csrf_hash())->setJSON($emptyResp);
+            }
+
+            // Prefer the most recent consultation that actually has complaints recorded; fall back to latest
+            $selectedRow = $rows[0];
+            foreach ($rows as $candidate) {
+                $hasText = trim((string) ($candidate['pr_complaints'] ?? '')) !== '';
+                $hasJson = trim((string) ($candidate['pr_complaint_snomed_json'] ?? '')) !== ''
+                    && trim((string) ($candidate['pr_complaint_snomed_json'] ?? '')) !== '[]';
+                if ($hasText || $hasJson) {
+                    $selectedRow = $candidate;
+                    break;
+                }
+            }
+
+            $visitDate = '';
+            foreach (['om_apointment_date', 'om_opd_date', 'pr_created_at', 'om_created_at'] as $dateKey) {
+                $rawDate = trim((string) ($selectedRow[$dateKey] ?? ''));
+                if ($rawDate !== '' && ! str_starts_with($rawDate, '0000-00-00')) {
+                    if (preg_match('/^\d{4}-\d{2}-\d{2}/', $rawDate)) {
+                        $visitDate = substr($rawDate, 0, 10);
+                    } else {
+                        $ts = strtotime($rawDate);
+                        if ($ts !== false) {
+                            $visitDate = date('Y-m-d', $ts);
+                        }
+                    }
+                    if ($visitDate !== '') {
+                        break;
+                    }
+                }
+            }
+
+            $rawDur = trim((string) ($selectedRow['pr_complaint_duration_days'] ?? ''));
+            $defaultDur = '';
+            if ($rawDur !== '') {
+                $defaultDur = preg_match('/^\d+$/', $rawDur)
+                    ? $rawDur . ((int) $rawDur === 1 ? ' day' : ' days')
+                    : $rawDur;
+            }
+            $defaultOnset = trim((string) ($selectedRow['pr_complaint_onset'] ?? ''));
+            $defaultNotes = trim((string) ($selectedRow['pr_complaint_severity'] ?? ''));
+
+            $complaints = [];
+            $seenLower  = [];
+
+            $addComplaint = static function (string $text, string $dur, string $onset, string $snomed, string $notes) use (&$complaints, &$seenLower): void {
+                $clean = trim($text);
+                if ($clean === '') {
+                    return;
+                }
+                $key = strtolower($clean);
+                if (isset($seenLower[$key])) {
+                    return;
+                }
+                $seenLower[$key] = true;
+                $complaints[]    = [
+                    'complaint'   => $clean,
+                    'duration'    => trim($dur),
+                    'onset'       => trim($onset),
+                    'snomed_code' => trim($snomed),
+                    'notes'       => trim($notes),
+                ];
+            };
+
+            $snomedJsonRaw = trim((string) ($selectedRow['pr_complaint_snomed_json'] ?? ''));
+            if ($snomedJsonRaw !== '') {
+                $decodedSnomed = json_decode($snomedJsonRaw, true);
+                if (is_array($decodedSnomed)) {
+                    foreach ($decodedSnomed as $entry) {
+                        if (is_string($entry)) {
+                            $addComplaint($entry, $defaultDur, $defaultOnset, '', $defaultNotes);
+                        } elseif (is_array($entry)) {
+                            $cText = trim((string) (
+                                $entry['complaint']
+                                ?? $entry['name']
+                                ?? $entry['term']
+                                ?? $entry['snomed_term']
+                                ?? $entry['label']
+                                ?? $entry['text']
+                                ?? ''
+                            ));
+                            $cCode = trim((string) (
+                                $entry['snomed_code']
+                                ?? $entry['snomed_concept_id']
+                                ?? $entry['code']
+                                ?? $entry['concept_id']
+                                ?? ''
+                            ));
+                            $cDurRaw = trim((string) ($entry['duration'] ?? $entry['duration_days'] ?? ''));
+                            $cDur    = $cDurRaw !== ''
+                                ? (preg_match('/^\d+$/', $cDurRaw) ? $cDurRaw . ((int) $cDurRaw === 1 ? ' day' : ' days') : $cDurRaw)
+                                : $defaultDur;
+                            $cOnset = trim((string) ($entry['onset'] ?? '')) ?: $defaultOnset;
+                            $cNotes = trim((string) ($entry['notes'] ?? $entry['severity'] ?? '')) ?: $defaultNotes;
+                            $addComplaint($cText, $cDur, $cOnset, $cCode, $cNotes);
+                        }
+                    }
+                }
+            }
+
+            if ($complaints === []) {
+                $rawText = trim((string) ($selectedRow['pr_complaints'] ?? ''));
+                if ($rawText !== '') {
+                    $chunks = preg_split('/[\r\n;,]+/', strip_tags($rawText)) ?: [];
+                    foreach ($chunks as $chunk) {
+                        $addComplaint($chunk, $defaultDur, $defaultOnset, '', $defaultNotes);
+                    }
+                }
+            }
+
+            $vitals = [];
+            $temp = trim((string) ($selectedRow['pr_temp'] ?? ''));
+            if ($temp !== '') {
+                $vitals['temp'] = $temp;
+            }
+            $pulse = trim((string) ($selectedRow['pr_pulse'] ?? ''));
+            if ($pulse !== '') {
+                $vitals['pulse'] = $pulse;
+            }
+            $bp        = trim((string) ($selectedRow['pr_bp'] ?? ''));
+            $diastolic = trim((string) ($selectedRow['pr_diastolic'] ?? ''));
+            if ($bp !== '') {
+                $vitals['bp'] = ($diastolic !== '' && ! str_contains($bp, '/')) ? ($bp . '/' . $diastolic) : $bp;
+            }
+            $spo2 = trim((string) ($selectedRow['pr_spo2'] ?? ''));
+            if ($spo2 !== '') {
+                $vitals['spo2'] = $spo2;
+            }
+            $respRate = trim((string) ($selectedRow['pr_rr_min'] ?? $selectedRow['pr_resp_rate'] ?? ''));
+            if ($respRate !== '') {
+                $vitals['resp_rate'] = $respRate;
+            }
+            $height = trim((string) ($selectedRow['pr_height'] ?? ''));
+            if ($height !== '') {
+                $vitals['height'] = $height;
+            }
+            $weight = trim((string) ($selectedRow['pr_weight'] ?? ''));
+            if ($weight !== '') {
+                $vitals['weight'] = $weight;
+            }
+
+            return $this->response
+                ->setStatusCode(200)
+                ->setHeader(csrf_header(), csrf_hash())
+                ->setJSON([
+                    'status'     => 'success',
+                    'found'      => ($complaints !== [] || $vitals !== []),
+                    'visit_date' => $visitDate,
+                    'complaints' => $complaints,
+                    'vitals'     => $vitals,
+                ]);
+        } catch (\Throwable $e) {
+            log_message('error', '[NhcxWorkspace::patientOpdComplaints] Query failed: {msg}', [
+                'msg' => $e->getMessage(),
+            ]);
+
+            return $this->jsonError(500, 'Unable to load latest OPD consultation complaints right now.');
+        }
+    }
+
+    /**
      * Route: POST nhcx/api/policy/search
      * Proxies: POST /api/v3/nhcx/policy/search
      *

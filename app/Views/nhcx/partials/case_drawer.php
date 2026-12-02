@@ -432,6 +432,45 @@ $caseApiBaseUrl = base_url('nhcx/api/case');
             pickVal(sources, ['complaint_onset', 'onset'])
         ].filter(Boolean).join(' · ');
 
+        var rawComplaints = (snap.clinical_flags && Array.isArray(snap.clinical_flags.complaints) && snap.clinical_flags.complaints.length > 0)
+            ? snap.clinical_flags.complaints
+            : pickArr(sources, ['complaints']);
+        var structuredComplaints = Array.isArray(rawComplaints) ? rawComplaints.filter(function (item) {
+            if (!item) return false;
+            if (typeof item === 'string') return item.trim() !== '';
+            return Boolean(item.complaint || item.text || item.name);
+        }) : [];
+
+        var complaintsHtml = '';
+        if (structuredComplaints.length > 0) {
+            var compItems = structuredComplaints.map(function (item) {
+                var cText = (typeof item === 'string') ? item : (item.complaint || item.text || item.name || '');
+                var cDur = (typeof item === 'object' && item) ? (item.duration || item.complaint_dur || '') : '';
+                var cOnset = (typeof item === 'object' && item) ? (item.onset || item.complaint_onset || '') : '';
+                var cSnomed = (typeof item === 'object' && item) ? (item.snomed_code || item.snomed || '') : '';
+                var cNotes = (typeof item === 'object' && item) ? (item.notes || item.note || '') : '';
+                var metaStr = [cDur, cOnset].filter(Boolean).join(' · ');
+                return '<div class="border rounded px-2 py-1 mb-1 bg-light">' +
+                    '<div class="d-flex flex-wrap align-items-center justify-content-between gap-1">' +
+                        '<span class="fw-semibold text-dark">' + esc(cText) +
+                            (cSnomed ? ' <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle ms-1" style="font-size:10.5px;">SNOMED: ' + esc(cSnomed) + '</span>' : '') +
+                        '</span>' +
+                        (metaStr ? '<span class="small text-muted">' + esc(metaStr) + '</span>' : '') +
+                    '</div>' +
+                    (cNotes ? '<div class="small text-muted mt-1"><i class="bi bi-chat-left-text me-1"></i>' + esc(cNotes) + '</div>' : '') +
+                '</div>';
+            }).join('');
+
+            complaintsHtml = '<div class="col-12 mb-2">' +
+                '<div class="nhcx-kv-label mb-1">Chief Complaint(s) (' + structuredComplaints.length + ')</div>' +
+                compItems +
+            '</div>';
+        } else {
+            complaintsHtml =
+                kvCol('Chief Complaint', pickVal(sources, ['complaint', 'chief_complaint']), 'col-12 col-md-6') +
+                kvCol('Duration / Onset', durOnset, 'col-12 col-md-6');
+        }
+
         html += '<div class="nhcx-drawer-section">' +
             '<div class="nhcx-drawer-section-hdr">' +
                 '<span><i class="bi bi-heart-pulse me-1 text-danger"></i>Clinical Information</span>' +
@@ -441,8 +480,7 @@ $caseApiBaseUrl = base_url('nhcx/api/case');
                     kvCol('Treating Doctor', pickVal(sources, ['doctor_name', 'treating_doctor'])) +
                     kvCol('Doctor HPR ID', pickVal(sources, ['doctor_hpr_id', 'hpr_id'])) +
                     kvCol('Reg. No / Qual.', regQual) +
-                    kvCol('Chief Complaint', pickVal(sources, ['complaint', 'chief_complaint']), 'col-12 col-md-6') +
-                    kvCol('Duration / Onset', durOnset, 'col-12 col-md-6') +
+                    complaintsHtml +
                     kvCol('Clinical Flags', flags.length ? flags.join(', ') : 'None', 'col-12') +
                 '</div>' +
             '</div>' +
