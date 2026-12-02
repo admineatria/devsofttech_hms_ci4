@@ -86,6 +86,233 @@ class NhcxWorkspace extends BaseController
     }
 
     /**
+     * Route: GET nhcx/api/patient-search?q=...
+     * Searches HMIS patient_master by UHID (p_code), full name (p_fname), mobile, or ABHA.
+     * Note: Patient full name is strictly in patient_master.p_fname.
+     */
+    public function patientSearch(): ResponseInterface
+    {
+        $denied = $this->authorizeAccess(true);
+        if ($denied !== null) {
+            return $denied;
+        }
+
+        $q = trim((string) ($this->request->getGet('q') ?? ''));
+        if (strlen($q) < 2) {
+            return $this->response
+                ->setStatusCode(200)
+                ->setHeader(csrf_header(), csrf_hash())
+                ->setJSON([
+                    'status'   => 'success',
+                    'patients' => [],
+                ]);
+        }
+
+        try {
+            if (! $this->db || ! $this->db->tableExists('patient_master')) {
+                return $this->jsonError(500, 'Patient master table is not available.');
+            }
+
+            $fields    = $this->db->getFieldNames('patient_master') ?? [];
+            $fieldSet  = array_flip($fields);
+            $selectMap = [];
+
+            $pickExisting = static function (array $candidates) use ($fieldSet, &$selectMap): array {
+                $found = [];
+                foreach ($candidates as $col) {
+                    if (isset($fieldSet[$col])) {
+                        $found[]         = $col;
+                        $selectMap[$col] = true;
+                    }
+                }
+
+                return $found;
+            };
+
+            $idCols      = $pickExisting(['id']);
+            $uhidCols    = $pickExisting(['p_code']);
+            $nameCols    = $pickExisting(['p_fname']);
+            $abhaCols    = $pickExisting(['abha_id', 'abha_number', 'abha_no', 'health_id']);
+            $mobileCols  = $pickExisting(['mphone1', 'mobile', 'phone']);
+            $genderCols  = $pickExisting(['gender', 'xgender']);
+            $dobCols     = $pickExisting(['dob', 'age']);
+            $addressCols = $pickExisting(['add1', 'add2', 'city', 'state', 'zip']);
+
+            if ($selectMap === []) {
+                return $this->response
+                    ->setStatusCode(200)
+                    ->setHeader(csrf_header(), csrf_hash())
+                    ->setJSON([
+                        'status'   => 'success',
+                        'patients' => [],
+                    ]);
+            }
+
+            $searchCols = array_values(array_unique(array_merge($uhidCols, $nameCols, $mobileCols, $abhaCols)));
+            if ($searchCols === []) {
+                return $this->response
+                    ->setStatusCode(200)
+                    ->setHeader(csrf_header(), csrf_hash())
+                    ->setJSON([
+                        'status'   => 'success',
+                        'patients' => [],
+                    ]);
+            }
+
+            $builder = $this->db->table('patient_master')
+                ->select(implode(', ', array_keys($selectMap)));
+
+            $builder->groupStart();
+            foreach ($searchCols as $idx => $col) {
+                if ($idx === 0) {
+                    $builder->like($col, $q);
+                } else {
+                    $builder->orLike($col, $q);
+                }
+            }
+            $builder->groupEnd();
+
+            if ($idCols !== []) {
+                $builder->orderBy('id', 'DESC');
+            }
+
+            $rows     = $builder->limit(15)->get()->getResultArray();
+            $patients = [];
+
+            foreach ($rows as $row) {
+                $abha = '';
+                foreach ($abhaCols as $col) {
+                    $v = trim((string) ($row[$col] ?? ''));
+                    if ($v !== '') {
+                        $abha = $v;
+                        break;
+                    }
+                }
+
+                $mobile = '';
+                foreach ($mobileCols as $col) {
+                    $v = trim((string) ($row[$col] ?? ''));
+                    if ($v !== '') {
+                        $mobile = $v;
+                        break;
+                    }
+                }
+
+                $genderRaw = '';
+                if (in_array('xgender', $genderCols, true) && trim((string) ($row['xgender'] ?? '')) !== '') {
+                    $genderRaw = trim((string) $row['xgender']);
+                } elseif (in_array('gender', $genderCols, true)) {
+                    $genderRaw = trim((string) ($row['gender'] ?? ''));
+                }
+                $gender = $this->normalizeGender($genderRaw);
+
+                $dob = '';
+                if (in_array('dob', $dobCols, true)) {
+                    $rawDob = trim((string) ($row['dob'] ?? ''));
+                    if ($rawDob !== '' && $rawDob !== '0000-00-00') {
+                        $dob = substr($rawDob, 0, 10);
+                    }
+                }
+
+                $addrParts = [];
+                foreach ($addressCols as $col) {
+                    $v = trim((string) ($row[$col] ?? ''));
+                    if ($v !== '') {
+                        $addrParts[] = $v;
+                    }
+                }
+
+                $patients[] = [
+                    'id'          => (int) ($row['id'] ?? 0),
+                    'uhid'        => trim((string) ($row['p_code'] ?? '')),
+                    'name'        => trim((string) ($row['p_fname'] ?? '')),
+                    'abha_number' => $abha,
+                    'mobile'      => $mobile,
+                    'gender'      => $gender,
+                    'dob'         => $dob,
+                    'address'     => implode(', ', $addrParts),
+                ];
+            }
+
+            return $this->response
+                ->setStatusCode(200)
+                ->setHeader(csrf_header(), csrf_hash())
+                ->setJSON([
+                    'status'   => 'success',
+                    'patients' => $patients,
+                ]);
+        } catch (\Throwable $e) {
+            log_message('error', '[NhcxWorkspace::patientSearch] Search failed: {msg}', [
+                'msg' => $e->getMessage(),
+            ]);
+
+            return $this->jsonError(500, 'Unable to search patients right now.');
+        }
+    }
+
+    /**
+     * Route: POST nhcx/api/policy/search
+     * Proxies: POST /api/v3/nhcx/policy/search
+     *
+     * Normalizes identifiertype (AbhaNumber | MemberId | MobileNo) and identifiervalue.
+     */
+    public function policySearch(): ResponseInterface
+    {
+        $denied = $this->authorizeAccess(true);
+        if ($denied !== null) {
+            return $denied;
+        }
+
+        $payload  = $this->readRequestPayload();
+        $rawType  = trim((string) ($payload['identifiertype'] ?? $payload['identifier_type'] ?? ''));
+        $rawValue = trim((string) ($payload['identifiervalue'] ?? $payload['identifier_value'] ?? ''));
+
+        $typeMap = [
+            'abha'        => 'AbhaNumber',
+            'abhanumber'  => 'AbhaNumber',
+            'abha_number' => 'AbhaNumber',
+            'abha_id'     => 'AbhaNumber',
+            'member'      => 'MemberId',
+            'memberid'    => 'MemberId',
+            'member_id'   => 'MemberId',
+            'mobile'      => 'MobileNo',
+            'mobileno'    => 'MobileNo',
+            'mobile_no'   => 'MobileNo',
+            'phone'       => 'MobileNo',
+        ];
+
+        $normalizedType = $typeMap[strtolower($rawType)] ?? $rawType;
+        if (! in_array($normalizedType, ['AbhaNumber', 'MemberId', 'MobileNo'], true)) {
+            return $this->jsonError(422, 'Invalid identifiertype. Expected AbhaNumber, MemberId, or MobileNo.');
+        }
+
+        if ($rawValue === '') {
+            return $this->jsonError(422, 'identifiervalue is required.');
+        }
+
+        return $this->proxyJsonRequest('POST', '/api/v3/nhcx/policy/search', [
+            'identifiertype'  => $normalizedType,
+            'identifiervalue' => $rawValue,
+        ]);
+    }
+
+    /**
+     * Route: POST nhcx/api/eligibility/check
+     * Proxies: POST /api/v3/nhcx/eligibility/check
+     */
+    public function eligibilityCheck(): ResponseInterface
+    {
+        $denied = $this->authorizeAccess(true);
+        if ($denied !== null) {
+            return $denied;
+        }
+
+        $payload = $this->readRequestPayload();
+
+        return $this->proxyJsonRequest('POST', '/api/v3/nhcx/eligibility/check', $payload);
+    }
+
+    /**
      * Route: GET nhcx/api/case/(:segment)/snapshot
      * Proxies: GET /api/v3/nhcx/case/{id}/snapshot
      */
@@ -504,6 +731,28 @@ class NhcxWorkspace extends BaseController
         }
 
         return $this->buildProxyResponse($statusCode, (string) $body, $path);
+    }
+
+    /**
+     * Normalizes legacy numeric or shorthand gender values from patient_master.
+     */
+    private function normalizeGender(string $raw): string
+    {
+        $v = strtolower(trim($raw));
+        if ($v === '' || $v === '0') {
+            return '';
+        }
+        if (in_array($v, ['1', 'm', 'male'], true)) {
+            return 'Male';
+        }
+        if (in_array($v, ['2', 'f', 'female'], true)) {
+            return 'Female';
+        }
+        if (in_array($v, ['3', 'o', 'other', 'others', 't', 'transgender'], true)) {
+            return 'Other';
+        }
+
+        return ucfirst($v);
     }
 
     /**

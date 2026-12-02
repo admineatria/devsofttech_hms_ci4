@@ -270,6 +270,9 @@ $csrfTokenName   = csrf_token();
             </div>
         </div>
         <div class="d-flex align-items-center gap-2 flex-wrap">
+            <button type="button" class="btn btn-sm btn-success" id="nhcxWsBtnEligibility">
+                <i class="bi bi-search me-1"></i>Find Policy / Check Eligibility
+            </button>
             <div class="btn-group btn-group-sm" role="group" aria-label="Scheme Switcher" id="nhcxWsSchemeGroup">
                 <button type="button" class="btn btn-outline-primary active" data-scheme="ALL">ALL</button>
                 <button type="button" class="btn btn-outline-primary" data-scheme="PMJAY">PMJAY</button>
@@ -1195,7 +1198,18 @@ $csrfTokenName   = csrf_token();
         });
     }
 
-    // Expose globals for wizard_modal.php & case_drawer.php
+    var eligibilityBtn = document.getElementById('nhcxWsBtnEligibility');
+    if (eligibilityBtn) {
+        eligibilityBtn.addEventListener('click', function () {
+            if (typeof window.openNhcxEligibilityModal === 'function') {
+                window.openNhcxEligibilityModal();
+            } else {
+                showToast('Eligibility Unavailable', 'Policy & Eligibility check module is not loaded.', 'warning');
+            }
+        });
+    }
+
+    // Expose globals for wizard_modal.php, case_drawer.php & eligibility_modal.php
     window.NhcxWorkspaceReload = function () {
         fetchWorkspace();
     };
@@ -1208,3 +1222,4 @@ $csrfTokenName   = csrf_token();
 
 <?= view('nhcx/partials/case_drawer') ?>
 <?= view('nhcx/partials/wizard_modal') ?>
+<?= view('nhcx/partials/eligibility_modal') ?>
