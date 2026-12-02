@@ -1,7 +1,8 @@
 <?php
-$nhcxCaseApiBase = rtrim(base_url('nhcx/api/case'), '/');
-$nhcxCsrfName    = csrf_token();
-$nhcxCsrfHash    = csrf_hash();
+$nhcxCaseApiBase   = rtrim(base_url('nhcx/api/case'), '/');
+$nhcxDoctorsApiUrl = base_url('nhcx/api/doctors');
+$nhcxCsrfName      = csrf_token();
+$nhcxCsrfHash      = csrf_hash();
 ?>
 
 <style>
@@ -491,6 +492,12 @@ $nhcxCsrfHash    = csrf_hash();
                                     <div class="small fw-bold text-primary text-uppercase mb-2">
                                         <i class="bi bi-person-badge me-1"></i>Treating Doctor
                                     </div>
+                                    <div class="mb-2">
+                                        <label class="form-label small fw-semibold mb-1" for="nhcxDoctorMasterSelect">Select Treating Doctor (HMIS Doctor Master)</label>
+                                        <select class="form-select form-select-sm" id="nhcxDoctorMasterSelect">
+                                            <option value="">-- Select from HMIS Doctor Master (or type manually below) --</option>
+                                        </select>
+                                    </div>
                                     <div class="row g-2">
                                         <div class="col-md-3">
                                             <label class="form-label small fw-semibold mb-1" for="nhcxDoctorName">Doctor Name</label>
@@ -891,7 +898,8 @@ $nhcxCsrfHash    = csrf_hash();
 (function () {
     'use strict';
 
-    var CASE_API_BASE = <?= json_encode($nhcxCaseApiBase) ?>;
+    var CASE_API_BASE   = <?= json_encode($nhcxCaseApiBase) ?>;
+    var DOCTORS_API_URL = <?= json_encode($nhcxDoctorsApiUrl) ?>;
     var CSRF_TOKEN_NAME = <?= json_encode($nhcxCsrfName) ?>;
 
     var state = {
@@ -902,6 +910,7 @@ $nhcxCsrfHash    = csrf_hash();
         kycTxnId: '',
         snapshot: null,
         packageCatalog: [],
+        hmisDoctorsCache: null,
         doctorsMaster: [],
         procedures: [],
         documents: [],
@@ -1282,19 +1291,92 @@ $nhcxCsrfHash    = csrf_hash();
         selectEl.value = clean;
     }
 
-    function renderDoctorsMaster(list) {
-        state.doctorsMaster = Array.isArray(list) ? list : [];
-        var dl = document.getElementById('nhcxDoctorsMasterList');
-        if (!dl) return;
-        var html = '';
-        for (var i = 0; i < state.doctorsMaster.length; i++) {
-            var d = state.doctorsMaster[i] || {};
-            var name = d.name || d.doctor_name || '';
-            if (!name) continue;
-            var label = name + (d.qualification ? ' (' + d.qualification + ')' : '');
-            html += '<option value="' + esc(name) + '">' + esc(label) + '</option>';
+    async function ensureHmisDoctorsLoaded() {
+        if (Array.isArray(state.hmisDoctorsCache)) {
+            return state.hmisDoctorsCache;
         }
-        dl.innerHTML = html;
+        try {
+            var res = await apiRequest(DOCTORS_API_URL, { method: 'GET' });
+            state.hmisDoctorsCache = Array.isArray(res.doctors) ? res.doctors : [];
+        } catch (err) {
+            state.hmisDoctorsCache = [];
+        }
+        return state.hmisDoctorsCache;
+    }
+
+    function mergeDoctorsLists(hmisList, snapList) {
+        var merged = [];
+        var seen = {};
+        var combined = (Array.isArray(hmisList) ? hmisList : []).concat(Array.isArray(snapList) ? snapList : []);
+        for (var i = 0; i < combined.length; i++) {
+            var d = combined[i];
+            if (!d || typeof d !== 'object') continue;
+            var name = String(d.name || d.doctor_name || '').trim();
+            if (!name) continue;
+            var key = name.toLowerCase();
+            if (seen[key]) continue;
+            seen[key] = true;
+            merged.push({
+                id: d.id || '',
+                name: name,
+                hpr_id: String(d.hpr_id || d.doctor_hpr_id || '').trim(),
+                reg_no: String(d.reg_no || d.registration_number || d.doctor_reg_no || '').trim(),
+                qualification: String(d.qualification || d.doctor_qual || '').trim(),
+                contact: String(d.contact || '').trim()
+            });
+        }
+        return merged;
+    }
+
+    function renderDoctorsMaster(snapshotList) {
+        state.doctorsMaster = mergeDoctorsLists(state.hmisDoctorsCache, snapshotList);
+        var dl = document.getElementById('nhcxDoctorsMasterList');
+        var sel = document.getElementById('nhcxDoctorMasterSelect');
+
+        var dlHtml = '';
+        var selHtml = '<option value="">-- Select from HMIS Doctor Master (or type manually below) --</option>';
+
+        for (var i = 0; i < state.doctorsMaster.length; i++) {
+            var d = state.doctorsMaster[i];
+            var metaParts = [];
+            if (d.hpr_id) metaParts.push('HPR: ' + d.hpr_id);
+            if (d.reg_no) metaParts.push('Reg: ' + d.reg_no);
+            var label = d.name
+                + (d.qualification ? ' — ' + d.qualification : '')
+                + (metaParts.length ? ' (' + metaParts.join(' / ') + ')' : '');
+
+            dlHtml += '<option value="' + esc(d.name) + '">' + esc(label) + '</option>';
+            selHtml += '<option value="' + i + '">' + esc(label) + '</option>';
+        }
+
+        if (dl) dl.innerHTML = dlHtml;
+        if (sel) sel.innerHTML = selHtml;
+    }
+
+    function syncDoctorMasterSelection() {
+        var sel = document.getElementById('nhcxDoctorMasterSelect');
+        if (!sel) return;
+        var curName = document.getElementById('nhcxDoctorName').value.trim().toLowerCase();
+        var curHpr = document.getElementById('nhcxDoctorHprId').value.trim().toLowerCase();
+        var matchIdx = -1;
+
+        if (curHpr) {
+            for (var i = 0; i < state.doctorsMaster.length; i++) {
+                if (state.doctorsMaster[i].hpr_id && state.doctorsMaster[i].hpr_id.toLowerCase() === curHpr) {
+                    matchIdx = i;
+                    break;
+                }
+            }
+        }
+        if (matchIdx === -1 && curName) {
+            for (var j = 0; j < state.doctorsMaster.length; j++) {
+                if (state.doctorsMaster[j].name.toLowerCase() === curName) {
+                    matchIdx = j;
+                    break;
+                }
+            }
+        }
+        sel.value = matchIdx >= 0 ? String(matchIdx) : '';
     }
 
     var DEFAULT_DOC_OPTIONS = [
@@ -1710,12 +1792,13 @@ $nhcxCsrfHash    = csrf_hash();
             document.getElementById('nhcxTreatmentStageAtDischarge').value = '';
         }
 
-        // Clinical — Treating Doctor (care_team primary + doctors_master datalist)
+        // Clinical — Treating Doctor (HMIS Doctor Master + care_team primary + datalist)
         renderDoctorsMaster(pickArray(sources, ['doctors_master']));
         document.getElementById('nhcxDoctorName').value = pickFrom(doctorSources, ['doctor_name', 'treating_doctor', 'doctor.name', 'clinical.doctor_name'], '');
         document.getElementById('nhcxDoctorHprId').value = pickFrom(doctorSources, ['doctor_hpr_id', 'hpr_id', 'doctor.hpr_id', 'clinical.doctor_hpr_id'], '');
         document.getElementById('nhcxDoctorRegNo').value = pickFrom(doctorSources, ['registration_number', 'doctor_reg_no', 'reg_no', 'doctor.reg_no', 'clinical.doctor_reg_no'], '');
         document.getElementById('nhcxDoctorQual').value = pickFrom(doctorSources, ['qualification', 'doctor_qual', 'doctor.qualification', 'clinical.doctor_qual'], '');
+        syncDoctorMasterSelection();
 
         // Clinical — Chief Complaint & Clinical Flags
         document.getElementById('nhcxComplaint').value = pickFrom(sources, ['clinical_flags.complaint', 'complaint', 'chief_complaint', 'clinical.complaint'], '');
@@ -2266,16 +2349,27 @@ $nhcxCsrfHash    = csrf_hash();
         }
     });
 
+    document.getElementById('nhcxDoctorMasterSelect').addEventListener('change', function () {
+        var idx = parseInt(this.value, 10);
+        if (isNaN(idx) || !state.doctorsMaster[idx]) return;
+        var d = state.doctorsMaster[idx];
+        document.getElementById('nhcxDoctorName').value = d.name || '';
+        document.getElementById('nhcxDoctorHprId').value = d.hpr_id || '';
+        document.getElementById('nhcxDoctorRegNo').value = d.reg_no || '';
+        document.getElementById('nhcxDoctorQual').value = d.qualification || '';
+    });
+
     document.getElementById('nhcxDoctorName').addEventListener('change', function () {
         var typed = this.value.trim().toLowerCase();
         if (!typed || !state.doctorsMaster.length) return;
         for (var i = 0; i < state.doctorsMaster.length; i++) {
             var d = state.doctorsMaster[i] || {};
-            var dName = String(d.name || d.doctor_name || '').trim().toLowerCase();
+            var dName = String(d.name || '').trim().toLowerCase();
             if (dName && dName === typed) {
-                if (d.hpr_id || d.doctor_hpr_id) document.getElementById('nhcxDoctorHprId').value = d.hpr_id || d.doctor_hpr_id;
-                if (d.reg_no || d.registration_number) document.getElementById('nhcxDoctorRegNo').value = d.reg_no || d.registration_number;
+                if (d.hpr_id) document.getElementById('nhcxDoctorHprId').value = d.hpr_id;
+                if (d.reg_no) document.getElementById('nhcxDoctorRegNo').value = d.reg_no;
                 if (d.qualification) document.getElementById('nhcxDoctorQual').value = d.qualification;
+                document.getElementById('nhcxDoctorMasterSelect').value = String(i);
                 break;
             }
         }
@@ -2322,7 +2416,11 @@ $nhcxCsrfHash    = csrf_hash();
         }
 
         try {
-            var data = await apiRequest(CASE_API_BASE + '/' + encodeURIComponent(caseId) + '/snapshot', { method: 'GET' });
+            var results = await Promise.all([
+                apiRequest(CASE_API_BASE + '/' + encodeURIComponent(caseId) + '/snapshot', { method: 'GET' }),
+                ensureHmisDoctorsLoaded()
+            ]);
+            var data = results[0];
             populateFromSnapshot(data, rowFallback || null);
             document.getElementById('nhcxWizardLoader').classList.add('d-none');
             document.getElementById('nhcxWizardContent').classList.remove('d-none');

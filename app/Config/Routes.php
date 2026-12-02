@@ -867,6 +867,7 @@ $routes->post('api/v3/nhcx/webhook', 'ReceptionInsurance::webhook');
 $routes->get('nhcx/workspace', 'NhcxWorkspace::index');
 $routes->get('nhcx/api/workspace', 'NhcxWorkspace::workspaceJson');
 $routes->get('nhcx/api/patient-search', 'NhcxWorkspace::patientSearch');
+$routes->get('nhcx/api/doctors', 'NhcxWorkspace::doctorsList');
 $routes->post('nhcx/api/policy/search', 'NhcxWorkspace::policySearch');
 $routes->post('nhcx/api/eligibility/check', 'NhcxWorkspace::eligibilityCheck');
 $routes->get('nhcx/api/case/(:segment)/snapshot', 'NhcxWorkspace::caseSnapshot/$1');

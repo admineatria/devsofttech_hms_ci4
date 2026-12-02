@@ -251,6 +251,129 @@ class NhcxWorkspace extends BaseController
     }
 
     /**
+     * Route: GET nhcx/api/doctors
+     * Returns active doctors from HMIS doctor_master for the NHCX Wizard Treating Doctor picker.
+     */
+    public function doctorsList(): ResponseInterface
+    {
+        $denied = $this->authorizeAccess(true);
+        if ($denied !== null) {
+            return $denied;
+        }
+
+        try {
+            if (! $this->db || ! $this->db->tableExists('doctor_master')) {
+                return $this->response
+                    ->setStatusCode(200)
+                    ->setHeader(csrf_header(), csrf_hash())
+                    ->setJSON([
+                        'status'  => 'success',
+                        'doctors' => [],
+                    ]);
+            }
+
+            $fields      = $this->db->getFieldNames('doctor_master') ?? [];
+            $fieldSet    = array_flip($fields);
+            $wantedCols  = ['id', 'p_title', 'p_fname', 'p_mname', 'p_lname', 'hpr_id', 'doctor_reg_no', 'doc_sign', 'mphone1', 'active'];
+            $selectCols  = [];
+
+            foreach ($wantedCols as $col) {
+                if (isset($fieldSet[$col])) {
+                    $selectCols[] = $col;
+                }
+            }
+
+            if ($selectCols === []) {
+                return $this->response
+                    ->setStatusCode(200)
+                    ->setHeader(csrf_header(), csrf_hash())
+                    ->setJSON([
+                        'status'  => 'success',
+                        'doctors' => [],
+                    ]);
+            }
+
+            $builder = $this->db->table('doctor_master')
+                ->select(implode(', ', $selectCols));
+
+            if (isset($fieldSet['active'])) {
+                $builder->where('active', 1);
+            }
+            if (isset($fieldSet['p_fname'])) {
+                $builder->orderBy('p_fname', 'ASC');
+            }
+
+            $rows    = $builder->get()->getResultArray();
+            $doctors = [];
+
+            foreach ($rows as $row) {
+                $title = trim((string) ($row['p_title'] ?? ''));
+                $parts = [];
+                foreach (['p_fname', 'p_mname', 'p_lname'] as $nameCol) {
+                    $v = trim((string) ($row[$nameCol] ?? ''));
+                    if ($v !== '') {
+                        $parts[] = $v;
+                    }
+                }
+                $bodyName = trim((string) preg_replace('/\s+/', ' ', implode(' ', $parts)));
+
+                if ($title !== '' && $bodyName !== '') {
+                    $startsWithDr = (bool) preg_match('/^dr\.?\s+/i', $bodyName);
+                    $titleIsDr    = (bool) preg_match('/^dr\.?$/i', $title);
+                    if (! ($startsWithDr && $titleIsDr)) {
+                        $bodyName = $title . ' ' . $bodyName;
+                    }
+                } elseif ($bodyName === '' && $title !== '') {
+                    $bodyName = $title;
+                }
+
+                $fullName = trim((string) preg_replace('/\s+/', ' ', $bodyName));
+                if ($fullName === '') {
+                    continue;
+                }
+
+                $qualification = '';
+                $rawSign       = (string) ($row['doc_sign'] ?? '');
+                if ($rawSign !== '') {
+                    $lines = preg_split('/\r\n|\r|\n/', strip_tags($rawSign)) ?: [];
+                    foreach ($lines as $line) {
+                        $cleanLine = trim((string) preg_replace('/\s+/', ' ', $line));
+                        if ($cleanLine !== '') {
+                            $qualification = function_exists('mb_substr')
+                                ? mb_substr($cleanLine, 0, 160)
+                                : substr($cleanLine, 0, 160);
+                            break;
+                        }
+                    }
+                }
+
+                $doctors[] = [
+                    'id'            => (int) ($row['id'] ?? 0),
+                    'name'          => $fullName,
+                    'hpr_id'        => trim((string) ($row['hpr_id'] ?? '')),
+                    'reg_no'        => trim((string) ($row['doctor_reg_no'] ?? '')),
+                    'qualification' => $qualification,
+                    'contact'       => trim((string) ($row['mphone1'] ?? '')),
+                ];
+            }
+
+            return $this->response
+                ->setStatusCode(200)
+                ->setHeader(csrf_header(), csrf_hash())
+                ->setJSON([
+                    'status'  => 'success',
+                    'doctors' => $doctors,
+                ]);
+        } catch (\Throwable $e) {
+            log_message('error', '[NhcxWorkspace::doctorsList] Query failed: {msg}', [
+                'msg' => $e->getMessage(),
+            ]);
+
+            return $this->jsonError(500, 'Unable to load HMIS Doctor Master list right now.');
+        }
+    }
+
+    /**
      * Route: POST nhcx/api/policy/search
      * Proxies: POST /api/v3/nhcx/policy/search
      *
