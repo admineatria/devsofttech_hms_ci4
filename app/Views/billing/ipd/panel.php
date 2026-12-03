@@ -28,6 +28,22 @@ $admTitle = $admType === 'daycare' ? 'Day Care' : ($admType === 'emergency' ? 'E
 
 $utilPct = ($nhcxApprAmt > 0) ? min(100, round(($netAmt / $nhcxApprAmt) * 100)) : 0;
 $utilBarCls = $utilPct >= 100 ? 'bg-danger' : ($utilPct >= 80 ? 'bg-warning' : 'bg-success');
+
+$bedAssignments = is_array($bed_assignments ?? null) ? $bed_assignments : [];
+$activeBed = null;
+foreach ($bedAssignments as $bRow) {
+    if (empty($bRow->released_date)) {
+        $activeBed = $bRow;
+        break;
+    }
+}
+if ($activeBed === null && ! empty($bedAssignments)) {
+    $activeBed = $bedAssignments[0];
+}
+$heroBedNo = trim((string) ($activeBed->bed_number ?? $activeBed->bed_code ?? ($ipd->bed_no ?? '')));
+$heroWardName = trim((string) ($activeBed->ward_name ?? ''));
+$heroBedDisplay = $heroBedNo !== '' ? ($heroWardName !== '' ? ($heroWardName . ' · ' . $heroBedNo) : $heroBedNo) : 'Unassigned';
+$bedHistoryCount = count($bedAssignments);
 ?>
 <section class="content">
     <style>
@@ -161,7 +177,12 @@ $utilBarCls = $utilPct >= 100 ? 'bg-danger' : ($utilPct >= 80 ? 'bg-warning' : '
                         <?php endif; ?>
                         <span class="badge bg-primary font-monospace"><?= esc($admTitle) ?>: <?= esc($ipd->ipd_code ?? '') ?></span>
                         <span class="badge bg-light text-dark font-monospace">UHID: <?= esc($person->p_code ?? '') ?></span>
-                        <span class="badge bg-secondary">Bed: <?= esc($ipd->bed_no ?? 'None') ?></span>
+                        <span class="badge bg-indigo text-white border border-light border-opacity-25" style="background-color:#4f46e5;" <?= $bedHistoryCount > 0 ? 'role="button" data-bs-toggle="modal" data-bs-target="#ipdBedHistoryModal" title="Click to view bed assignment history (managed in Nursing Panel)"' : '' ?>>
+                            <i class="bi bi-hospital me-1"></i>Bed: <?= esc($heroBedDisplay) ?>
+                            <?php if ($bedHistoryCount > 1): ?>
+                                <span class="ms-1 opacity-75">(<?= $bedHistoryCount ?>)</span>
+                            <?php endif; ?>
+                        </span>
                         <?php if ($admType === 'daycare'): ?>
                             <span class="badge bg-warning text-dark"><i class="bi bi-clock-history me-1"></i>Day Care</span>
                         <?php elseif ($admType === 'emergency'): ?>
@@ -251,7 +272,12 @@ $utilBarCls = $utilPct >= 100 ? 'bg-danger' : ($utilPct >= 80 ? 'bg-warning' : '
                         Bal: ₹<?= number_format($balAmt, 2) ?>
                     </span>
                 </div>
-                <div class="ipd-kpi-main text-success" id="ipd-kpi-paid">₹<?= number_format($paidAmt, 2) ?></div>
+                <div class="d-flex align-items-baseline justify-content-between">
+                    <div class="ipd-kpi-main text-success" id="ipd-kpi-paid" role="button" data-bs-toggle="modal" data-bs-target="#ipdPaymentsModal" title="View Payments History">₹<?= number_format($paidAmt, 2) ?></div>
+                    <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none fw-semibold" style="font-size:12px;" data-bs-toggle="modal" data-bs-target="#ipdPaymentsModal">
+                        <i class="bi bi-receipt-cutoff me-1"></i>Payments List
+                    </button>
+                </div>
             </div>
             <div class="d-flex gap-2 mt-2">
                 <button type="button" class="btn btn-sm btn-success flex-fill py-1" data-bs-toggle="modal" data-bs-target="#payModal" data-ipd-id="<?= (int) ($ipd->id ?? 0) ?>">
@@ -324,11 +350,6 @@ $utilBarCls = $utilPct >= 100 ? 'bg-danger' : ($utilPct >= 80 ? 'bg-warning' : '
                     </button>
                 </li>
                 <li class="nav-item" role="presentation">
-                    <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab_bed" data-url="<?= site_url('billing/ipd/panel/' . (int) ($ipd->id ?? 0) . '/tab/bed-assign') ?>" type="button" role="tab">
-                        <i class="bi bi-hospital"></i>Beds
-                    </button>
-                </li>
-                <li class="nav-item" role="presentation">
                     <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab_charges" data-url="<?= site_url('billing/ipd/panel/' . (int) ($ipd->id ?? 0) . '/tab/ipd-charges') ?>" type="button" role="tab">
                         <i class="bi bi-list-ul"></i>IPD Charges
                     </button>
@@ -341,11 +362,6 @@ $utilBarCls = $utilPct >= 100 ? 'bg-danger' : ($utilPct >= 80 ? 'bg-warning' : '
                 <li class="nav-item" role="presentation">
                     <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab_diagnosis" data-url="<?= site_url('billing/ipd/panel/' . (int) ($ipd->id ?? 0) . '/tab/diagnosis-charges') ?>" type="button" role="tab">
                         <i class="bi bi-activity"></i>Diagnostics
-                    </button>
-                </li>
-                <li class="nav-item" role="presentation">
-                    <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab_payments" data-url="<?= site_url('billing/ipd/panel/' . (int) ($ipd->id ?? 0) . '/tab/payments') ?>" type="button" role="tab">
-                        <i class="bi bi-credit-card"></i>Payments
                     </button>
                 </li>
                 <li class="nav-item" role="presentation">
@@ -374,9 +390,6 @@ $utilBarCls = $utilPct >= 100 ? 'bg-danger' : ($utilPct >= 80 ? 'bg-warning' : '
             <div class="tab-pane fade show active" id="tab_admission" role="tabpanel">
                 <div class="ipd-tab-panel" id="tab_admission_content">Loading...</div>
             </div>
-            <div class="tab-pane fade" id="tab_bed" role="tabpanel">
-                <div class="ipd-tab-panel" id="tab_bed_content">Loading...</div>
-            </div>
             <div class="tab-pane fade" id="tab_charges" role="tabpanel">
                 <div class="ipd-tab-panel" id="tab_charges_content">Loading...</div>
             </div>
@@ -385,9 +398,6 @@ $utilBarCls = $utilPct >= 100 ? 'bg-danger' : ($utilPct >= 80 ? 'bg-warning' : '
             </div>
             <div class="tab-pane fade" id="tab_diagnosis" role="tabpanel">
                 <div class="ipd-tab-panel" id="tab_diagnosis_content">Loading...</div>
-            </div>
-            <div class="tab-pane fade" id="tab_payments" role="tabpanel">
-                <div class="ipd-tab-panel" id="tab_payments_content">Loading...</div>
             </div>
             <div class="tab-pane fade" id="tab_medical" role="tabpanel">
                 <div class="ipd-tab-panel" id="tab_medical_content">Loading...</div>
@@ -708,7 +718,98 @@ $utilBarCls = $utilPct >= 100 ? 'bg-danger' : ($utilPct >= 80 ? 'bg-warning' : '
     </div>
 </div>
 
+<div class="modal fade" id="ipdPaymentsModal" tabindex="-1" aria-labelledby="ipdPaymentsModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <div class="modal-content border-0 shadow">
+            <div class="modal-header bg-light">
+                <h5 class="modal-title fw-bold" id="ipdPaymentsModalLabel">
+                    <i class="bi bi-cash-stack text-success me-2"></i>IPD Payments &amp; Receipts History
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body" id="ipdPaymentsModalBody">
+                <div class="text-center text-muted py-4">
+                    <span class="spinner-border spinner-border-sm text-primary me-2"></span>Loading payment history...
+                </div>
+            </div>
+            <div class="modal-footer bg-light py-2">
+                <button type="button" class="btn btn-sm btn-success" data-bs-dismiss="modal" data-bs-toggle="modal" data-bs-target="#payModal" data-ipd-id="<?= (int) ($ipd->id ?? 0) ?>">
+                    <i class="bi bi-plus-circle me-1"></i>Add Payment
+                </button>
+                <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<?php if ($bedHistoryCount > 0): ?>
+<div class="modal fade" id="ipdBedHistoryModal" tabindex="-1" aria-labelledby="ipdBedHistoryModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <div class="modal-content border-0 shadow">
+            <div class="modal-header bg-light">
+                <div>
+                    <h5 class="modal-title fw-bold mb-0" id="ipdBedHistoryModalLabel">
+                        <i class="bi bi-hospital text-primary me-2"></i>Bed Assignment History
+                    </h5>
+                    <small class="text-muted">Bed transfers &amp; assignments are managed in the Nursing Panel</small>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body p-0">
+                <div class="table-responsive">
+                    <table class="table table-sm table-hover align-middle mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Ward</th>
+                                <th>Bed</th>
+                                <th>Assigned</th>
+                                <th>Released</th>
+                                <th>Type</th>
+                                <th>Remarks</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php foreach ($bedAssignments as $bRow): ?>
+                                <tr>
+                                    <td class="fw-semibold"><?= esc($bRow->ward_name ?? '-') ?></td>
+                                    <td><code><?= esc($bRow->bed_number ?? $bRow->bed_code ?? '-') ?></code></td>
+                                    <td class="small"><?= esc($bRow->assigned_date ?? '-') ?></td>
+                                    <td class="small">
+                                        <?= ! empty($bRow->released_date) ? esc($bRow->released_date) : '<span class="badge bg-success-subtle text-success">Current</span>' ?>
+                                    </td>
+                                    <td><span class="badge bg-light text-dark border"><?= esc($bRow->assignment_type ?? 'Assign') ?></span></td>
+                                    <td class="small text-muted"><?= esc($bRow->remarks ?? '-') ?></td>
+                                </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+<?php endif; ?>
+
 <script>
+(function() {
+    var payHistModal = document.getElementById('ipdPaymentsModal');
+    if (payHistModal) {
+        payHistModal.addEventListener('show.bs.modal', function() {
+            var body = document.getElementById('ipdPaymentsModalBody');
+            if (!body) return;
+            body.innerHTML = '<div class="text-center text-muted py-4"><span class="spinner-border spinner-border-sm text-primary me-2"></span>Loading payment history...</div>';
+            fetch('<?= site_url('billing/ipd/panel/' . (int) ($ipd->id ?? 0) . '/tab/payments') ?>', {
+                headers: { 'X-Requested-With': 'XMLHttpRequest' }
+            })
+            .then(function(r) { return r.text(); })
+            .then(function(html) { body.innerHTML = html; })
+            .catch(function() {
+                body.innerHTML = '<div class="alert alert-danger mb-0">Unable to load payment history.</div>';
+            });
+        });
+    }
+})();
+
 window.ipdUpdateKpiCards = function(s) {
     if (!s || typeof s !== 'object') return;
     var fmt = function(v, dec) {

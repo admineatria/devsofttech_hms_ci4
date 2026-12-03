@@ -17,24 +17,61 @@ $cleanNursingMarker = static function (string $text): string {
 ?>
 
 <style>
+    .ipd-charge-card {
+        background: #fff;
+        border: 1px solid #e2e8f0;
+        border-radius: 10px;
+        box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+        overflow: hidden;
+    }
+    .ipd-charge-card-hdr {
+        background: #f8fafc;
+        border-bottom: 1px solid #e2e8f0;
+        padding: 10px 14px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+    }
     .ipd-charge-header {
-        background: #f59e0b;
-        color: #111827;
-        font-weight: 600;
+        background: #eef2ff;
+        color: #1e3a8a;
+        font-weight: 700;
+        font-size: 12px;
+        text-transform: uppercase;
+        letter-spacing: .03em;
     }
     .ipd-charge-subtotal {
-        background: #fff7ed;
+        background: #f8fafc;
         font-weight: 600;
+        color: #334155;
+        font-size: 12.5px;
     }
     .ipd-charge-actions .btn {
-        padding: 4px 8px;
+        padding: 3px 7px;
+    }
+    .ipd-charge-accordion .accordion-item {
+        border: 1px solid #e2e8f0;
+        border-radius: 8px !important;
+        margin-bottom: 6px;
+        overflow: hidden;
+        background: #fff;
     }
     .ipd-charge-accordion .accordion-button {
         padding: 8px 12px;
         font-weight: 600;
+        font-size: 13px;
+        color: #1e293b;
+        background: #fff;
+        box-shadow: none !important;
+    }
+    .ipd-charge-accordion .accordion-button:not(.collapsed) {
+        background: #eff6ff;
+        color: #1d4ed8;
     }
     .ipd-charge-accordion .accordion-body {
         background: #f8fafc;
+        border-top: 1px solid #e2e8f0;
+        padding: 12px;
     }
     .ipd-charge-section-toggle {
         width: 100%;
@@ -43,6 +80,7 @@ $cleanNursingMarker = static function (string $text): string {
         padding: 0;
         text-align: left;
         font-weight: 600;
+        font-size: 13px;
         display: flex;
         align-items: center;
         justify-content: space-between;
@@ -52,31 +90,34 @@ $cleanNursingMarker = static function (string $text): string {
         outline: none;
         box-shadow: none;
     }
-    .ipd-charge-section-toggle .bi {
+    .ipd-charge-section-toggle .bi-chevron-down {
         transition: transform 0.2s ease;
     }
-    .ipd-charge-section-toggle.collapsed .bi {
+    .ipd-charge-section-toggle.collapsed .bi-chevron-down {
         transform: rotate(-90deg);
     }
 </style>
 
 <div class="row g-3">
     <div class="col-lg-7">
-        <div class="card border-top border-3 border-danger">
-            <div class="card-header">
-                <strong>IPD Charges List</strong>
+        <div class="ipd-charge-card" style="border-top: 3px solid #2563eb;">
+            <div class="ipd-charge-card-hdr">
+                <strong class="text-dark"><i class="bi bi-list-check text-primary me-2"></i>IPD Charges Ledger</strong>
+                <span class="badge bg-primary-subtle text-primary-emphasis border border-primary-subtle">
+                    Total: ₹<?= esc(number_format((float) ($ipd_charges_total ?? 0), 2)) ?>
+                </span>
             </div>
-            <div class="card-body p-0">
+            <div class="p-0">
                 <div class="table-responsive">
-                    <table class="table table-striped table-sm align-middle mb-0">
-                        <thead>
+                    <table class="table table-hover table-sm align-middle mb-0" style="font-size: 13px;">
+                        <thead class="table-light">
                             <tr>
-                                <th style="width: 40px">#</th>
-                                <th>Charge Name</th>
-                                <th style="width: 110px">Rate</th>
-                                <th style="width: 110px">Qty</th>
-                                <th style="width: 140px" class="text-end">Amount</th>
-                                <th style="width: 90px"></th>
+                                <th style="width: 36px">#</th>
+                                <th>Charge / Particulars</th>
+                                <th class="text-end" style="width: 95px">Rate (₹)</th>
+                                <th style="width: 86px">Qty</th>
+                                <th class="text-end" style="width: 110px">Amount (₹)</th>
+                                <th class="text-end" style="width: 84px">Action</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -90,17 +131,15 @@ $cleanNursingMarker = static function (string $text): string {
                                     if ($currentGroup !== $groupDesc) {
                                         if ($currentGroup !== null) {
                                             echo '<tr class="ipd-charge-subtotal">';
-                                            echo '<td>#</td>';
-                                            echo '<td colspan="3">Sub Total</td>';
-                                            echo '<td class="text-end">' . esc(number_format($groupTotal, 2)) . '</td>';
+                                            echo '<td colspan="4" class="text-end">Sub Total (' . esc($currentGroup) . ')</td>';
+                                            echo '<td class="text-end">₹' . esc(number_format($groupTotal, 2)) . '</td>';
                                             echo '<td></td>';
                                             echo '</tr>';
                                         }
                                         $currentGroup = $groupDesc;
                                         $groupTotal = 0.0;
                                         echo '<tr class="ipd-charge-header">';
-                                        echo '<th>#</th>';
-                                        echo '<th colspan="5">' . esc($currentGroup) . '</th>';
+                                        echo '<th colspan="6"><i class="bi bi-folder2 me-1"></i>' . esc($currentGroup) . '</th>';
                                         echo '</tr>';
                                     }
                                     $srNo++;
@@ -120,62 +159,64 @@ $cleanNursingMarker = static function (string $text): string {
                                     $packageChecked = (int) ($row->package_id ?? 0) > 0 ? 'checked' : '';
                                     ?>
                                     <tr>
-                                        <td><?= $srNo ?></td>
-                                        <td><?= esc($row->item_name ?? '') ?></td>
+                                        <td class="text-muted"><?= $srNo ?></td>
                                         <td>
+                                            <div class="fw-semibold text-dark"><?= esc($row->item_name ?? '') ?></div>
+                                            <?php if ($docName !== '' || $comment !== '') : ?>
+                                                <div class="small text-muted">
+                                                    <?php if ($docName !== '') : ?>
+                                                        <span class="me-2"><i class="bi bi-person-badge me-1"></i><?= esc($docName) ?><?= $docSpec !== '' ? ' [' . esc($docSpec) . ']' : '' ?></span>
+                                                    <?php endif; ?>
+                                                    <?php if ($comment !== '') : ?>
+                                                        <em><?= esc($comment) ?></em>
+                                                    <?php endif; ?>
+                                                </div>
+                                            <?php endif; ?>
+                                            <?php if ($hasPackage) : ?>
+                                                <div class="mt-1">
+                                                    <label class="form-check-label small text-primary" style="cursor:pointer;">
+                                                        <input class="form-check-input me-1" type="checkbox" onchange="ipdChargeTogglePackage(this, <?= $itemId ?>)" <?= $packageChecked ?> />
+                                                        Included in Package
+                                                    </label>
+                                                </div>
+                                            <?php endif; ?>
+                                        </td>
+                                        <td class="text-end">
                                             <input type="hidden" id="hidden_rate_<?= $itemId ?>" value="<?= esc($rate) ?>" />
                                             <?= esc(number_format($rate, 2)) ?>
                                         </td>
                                         <td>
-                                            <input class="form-control form-control-sm" style="width: 90px" id="input_qty_<?= $itemId ?>" value="<?= esc($qty) ?>" type="number" step="1" />
+                                            <input class="form-control form-control-sm text-center" style="width: 72px" id="input_qty_<?= $itemId ?>" value="<?= esc($qty) ?>" type="number" step="1" />
                                         </td>
-                                        <td class="text-end"><?= esc(number_format((float) ($row->item_amount ?? 0), 2)) ?></td>
-                                        <td></td>
-                                    </tr>
-                                    <tr>
-                                        <td>#</td>
-                                        <td colspan="3">
-                                            <?php if ($docName !== '') : ?>
-                                                <div><?= esc($docName) ?><?= $docSpec !== '' ? ' [' . esc($docSpec) . ']' : '' ?></div>
-                                            <?php endif; ?>
-                                            <?php if ($comment !== '') : ?>
-                                                <div><em><?= esc($comment) ?></em></div>
-                                            <?php endif; ?>
-                                        </td>
-                                        <td>
-                                            <?php if ($hasPackage) : ?>
-                                                <label class="form-check-label">
-                                                    <input class="form-check-input" type="checkbox" onchange="ipdChargeTogglePackage(this, <?= $itemId ?>)" <?= $packageChecked ?> />
-                                                    Inc. In Pkg.
-                                                </label>
-                                            <?php endif; ?>
-                                        </td>
-                                        <td class="ipd-charge-actions">
-                                            <div class="btn-group">
-                                                <button type="button" class="btn btn-warning btn-sm" onclick="ipdChargeUpdate(<?= $itemId ?>)"><i class="bi bi-pencil"></i></button>
-                                                <button type="button" class="btn btn-danger btn-sm" onclick="ipdChargeDelete(<?= $itemId ?>)"><i class="bi bi-x"></i></button>
+                                        <td class="text-end fw-semibold">₹<?= esc(number_format((float) ($row->item_amount ?? 0), 2)) ?></td>
+                                        <td class="text-end ipd-charge-actions">
+                                            <div class="btn-group btn-group-sm">
+                                                <button type="button" class="btn btn-outline-primary" title="Update Qty" onclick="ipdChargeUpdate(<?= $itemId ?>)"><i class="bi bi-check-lg"></i></button>
+                                                <button type="button" class="btn btn-outline-danger" title="Delete Charge" onclick="ipdChargeDelete(<?= $itemId ?>)"><i class="bi bi-trash"></i></button>
                                             </div>
                                         </td>
                                     </tr>
                                 <?php endforeach; ?>
                                 <?php if ($currentGroup !== null) : ?>
                                     <tr class="ipd-charge-subtotal">
-                                        <td>#</td>
-                                        <td colspan="3">Sub Total</td>
-                                        <td class="text-end"><?= esc(number_format($groupTotal, 2)) ?></td>
+                                        <td colspan="4" class="text-end">Sub Total (<?= esc($currentGroup) ?>)</td>
+                                        <td class="text-end">₹<?= esc(number_format($groupTotal, 2)) ?></td>
                                         <td></td>
                                     </tr>
                                 <?php endif; ?>
                             <?php else : ?>
                                 <tr>
-                                    <td colspan="6" class="text-center text-muted">No IPD charges found.</td>
+                                    <td colspan="6" class="text-center text-muted py-4">
+                                        <i class="bi bi-receipt d-block fs-4 mb-1 opacity-50"></i>
+                                        No IPD charges added yet. Use the right panel to add charges.
+                                    </td>
                                 </tr>
                             <?php endif; ?>
                         </tbody>
-                        <tfoot>
+                        <tfoot class="table-light">
                             <tr>
-                                <th colspan="4" class="text-end">Total</th>
-                                <th class="text-end"><?= esc(number_format((float) ($ipd_charges_total ?? 0), 2)) ?></th>
+                                <th colspan="4" class="text-end">Grand Total</th>
+                                <th class="text-end text-primary fs-6">₹<?= esc(number_format((float) ($ipd_charges_total ?? 0), 2)) ?></th>
                                 <th></th>
                             </tr>
                         </tfoot>
@@ -184,30 +225,32 @@ $cleanNursingMarker = static function (string $text): string {
             </div>
         </div>
     </div>
+
     <div class="col-lg-5">
-        <div class="card border-top border-3 border-warning">
-            <div class="card-header">
-                <strong>Add Charges</strong>
+        <div class="ipd-charge-card" style="border-top: 3px solid #f59e0b;">
+            <div class="ipd-charge-card-hdr">
+                <strong class="text-dark"><i class="bi bi-plus-circle text-warning me-2"></i>Add Charges</strong>
+                <span class="small text-muted">Select category below</span>
             </div>
-            <div class="card-body">
-                <div class="card mb-3 border-info">
-                    <div class="card-header py-2">
-                        <button type="button" class="ipd-charge-section-toggle" data-bs-toggle="collapse" data-bs-target="#bedsideChargeCollapse" aria-expanded="false" aria-controls="bedsideChargeCollapse">
-                            <span>Bedside Clinical / Nursing Charge</span>
+            <div class="p-3">
+                <div class="card mb-2 border shadow-none" style="border-left: 3px solid #0ea5e9 !important;">
+                    <div class="card-header bg-white py-2">
+                        <button type="button" class="ipd-charge-section-toggle collapsed" data-bs-toggle="collapse" data-bs-target="#bedsideChargeCollapse" aria-expanded="false" aria-controls="bedsideChargeCollapse">
+                            <span><i class="bi bi-bandaid text-info me-2"></i>Bedside Clinical / Nursing Charge</span>
                             <i class="bi bi-chevron-down" aria-hidden="true"></i>
                         </button>
                     </div>
                     <div id="bedsideChargeCollapse" class="collapse">
-                        <div class="card-body">
+                        <div class="card-body bg-light-subtle p-2">
                             <div class="row g-2">
-                                <div class="col-md-3">
-                                    <label class="form-label">Item Type</label>
+                                <div class="col-md-4">
+                                    <label class="form-label small mb-1">Item Type</label>
                                     <select class="form-select form-select-sm" id="bedside_item_type">
                                         <option value="">All</option>
                                     </select>
                                 </div>
                                 <div class="col-md-4">
-                                    <label class="form-label">Category</label>
+                                    <label class="form-label small mb-1">Category</label>
                                     <select class="form-select form-select-sm" id="bedside_category">
                                         <option value="">Select</option>
                                         <?php foreach (array_keys($bedsideItemsByCategory) as $categoryName) : ?>
@@ -215,30 +258,30 @@ $cleanNursingMarker = static function (string $text): string {
                                         <?php endforeach; ?>
                                     </select>
                                 </div>
-                                <div class="col-md-5">
-                                    <label class="form-label">Item</label>
+                                <div class="col-md-4">
+                                    <label class="form-label small mb-1">Quick Search</label>
+                                    <input type="text" class="form-control form-control-sm" id="bedside_item_search" placeholder="Code or name">
+                                </div>
+                                <div class="col-md-12">
+                                    <label class="form-label small mb-1">Item</label>
                                     <select class="form-select form-select-sm" id="bedside_item_id">
                                         <option value="">Select</option>
                                     </select>
                                 </div>
                                 <div class="col-md-4">
-                                    <label class="form-label">Quick Search</label>
-                                    <input type="text" class="form-control form-control-sm" id="bedside_item_search" placeholder="Search by code or name">
-                                </div>
-                                <div class="col-md-2">
-                                    <label class="form-label">Rate</label>
-                                    <input class="form-control form-control-sm" id="bedside_item_rate" value="0" type="number" $11" />
-                                </div>
-                                <div class="col-md-2">
-                                    <label class="form-label">Qty</label>
-                                    <input class="form-control form-control-sm" id="bedside_item_qty" value="1" type="number" $11" />
+                                    <label class="form-label small mb-1">Rate (₹)</label>
+                                    <input class="form-control form-control-sm" id="bedside_item_rate" value="0" type="number" step="0.01" />
                                 </div>
                                 <div class="col-md-3">
-                                    <label class="form-label">Date</label>
+                                    <label class="form-label small mb-1">Qty</label>
+                                    <input class="form-control form-control-sm" id="bedside_item_qty" value="1" type="number" step="1" />
+                                </div>
+                                <div class="col-md-5">
+                                    <label class="form-label small mb-1">Date</label>
                                     <input class="form-control form-control-sm" id="bedside_item_date" value="<?= esc($today) ?>" type="date" />
                                 </div>
-                                <div class="col-md-3">
-                                    <label class="form-label">Doctor</label>
+                                <div class="col-md-6">
+                                    <label class="form-label small mb-1">Doctor</label>
                                     <select class="form-select form-select-sm" id="bedside_doc_id">
                                         <option value="0">NONE</option>
                                         <?php foreach ($doc_list ?? [] as $doc) : ?>
@@ -247,29 +290,29 @@ $cleanNursingMarker = static function (string $text): string {
                                     </select>
                                 </div>
                                 <div class="col-md-6">
-                                    <label class="form-label">Comment</label>
+                                    <label class="form-label small mb-1">Comment</label>
                                     <input class="form-control form-control-sm" id="bedside_comment" value="" type="text" />
                                 </div>
-                                <div class="col-md-12">
-                                    <button type="button" class="btn btn-outline-primary btn-sm" onclick="ipdBedsideChargeAdd()">Add Bedside Charge</button>
+                                <div class="col-md-12 text-end">
+                                    <button type="button" class="btn btn-primary btn-sm" onclick="ipdBedsideChargeAdd()"><i class="bi bi-plus-lg me-1"></i>Add Bedside Charge</button>
                                 </div>
                             </div>
                         </div>
                     </div>
                 </div>
 
-                <div class="card mb-3 border-primary">
-                    <div class="card-header py-2">
-                        <button type="button" class="ipd-charge-section-toggle" data-bs-toggle="collapse" data-bs-target="#doctorVisitChargeCollapse" aria-expanded="false" aria-controls="doctorVisitChargeCollapse">
-                            <span>Doctor Visit Charge</span>
+                <div class="card mb-3 border shadow-none" style="border-left: 3px solid #2563eb !important;">
+                    <div class="card-header bg-white py-2">
+                        <button type="button" class="ipd-charge-section-toggle collapsed" data-bs-toggle="collapse" data-bs-target="#doctorVisitChargeCollapse" aria-expanded="false" aria-controls="doctorVisitChargeCollapse">
+                            <span><i class="bi bi-person-badge text-primary me-2"></i>Doctor Visit Charge</span>
                             <i class="bi bi-chevron-down" aria-hidden="true"></i>
                         </button>
                     </div>
                     <div id="doctorVisitChargeCollapse" class="collapse">
-                        <div class="card-body">
+                        <div class="card-body bg-light-subtle p-2">
                             <div class="row g-2">
-                                <div class="col-md-5">
-                                    <label class="form-label">Doctor</label>
+                                <div class="col-md-6">
+                                    <label class="form-label small mb-1">Doctor</label>
                                     <select class="form-select form-select-sm" id="doctor_visit_doc_id">
                                         <option value="">Select</option>
                                         <?php foreach ($doc_list ?? [] as $doc) : ?>
@@ -277,8 +320,8 @@ $cleanNursingMarker = static function (string $text): string {
                                         <?php endforeach; ?>
                                     </select>
                                 </div>
-                                <div class="col-md-4">
-                                    <label class="form-label">Visit Type</label>
+                                <div class="col-md-6">
+                                    <label class="form-label small mb-1">Visit Type</label>
                                     <select class="form-select form-select-sm" id="doctor_visit_fee_type">
                                         <option value="">Select</option>
                                         <?php foreach ($doctorVisitFeeTypes as $row) : ?>
@@ -286,100 +329,99 @@ $cleanNursingMarker = static function (string $text): string {
                                         <?php endforeach; ?>
                                     </select>
                                 </div>
+                                <div class="col-md-4">
+                                    <label class="form-label small mb-1">Rate (₹)</label>
+                                    <input class="form-control form-control-sm" id="doctor_visit_rate" value="0.00" type="number" step="0.01" />
+                                </div>
                                 <div class="col-md-3">
-                                    <label class="form-label">Rate</label>
-                                    <input class="form-control form-control-sm" id="doctor_visit_rate" value="0.00" type="number" $11" />
+                                    <label class="form-label small mb-1">Qty</label>
+                                    <input class="form-control form-control-sm" id="doctor_visit_qty" value="1" type="number" step="1" />
                                 </div>
                                 <div class="col-md-5">
-                                    <label class="form-label">Description</label>
+                                    <label class="form-label small mb-1">Description</label>
                                     <input class="form-control form-control-sm" id="doctor_visit_fee_desc" value="" type="text" readonly />
                                 </div>
-                                <div class="col-md-2">
-                                    <label class="form-label">Qty</label>
-                                    <input class="form-control form-control-sm" id="doctor_visit_qty" value="1" type="number" $11" />
-                                </div>
-                                <div class="col-md-3">
-                                    <label class="form-label">Date</label>
+                                <div class="col-md-4">
+                                    <label class="form-label small mb-1">Date</label>
                                     <input class="form-control form-control-sm" id="doctor_visit_date" value="<?= esc($today) ?>" type="date" />
                                 </div>
-                                <div class="col-md-2">
-                                    <label class="form-label">Time</label>
+                                <div class="col-md-4">
+                                    <label class="form-label small mb-1">Time</label>
                                     <input class="form-control form-control-sm" id="doctor_visit_time" type="time" />
                                 </div>
-                                <div class="col-md-2">
-                                    <label class="form-label">Duration (min)</label>
+                                <div class="col-md-4">
+                                    <label class="form-label small mb-1">Duration (min)</label>
                                     <input class="form-control form-control-sm" id="doctor_visit_duration" value="0" type="number" min="0" step="1" />
                                 </div>
-                                <div class="col-md-3">
-                                    <label class="form-label">Hospital/Clinic</label>
+                                <div class="col-md-6">
+                                    <label class="form-label small mb-1">Hospital/Clinic</label>
                                     <input class="form-control form-control-sm" id="doctor_visit_hospital" value="" type="text" />
                                 </div>
-                                <div class="col-md-3 d-flex align-items-end">
+                                <div class="col-md-6 d-flex align-items-end">
                                     <div class="form-check mb-1">
                                         <input class="form-check-input" type="checkbox" id="doctor_visit_outside" value="1">
-                                        <label class="form-check-label" for="doctor_visit_outside">Outside Doctor</label>
+                                        <label class="form-check-label small" for="doctor_visit_outside">Outside Doctor</label>
                                     </div>
                                 </div>
-                                <div class="col-md-6">
-                                    <label class="form-label">Comment</label>
+                                <div class="col-md-12">
+                                    <label class="form-label small mb-1">Comment</label>
                                     <input class="form-control form-control-sm" id="doctor_visit_comment" value="" type="text" />
                                 </div>
-                                <div class="col-md-12">
-                                    <button type="button" class="btn btn-outline-primary btn-sm" onclick="ipdDoctorVisitChargeAdd()">Add Doctor Visit</button>
+                                <div class="col-md-12 text-end">
+                                    <button type="button" class="btn btn-primary btn-sm" onclick="ipdDoctorVisitChargeAdd()"><i class="bi bi-plus-lg me-1"></i>Add Doctor Visit</button>
                                 </div>
                             </div>
                         </div>
                     </div>
                 </div>
 
+                <div class="small fw-semibold text-muted text-uppercase mb-2" style="letter-spacing:.04em;">Charge Categories</div>
                 <div class="accordion ipd-charge-accordion" id="ipdChargeAccordion">
                     <?php
-                    $typeIndex = 0;
-                    $colorMap = ['#f8fafc', '#fef3c7', '#e0f2fe', '#fee2e2', '#dbeafe', '#fef9c3', '#fce7f3', '#dcfce7'];
                     foreach ($item_types ?? [] as $type) :
                         $typeId = (int) ($type->itype_id ?? 0);
                         $items = $item_lists[$typeId] ?? [];
                         $collapseId = 'chargeType' . $typeId;
                         $headingId = 'heading' . $typeId;
-                        $typeIndex = ($typeIndex + 1) % count($colorMap);
                     ?>
-                        <div class="accordion-item" style="background: <?= esc($colorMap[$typeIndex]) ?>">
+                        <div class="accordion-item">
                             <h2 class="accordion-header" id="<?= esc($headingId) ?>">
                                 <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#<?= esc($collapseId) ?>" aria-expanded="false" aria-controls="<?= esc($collapseId) ?>">
-                                    <?= esc($type->group_desc ?? '') ?>
+                                    <span class="me-auto"><?= esc($type->group_desc ?? '') ?></span>
+                                    <span class="badge bg-light text-muted border me-2 fw-normal"><?= count($items) ?></span>
                                 </button>
                             </h2>
                             <div id="<?= esc($collapseId) ?>" class="accordion-collapse collapse" aria-labelledby="<?= esc($headingId) ?>" data-bs-parent="#ipdChargeAccordion">
                                 <div class="accordion-body">
                                     <div class="mb-2">
-                                        <label class="form-label">Charge Name</label>
+                                        <label class="form-label small mb-1">Charge Name</label>
                                         <select class="form-select form-select-sm" id="itype_name_id_<?= $typeId ?>" onchange="ipdChargeSetRate(<?= $typeId ?>)">
                                             <option value="">Select</option>
                                             <?php foreach ($items as $item) : ?>
                                                 <?php $displayRate = (float) ($item->display_amount ?? $item->amount ?? 0); ?>
                                                 <option value="<?= esc($item->id ?? '') ?>" data-rate="<?= esc($displayRate) ?>">
-                                                    <?= esc($item->idesc ?? '') ?> [<?= esc(number_format($displayRate, 2)) ?>]
+                                                    <?= esc($item->idesc ?? '') ?> [₹<?= esc(number_format($displayRate, 2)) ?>]
                                                 </option>
                                             <?php endforeach; ?>
                                         </select>
                                     </div>
-                                    <div class="row">
+                                    <div class="row g-2">
                                         <div class="col-md-4">
-                                            <label class="form-label">Rate</label>
-                                            <input class="form-control form-control-sm" id="input_rate_<?= $typeId ?>" value="0.00" type="number" step="1" />
+                                            <label class="form-label small mb-1">Rate (₹)</label>
+                                            <input class="form-control form-control-sm" id="input_rate_<?= $typeId ?>" value="0.00" type="number" step="0.01" />
                                         </div>
-                                        <div class="col-md-4">
-                                            <label class="form-label">Qty</label>
+                                        <div class="col-md-3">
+                                            <label class="form-label small mb-1">Qty</label>
                                             <input class="form-control form-control-sm" id="input_qty_<?= $typeId ?>" value="1" type="number" step="1" />
                                         </div>
-                                        <div class="col-md-4">
-                                            <label class="form-label">Date</label>
+                                        <div class="col-md-5">
+                                            <label class="form-label small mb-1">Date</label>
                                             <input class="form-control form-control-sm" id="datepicker_itemdate_<?= $typeId ?>" value="<?= esc($today) ?>" type="date" />
                                         </div>
                                     </div>
-                                    <div class="row mt-2">
+                                    <div class="row g-2 mt-1">
                                         <div class="col-md-6">
-                                            <label class="form-label">Doctor</label>
+                                            <label class="form-label small mb-1">Doctor</label>
                                             <select class="form-select form-select-sm" id="doc_name_id_<?= $typeId ?>">
                                                 <option value="0">NONE</option>
                                                 <?php foreach ($doc_list ?? [] as $doc) : ?>
@@ -388,12 +430,12 @@ $cleanNursingMarker = static function (string $text): string {
                                             </select>
                                         </div>
                                         <div class="col-md-6">
-                                            <label class="form-label">Comment</label>
+                                            <label class="form-label small mb-1">Comment</label>
                                             <input class="form-control form-control-sm" id="input_comment_<?= $typeId ?>" value="" type="text" />
                                         </div>
                                     </div>
-                                    <div class="mt-2">
-                                        <button type="button" class="btn btn-primary btn-sm" onclick="ipdChargeAdd(<?= $typeId ?>)">Add in List</button>
+                                    <div class="mt-2 text-end">
+                                        <button type="button" class="btn btn-primary btn-sm" onclick="ipdChargeAdd(<?= $typeId ?>)"><i class="bi bi-plus-lg me-1"></i>Add to Bill</button>
                                     </div>
                                 </div>
                             </div>

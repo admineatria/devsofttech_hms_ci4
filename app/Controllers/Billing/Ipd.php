@@ -198,6 +198,11 @@ class Ipd extends BaseController
         $this->recalculateIpdBillingSafely($ipdId, 'panel.open');
         $panelData = $this->ipdModel->getIpdPanelInfo($ipdId);
         $panelData['nhcx_org_case'] = $this->loadNhcxOrgCaseForIpd($panelData['ipd_info'] ?? null, $ipdId);
+        try {
+            $panelData['bed_assignments'] = $this->bedAssignmentModel->getByIpd($ipdId);
+        } catch (\Throwable $e) {
+            $panelData['bed_assignments'] = [];
+        }
 
         return view('billing/ipd/panel', $panelData);
     }
