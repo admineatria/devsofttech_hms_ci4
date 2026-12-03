@@ -775,10 +775,6 @@
               <label class="form-check-label small fw-semibold" for="ipdFlagSubstance">Alcohol / Substance Abuse</label>
             </div>
             <div class="form-check form-switch mb-0">
-              <input class="form-check-input" type="checkbox" id="ipdFlagMlc" value="1">
-              <label class="form-check-label small fw-semibold text-danger" for="ipdFlagMlc">Medico-Legal Case (MLC)</label>
-            </div>
-            <div class="form-check form-switch mb-0">
               <input class="form-check-input" type="checkbox" id="ipdFlagMaternity" name="flag_maternity" value="1">
               <label class="form-check-label small fw-semibold" for="ipdFlagMaternity">Maternity</label>
             </div>
@@ -914,10 +910,9 @@ $(function() {
     $(this).addClass('active');
   });
 
-  // MLC Toggle (bidirectional sync with Clinical Flags MLC switch)
+  // MLC Toggle
   function syncMlcUI() {
     var isMlc = $('input[name="optionsRadios_mlc"]:checked').val() === '1';
-    $('#ipdFlagMlc').prop('checked', isMlc);
     if (isMlc) {
       $('#mlc_details_block').slideDown(200);
     } else {
@@ -925,14 +920,6 @@ $(function() {
     }
   }
   $('.js-mlc-toggle').on('change', syncMlcUI);
-  $('#ipdFlagMlc').on('change', function() {
-    if (this.checked) {
-      $('#options_mlc2').prop('checked', true);
-    } else {
-      $('#options_mlc1').prop('checked', true);
-    }
-    syncMlcUI();
-  });
   syncMlcUI();
 
   // ---- ICD-10 / HMIS Diagnosis Master Autocomplete on #problem (same as NHCX Wizard) ----
@@ -1120,13 +1107,11 @@ $(function() {
           ).removeClass('d-none');
         }
 
-        // 5. Sync Clinical Flags & MLC switch
+        // 5. Sync Clinical Flags & MLC radio
         $('#ipdFlagAccident').prop('checked', Boolean(cf.accident || cf.flag_accident));
         $('#ipdFlagSubstance').prop('checked', Boolean(cf.substance || cf.flag_substance));
         $('#ipdFlagMaternity').prop('checked', Boolean(cf.maternity || cf.flag_maternity));
-        var isMlcFlag = Boolean(cf.mlc || cf.flag_mlc);
-        $('#ipdFlagMlc').prop('checked', isMlcFlag);
-        if (isMlcFlag) {
+        if (Boolean(cf.mlc || cf.flag_mlc)) {
           $('#options_mlc2').prop('checked', true);
           syncMlcUI();
         }

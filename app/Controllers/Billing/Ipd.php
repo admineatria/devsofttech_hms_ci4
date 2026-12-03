@@ -401,6 +401,13 @@ class Ipd extends BaseController
             'daycare_procedure_name' => $daycareProcedure !== '' ? $daycareProcedure : null,
         ];
 
+        $ipdFields = array_flip($this->db->getFieldNames('ipd_master') ?? []);
+        foreach (['flag_accident', 'flag_substance', 'flag_maternity'] as $flagCol) {
+            if (isset($ipdFields[$flagCol])) {
+                $master[$flagCol] = (int) ($this->request->getPost($flagCol) ?? 0) === 1 ? 1 : 0;
+            }
+        }
+
         $insertId = $this->ipdEditModel->insertIpd([
             'master' => $master,
             'doc_list' => $docList,
