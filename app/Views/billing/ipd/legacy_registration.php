@@ -347,7 +347,34 @@
             <i class="bi bi-person-vcard me-1"></i><?= esc($person_info->p_code ?? ('#' . $person_info->id)) ?>
           </span>
           <?php if (!empty($case_master)): ?>
-            <span class="badge bg-success px-2 py-1"><i class="bi bi-shield-check me-1"></i>Org. Credit: <?= esc($case_master[0]->case_id_code ?? '') ?></span>
+            <?php
+              $orgCase = $case_master[0];
+              $nhcxClaimNo = trim((string) ($orgCase->nhcx_claim_no ?? ''));
+              $nhcxClaimId = (int) ($orgCase->nhcx_claim_id ?? 0);
+              $nhcxStatus  = trim((string) ($orgCase->org_approved_status ?? ''));
+              $nhcxApprAmt = (float) ($orgCase->org_approved_amount ?? 0);
+              $nhcxPayer   = trim((string) ($orgCase->insurance_company_name ?? ''));
+              $nhcxStatusLower = strtolower($nhcxStatus);
+              $nhcxStatusBadgeCls = str_contains($nhcxStatusLower, 'approv')
+                  ? 'bg-success-subtle text-success-emphasis border border-success-subtle'
+                  : (str_contains($nhcxStatusLower, 'quer') || str_contains($nhcxStatusLower, 'pend')
+                      ? 'bg-warning text-dark'
+                      : (str_contains($nhcxStatusLower, 'reject') || str_contains($nhcxStatusLower, 'den')
+                          ? 'bg-danger'
+                          : 'bg-info text-dark'));
+            ?>
+            <span class="badge bg-success px-2 py-1"><i class="bi bi-shield-check me-1"></i>Org. Credit: <?= esc($orgCase->case_id_code ?? '') ?></span>
+            <?php if ($nhcxClaimNo !== '' || $nhcxClaimId > 0): ?>
+              <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle font-monospace px-2 py-1"
+                    <?php if ($nhcxPayer !== ''): ?>title="Payer: <?= esc($nhcxPayer) ?>"<?php endif; ?>>
+                <i class="bi bi-file-earmark-medical me-1"></i>Claim: <?= esc($nhcxClaimNo !== '' ? $nhcxClaimNo : ('#' . $nhcxClaimId)) ?>
+              </span>
+              <?php if ($nhcxStatus !== ''): ?>
+                <span class="badge <?= $nhcxStatusBadgeCls ?> px-2 py-1">
+                  <i class="bi bi-check-circle me-1"></i><?= esc($nhcxStatus) ?><?= $nhcxApprAmt > 0 ? ' (₹' . number_format($nhcxApprAmt, 0) . ')' : '' ?>
+                </span>
+              <?php endif; ?>
+            <?php endif; ?>
           <?php else: ?>
             <span class="badge bg-light text-dark px-2 py-1"><i class="bi bi-cash me-1"></i>Direct Cash</span>
           <?php endif; ?>
@@ -708,6 +735,16 @@
                   <input class="form-check-input" name="optionsRadios_org" id="options_morg2" value="<?= esc($case_master[0]->id ?? 0) ?>" type="radio" checked="checked">
                   <label class="form-check-label fw-bold text-success" for="options_morg2">
                     <i class="bi bi-building-check me-1"></i>Organization Credit: <?= esc($case_master[0]->case_id_code ?? '') ?>
+                    <?php if (!empty($case_master[0]->nhcx_claim_no) || !empty($case_master[0]->nhcx_claim_id)): ?>
+                      <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle font-monospace ms-1">
+                        <?= esc(!empty($case_master[0]->nhcx_claim_no) ? $case_master[0]->nhcx_claim_no : ('#' . (int) $case_master[0]->nhcx_claim_id)) ?>
+                      </span>
+                      <?php if (!empty($case_master[0]->org_approved_status)): ?>
+                        <span class="badge bg-success-subtle text-success-emphasis border border-success-subtle ms-1">
+                          <?= esc($case_master[0]->org_approved_status) ?><?= (float) ($case_master[0]->org_approved_amount ?? 0) > 0 ? ' · ₹' . number_format((float) $case_master[0]->org_approved_amount, 0) : '' ?>
+                        </span>
+                      <?php endif; ?>
+                    <?php endif; ?>
                   </label>
                 </div>
               </div>
