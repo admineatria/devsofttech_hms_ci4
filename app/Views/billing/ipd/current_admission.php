@@ -1,35 +1,182 @@
 
 
 <?php
-$allCount = count($records ?? []);
+$recordsList = is_array($records ?? null) ? $records : [];
+$allCount = count($recordsList);
 $ipdCount = 0;
 $dcCount = 0;
 $erCount = 0;
-foreach ($records ?? [] as $r) {
-    $t = $r->admission_type ?? 'ipd';
-    if ($t === 'daycare') $dcCount++;
-    elseif ($t === 'emergency') $erCount++;
-    else $ipdCount++;
+$cashlessCount = 0;
+$totalRunningBill = 0.0;
+$totalPaid = 0.0;
+$totalPendingBal = 0.0;
+
+foreach ($recordsList as $r) {
+    $t = strtolower((string) ($r->admission_type ?? 'ipd'));
+    if ($t === 'daycare') {
+        $dcCount++;
+    } elseif ($t === 'emergency') {
+        $erCount++;
+    } else {
+        $ipdCount++;
+    }
+
+    $admitTypeStr = strtolower(trim((string) ($r->admit_type ?? '')));
+    if ($admitTypeStr !== '' && $admitTypeStr !== 'direct') {
+        $cashlessCount++;
+    }
+
+    $chg = (float) ($r->charge_amount ?? 0);
+    $med = (float) ($r->med_amount ?? 0);
+    $pd  = (float) ($r->paid_amount ?? 0);
+    $bal = (float) ($r->balance ?? 0);
+    $totalRunningBill += ($chg + $med);
+    $totalPaid += $pd;
+    $totalPendingBal += abs($bal);
 }
+$directCount = max(0, $allCount - $cashlessCount);
 ?>
 
+<style>
+    .ca-kpi-grid {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 10px;
+        margin-bottom: 14px;
+    }
+    @media (max-width: 991.98px) {
+        .ca-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 575.98px) {
+        .ca-kpi-grid { grid-template-columns: 1fr; }
+    }
+    .ca-kpi-card {
+        background: #fff;
+        border: 1px solid #e2e8f0;
+        border-radius: 10px;
+        padding: 12px 14px;
+        box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+    }
+    .ca-kpi-card.k-active { border-left: 4px solid #2563eb; }
+    .ca-kpi-card.k-tpa    { border-left: 4px solid #10b981; }
+    .ca-kpi-card.k-bill   { border-left: 4px solid #f59e0b; }
+    .ca-kpi-card.k-bal    { border-left: 4px solid #ef4444; }
+    .ca-kpi-label {
+        font-size: 11px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: .04em;
+        color: #64748b;
+    }
+    .ca-kpi-val {
+        font-size: 20px;
+        font-weight: 700;
+        color: #0f172a;
+        line-height: 1.2;
+        margin: 3px 0;
+    }
+    .ca-kpi-sub {
+        font-size: 11.5px;
+        color: #64748b;
+    }
+    .ca-table-card {
+        background: #fff;
+        border: 1px solid #e2e8f0;
+        border-radius: 12px;
+        box-shadow: 0 1px 4px rgba(15, 23, 42, 0.05);
+        overflow: hidden;
+    }
+    .ca-avatar {
+        width: 34px;
+        height: 34px;
+        border-radius: 8px;
+        background: linear-gradient(135deg, #e0f2fe, #dbeafe);
+        color: #1d4ed8;
+        font-weight: 700;
+        font-size: 12px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+    }
+    #ipd-current-table thead th {
+        background: #f8fafc;
+        color: #475569;
+        font-size: 11.5px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: .03em;
+        border-bottom: 1px solid #e2e8f0;
+        white-space: nowrap;
+        padding: 10px 10px;
+    }
+    #ipd-current-table tbody td {
+        padding: 10px 10px;
+        vertical-align: middle;
+        border-color: #f1f5f9;
+        font-size: 13px;
+    }
+    #ipd-current-table tbody tr:hover {
+        background-color: #f8fafc;
+    }
+    .ca-filter-pills .btn {
+        border-radius: 20px !important;
+        margin-right: 4px;
+        font-weight: 600;
+        font-size: 12px;
+        padding: 4px 11px;
+    }
+    .ca-bill-box {
+        font-size: 12px;
+        line-height: 1.45;
+        min-width: 150px;
+    }
+</style>
+
 <div class="col-md-12">
-    <div class="card">
-        <div class="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
-            <h3 class="card-title mb-0">Current Admissions</h3>
+    <!-- Compact KPI Summary Strip -->
+    <div class="ca-kpi-grid">
+        <div class="ca-kpi-card k-active">
+            <div class="ca-kpi-label"><i class="bi bi-hospital text-primary me-1"></i>Active Admissions</div>
+            <div class="ca-kpi-val"><?= $allCount ?></div>
+            <div class="ca-kpi-sub">IPD: <strong><?= $ipdCount ?></strong> &middot; Day Care: <strong><?= $dcCount ?></strong> &middot; ER: <strong><?= $erCount ?></strong></div>
+        </div>
+        <div class="ca-kpi-card k-tpa">
+            <div class="ca-kpi-label"><i class="bi bi-shield-check text-success me-1"></i>Cashless / TPA / PMJAY</div>
+            <div class="ca-kpi-val text-success"><?= $cashlessCount ?></div>
+            <div class="ca-kpi-sub">Direct Cash Patients: <strong><?= $directCount ?></strong></div>
+        </div>
+        <div class="ca-kpi-card k-bill">
+            <div class="ca-kpi-label"><i class="bi bi-receipt text-warning me-1"></i>Running Bill Total</div>
+            <div class="ca-kpi-val">₹<?= number_format($totalRunningBill, 0) ?></div>
+            <div class="ca-kpi-sub">Paid So Far: <strong class="text-success">₹<?= number_format($totalPaid, 0) ?></strong></div>
+        </div>
+        <div class="ca-kpi-card k-bal">
+            <div class="ca-kpi-label"><i class="bi bi-cash-coin text-danger me-1"></i>Net Outstanding</div>
+            <div class="ca-kpi-val text-danger">₹<?= number_format($totalPendingBal, 0) ?></div>
+            <div class="ca-kpi-sub">Across <?= $allCount ?> active inpatient<?= $allCount === 1 ? '' : 's' ?></div>
+        </div>
+    </div>
+
+    <!-- Main Admissions Table Card -->
+    <div class="ca-table-card">
+        <div class="card-header bg-white d-flex align-items-center justify-content-between flex-wrap gap-2 py-2 px-3 border-bottom">
             <div class="d-flex align-items-center gap-2 flex-wrap">
-                <div class="btn-group btn-group-sm" role="group" id="admTypeFilterGroup">
-                    <button type="button" class="btn btn-outline-primary active" data-filter="all">All (<?= $allCount ?>)</button>
-                    <button type="button" class="btn btn-outline-primary" data-filter="ipd">Inpatient IPD (<?= $ipdCount ?>)</button>
-                    <button type="button" class="btn btn-outline-warning text-dark" data-filter="daycare"><i class="bi bi-clock-history"></i> Day Care (<?= $dcCount ?>)</button>
-                    <button type="button" class="btn btn-outline-danger" data-filter="emergency"><i class="bi bi-ambulance"></i> Emergency (<?= $erCount ?>)</button>
+                <h5 class="mb-0 fw-bold text-dark"><i class="bi bi-people-fill text-primary me-2"></i>Current Admissions</h5>
+                <div class="ca-filter-pills d-flex flex-wrap align-items-center ms-md-2" id="admTypeFilterGroup">
+                    <button type="button" class="btn btn-sm btn-outline-primary active" data-filter="all">All (<?= $allCount ?>)</button>
+                    <button type="button" class="btn btn-sm btn-outline-primary" data-filter="ipd">IPD (<?= $ipdCount ?>)</button>
+                    <button type="button" class="btn btn-sm btn-outline-warning text-dark" data-filter="daycare"><i class="bi bi-clock-history me-1"></i>Day Care (<?= $dcCount ?>)</button>
+                    <button type="button" class="btn btn-sm btn-outline-danger" data-filter="emergency"><i class="bi bi-ambulance me-1"></i>Emergency (<?= $erCount ?>)</button>
                 </div>
+            </div>
+            <div class="d-flex align-items-center gap-2 flex-wrap">
                 <button type="button" class="btn btn-sm btn-outline-primary" onclick="load_form('<?= base_url('reception/claim-status') ?>','Live Claim Status (NHCX)')">
                     <i class="bi bi-shield-check me-1"></i>Live Claim Status
                 </button>
                 <div class="dropdown">
                     <button class="btn btn-sm btn-success dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">
-                        <i class="bi bi-plus-circle me-1"></i> New Admission
+                        <i class="bi bi-plus-circle me-1"></i>New Admission
                     </button>
                     <ul class="dropdown-menu dropdown-menu-end shadow-sm">
                         <li><a class="dropdown-item text-danger fw-semibold" href="javascript:load_form_div('<?= base_url('billing/ipd/admit?type=emergency') ?>','maindiv','Emergency Admission')"><i class="bi bi-ambulance me-2"></i>Emergency (Casualty)</a></li>
@@ -40,114 +187,193 @@ foreach ($records ?? [] as $r) {
                 </div>
             </div>
         </div>
-        <div class="card-body">
 
+        <div class="card-body p-3">
             <div class="alert alert-warning d-none" id="datatable-missing">
                 DataTable plugin is not loaded. Please include jQuery DataTables to enable filtering.
             </div>
             <div class="table-responsive">
-                <table id="ipd-current-table" class="table table-striped table-hover align-middle TableData">
+                <table id="ipd-current-table" class="table table-hover align-middle mb-0 TableData" style="width:100%">
                     <thead>
                         <tr>
-                            <th>Admission Code</th>
-                            <th>Name/Patient Code</th>
-                            <th>Bed No. [Ward]</th>
-                            <th>Register Date</th>
-                            <th>No. of Days</th>
-                            <th>Doctor Name</th>
-                            <th>Admit Type</th>
-                            <th>Amount</th>
-                            <th>Action</th>
+                            <th>Admission &amp; Stay</th>
+                            <th>Patient</th>
+                            <th>Bed &amp; Ward</th>
+                            <th>Treating Doctor</th>
+                            <th>Payer &amp; NHCX Status</th>
+                            <th>Billing Summary</th>
+                            <th class="text-end">Action</th>
                         </tr>
                     </thead>
                     <tbody>
-                        <?php foreach (($records ?? []) as $row) : 
-                            $admType = $row->admission_type ?? 'ipd';
+                        <?php foreach ($recordsList as $row) :
+                            $admType = strtolower((string) ($row->admission_type ?? 'ipd'));
+                            $pName = trim((string) ($row->p_fname ?? 'Patient'));
+                            $parts = preg_split('/\s+/', $pName);
+                            $init = strtoupper(substr($parts[0] ?? 'P', 0, 1) . substr($parts[1] ?? ($parts[0] ?? 'A'), 0, 1));
+
+                            // Parse "Bed No :GW-03[General Ward]" cleanly into bed + ward
+                            $rawBed = trim((string) ($row->Bed_Desc ?? ''));
+                            $bedNoParsed = $rawBed;
+                            $wardParsed = '';
+                            if (preg_match('/Bed\s*No\s*:\s*([^\[\]]+?)\s*\[([^\]]+)\]/i', $rawBed, $m)) {
+                                $bedNoParsed = trim($m[1]);
+                                $wardParsed = trim($m[2]);
+                            } elseif (preg_match('/^([^\/\[\]]+)[\/\[]([^\]]+)/', $rawBed, $m)) {
+                                $bedNoParsed = trim(str_ireplace('Bed No:', '', $m[1]));
+                                $wardParsed = trim($m[2]);
+                            }
+                            $bedNoParsed = trim($bedNoParsed, " :/[]");
+
+                            $admitTypeLabel = trim((string) ($row->admit_type ?? 'Direct'));
+                            $isDirectCash = strtolower($admitTypeLabel) === 'direct' || $admitTypeLabel === '';
+                            $nhcx = ($nhcxStatuses ?? [])[trim((string) ($row->ipd_code ?? ''))] ?? null;
+
+                            $chgAmt = (float) ($row->charge_amount ?? 0);
+                            $medAmt = (float) ($row->med_amount ?? 0);
+                            $paidAmt = (float) ($row->paid_amount ?? 0);
+                            $balAmt = (float) ($row->balance ?? 0);
+                            $billTotal = $chgAmt + $medAmt;
                         ?>
-                            <tr style="color:<?= esc($row->color ?? '') ?>;" data-adm-type="<?= esc($admType) ?>">
+                            <tr data-adm-type="<?= esc($admType) ?>">
+                                <!-- 1. Admission & Stay -->
+                                <td class="text-nowrap">
+                                    <div class="fw-bold font-monospace text-dark"><?= esc($row->ipd_code ?? '') ?></div>
+                                    <div class="small text-muted">
+                                        <i class="bi bi-calendar3 me-1"></i><?= esc($row->str_register_date ?? '') ?>
+                                        <span class="badge bg-light text-dark border ms-1"><?= esc($row->no_days ?? '1') ?>d</span>
+                                    </div>
+                                    <div class="d-flex flex-wrap gap-1 mt-1">
+                                        <?php if ($admType === 'daycare'): ?>
+                                            <span class="badge bg-warning text-dark" style="font-size:10.5px;"><i class="bi bi-clock-history me-1"></i>Day Care</span>
+                                        <?php elseif ($admType === 'emergency'): ?>
+                                            <?php
+                                                $tLvl = (int) ($row->triage_level ?? 3);
+                                                $tColor = $tLvl === 1 ? 'danger' : ($tLvl <= 3 ? 'warning text-dark' : 'info text-dark');
+                                            ?>
+                                            <span class="badge bg-<?= $tColor ?>" style="font-size:10.5px;"><i class="bi bi-ambulance me-1"></i>ER ESI-<?= $tLvl ?></span>
+                                        <?php endif; ?>
+                                        <?php if (! empty($row->converted_from_type)): ?>
+                                            <span class="badge bg-info text-dark" style="font-size:10px;"><i class="bi bi-arrow-repeat"></i> from <?= ucfirst(esc($row->converted_from_type)) ?></span>
+                                        <?php endif; ?>
+                                        <?php if (! empty($row->is_mlc)): ?>
+                                            <span class="badge bg-danger" style="font-size:10px;">MLC</span>
+                                        <?php endif; ?>
+                                    </div>
+                                </td>
+
+                                <!-- 2. Patient -->
                                 <td>
-                                    <strong><?= esc($row->ipd_code ?? '') ?></strong>
-                                    <?php if ($admType === 'daycare'): ?>
-                                        <br><span class="badge bg-warning text-dark" style="font-size:11px;"><i class="bi bi-clock-history"></i> Day Care</span>
-                                    <?php elseif ($admType === 'emergency'): ?>
-                                        <?php 
-                                            $tLvl = (int) ($row->triage_level ?? 3); 
-                                            $tColor = $tLvl === 1 ? 'danger' : ($tLvl === 2 ? 'warning text-dark' : ($tLvl === 3 ? 'warning text-dark' : 'info text-dark'));
-                                        ?>
-                                        <br><span class="badge bg-<?= $tColor ?>" style="font-size:11px;"><i class="bi bi-ambulance"></i> ER ESI-<?= $tLvl ?></span>
-                                    <?php endif; ?>
-                                    <?php if (! empty($row->converted_from_type)): ?>
-                                        <br><span class="badge bg-info text-dark" style="font-size:10px;"><i class="bi bi-arrow-repeat"></i> from <?= ucfirst(esc($row->converted_from_type)) ?></span>
-                                    <?php endif; ?>
-                                    <?php if (! empty($row->is_mlc)): ?>
-                                        <br><span class="badge bg-danger" style="font-size:10px;">MLC</span>
+                                    <div class="d-flex align-items-center gap-2">
+                                        <div class="ca-avatar"><?= esc($init) ?></div>
+                                        <div class="min-w-0">
+                                            <div class="fw-bold text-dark"><?= esc($pName) ?></div>
+                                            <div class="small text-muted d-flex flex-wrap align-items-center gap-1">
+                                                <span class="badge bg-light text-dark border font-monospace" style="font-size:10.5px;"><?= esc($row->p_code ?? '') ?></span>
+                                                <?php if (! empty($row->p_rname)): ?>
+                                                    <span><?= esc($row->p_rname) ?></span>
+                                                <?php endif; ?>
+                                            </div>
+                                            <?php if (! empty($row->daycare_procedure_name)): ?>
+                                                <div class="small text-primary font-monospace"><?= esc($row->daycare_procedure_name) ?></div>
+                                            <?php endif; ?>
+                                        </div>
+                                    </div>
+                                </td>
+
+                                <!-- 3. Bed & Ward -->
+                                <td>
+                                    <?php if ($bedNoParsed !== ''): ?>
+                                        <span class="badge text-white" style="background-color:#4f46e5;"><i class="bi bi-hospital me-1"></i><?= esc($bedNoParsed) ?></span>
+                                        <?php if ($wardParsed !== ''): ?>
+                                            <div class="small text-muted mt-1"><?= esc($wardParsed) ?></div>
+                                        <?php endif; ?>
+                                    <?php else: ?>
+                                        <span class="badge bg-light text-muted border">Unassigned</span>
                                     <?php endif; ?>
                                 </td>
+
+                                <!-- 4. Treating Doctor -->
                                 <td>
-                                    <strong>[<?= esc($row->p_code ?? '') ?>]</strong> <?= esc($row->p_fname ?? '') ?><br />
-                                    <small class="text-muted"><?= esc($row->p_rname ?? '') ?></small>
-                                    <?php if (! empty($row->daycare_procedure_name)): ?>
-                                        <br><small class="text-primary font-monospace"><?= esc($row->daycare_procedure_name) ?></small>
+                                    <?php if (! empty(trim((string) ($row->doc_name ?? '')))): ?>
+                                        <div class="fw-semibold text-dark small"><i class="bi bi-person-badge text-primary me-1"></i><?= esc($row->doc_name) ?></div>
+                                    <?php else: ?>
+                                        <span class="small text-muted fst-italic">Not assigned</span>
                                     <?php endif; ?>
                                 </td>
-                                <td><?= esc($row->Bed_Desc ?? '') ?></td>
-                                <td><?= esc($row->str_register_date ?? '') ?></td>
-                                <td><?= esc($row->no_days ?? '') ?></td>
-                                <td><?= esc($row->doc_name ?? '') ?></td>
+
+                                <!-- 5. Payer & NHCX Status -->
                                 <td>
-                                    <?= esc($row->admit_type ?? '') ?><br><?= esc($row->Org_Status ?? '') ?><br><?= esc($row->insurance_no_1 ?? '') ?>
-                                    <?php
-                                        $nhcx = ($nhcxStatuses ?? [])[trim((string) ($row->ipd_code ?? ''))] ?? null;
-                                        if ($nhcx):
-                                            $nBucket = strtolower((string) ($nhcx['bucket'] ?? ''));
-                                            $nStatus = ucwords(str_replace('_', ' ', (string) ($nhcx['status'] ?? $nBucket ?: 'Pending')));
-                                            $nBadgeCls = match ($nBucket) {
-                                                'approved'     => 'bg-success',
-                                                'settled'      => 'bg-info text-dark',
-                                                'queries'      => 'bg-danger',
-                                                'under_review' => 'bg-warning text-dark',
-                                                'processing'   => 'bg-primary',
-                                                'rejected'     => 'bg-secondary',
-                                                default        => 'bg-dark',
-                                            };
-                                            $nScheme   = strtoupper((string) ($nhcx['scheme_code'] ?? 'NHCX'));
-                                            $nApproved = (float) ($nhcx['approved_amount'] ?? 0);
-                                            $nTooltip  = trim((string) ($nhcx['patient_facing_status'] ?? ''));
-                                            if (! empty($nhcx['claim_no'])) {
-                                                $nTooltip = '[' . $nhcx['claim_no'] . '] ' . $nTooltip;
-                                            }
+                                    <div class="d-flex align-items-center flex-wrap gap-1">
+                                        <span class="badge <?= $isDirectCash ? 'bg-light text-dark border' : 'bg-primary-subtle text-primary-emphasis border border-primary-subtle' ?>">
+                                            <?= esc($isDirectCash ? 'Direct Cash' : $admitTypeLabel) ?>
+                                        </span>
+                                        <?php if (! empty($row->insurance_no_1)): ?>
+                                            <code class="small text-muted"><?= esc($row->insurance_no_1) ?></code>
+                                        <?php endif; ?>
+                                    </div>
+                                    <?php if ($nhcx):
+                                        $nBucket = strtolower((string) ($nhcx['bucket'] ?? ''));
+                                        $nStatus = ucwords(str_replace('_', ' ', (string) ($nhcx['status'] ?? $nBucket ?: 'Pending')));
+                                        $nBadgeCls = match ($nBucket) {
+                                            'approved'     => 'bg-success',
+                                            'settled'      => 'bg-info text-dark',
+                                            'queries'      => 'bg-danger',
+                                            'under_review' => 'bg-warning text-dark',
+                                            'processing'   => 'bg-primary',
+                                            'rejected'     => 'bg-secondary',
+                                            default        => 'bg-dark',
+                                        };
+                                        $nScheme   = strtoupper((string) ($nhcx['scheme_code'] ?? 'NHCX'));
+                                        $nApproved = (float) ($nhcx['approved_amount'] ?? 0);
+                                        $nTooltip  = trim((string) ($nhcx['patient_facing_status'] ?? ''));
+                                        if (! empty($nhcx['claim_no'])) {
+                                            $nTooltip = '[' . $nhcx['claim_no'] . '] ' . $nTooltip;
+                                        }
                                     ?>
                                         <div class="mt-1">
                                             <span class="badge <?= $nBadgeCls ?>" style="font-size:10.5px;" title="<?= esc($nTooltip) ?>">
                                                 <i class="bi bi-shield-check me-1"></i><?= esc($nScheme) ?>: <?= esc($nStatus) ?><?= $nApproved > 0 ? ' (₹' . number_format($nApproved, 0) . ')' : '' ?>
                                             </span>
                                         </div>
+                                    <?php elseif (! $isDirectCash && ! empty($row->Org_Status)): ?>
+                                        <div class="small text-muted mt-1"><?= esc($row->Org_Status) ?></div>
                                     <?php endif; ?>
                                 </td>
-                                <td>C:<?= esc($row->charge_amount ?? '') ?>/M:<?= esc($row->med_amount ?? '') ?>/P:<?= esc($row->paid_amount ?? '') ?>/B:<?= esc($row->balance ?? '') ?></td>
+
+                                <!-- 6. Billing Summary -->
                                 <td>
+                                    <div class="ca-bill-box">
+                                        <div class="d-flex justify-content-between">
+                                            <span class="text-muted">Bill:</span>
+                                            <strong class="text-dark">₹<?= number_format($billTotal, 2) ?></strong>
+                                        </div>
+                                        <div class="d-flex justify-content-between">
+                                            <span class="text-muted">Paid:</span>
+                                            <span class="text-success fw-semibold">₹<?= number_format($paidAmt, 2) ?></span>
+                                        </div>
+                                        <div class="d-flex justify-content-between align-items-center mt-1 pt-1 border-top">
+                                            <span class="text-muted">Bal:</span>
+                                            <span class="badge <?= abs($balAmt) > 0 ? 'bg-danger-subtle text-danger' : 'bg-success-subtle text-success' ?>" style="font-size:11px;">
+                                                ₹<?= number_format(abs($balAmt), 2) ?>
+                                            </span>
+                                        </div>
+                                    </div>
+                                </td>
+
+                                <!-- 7. Action -->
+                                <td class="text-end text-nowrap">
                                     <?php if (! empty($row->id)) : ?>
-                                        <button type="button" class="btn btn-primary btn-sm" onclick="load_form_div('<?= base_url('billing/ipd/panel') ?>/<?= (int) ($row->id ?? 0) ?>','maindiv','IPD Panel');">View Panel</button>
+                                        <button type="button" class="btn btn-primary btn-sm px-3" onclick="load_form_div('<?= base_url('billing/ipd/panel') ?>/<?= (int) ($row->id ?? 0) ?>','maindiv','IPD Panel');">
+                                            Open Panel <i class="bi bi-arrow-right ms-1"></i>
+                                        </button>
                                     <?php else : ?>
-                                        <button type="button" class="btn btn-secondary btn-sm" disabled>View Panel</button>
+                                        <button type="button" class="btn btn-secondary btn-sm" disabled>Open Panel</button>
                                     <?php endif; ?>
                                 </td>
                             </tr>
                         <?php endforeach; ?>
                     </tbody>
-                    <tfoot>
-                        <tr>
-                            <th>Admission Code</th>
-                            <th>Name/Patient Code</th>
-                            <th>Bed No. [Ward]</th>
-                            <th>Register Date</th>
-                            <th>No. of Days</th>
-                            <th>Doctor Name</th>
-                            <th>Admit Type</th>
-                            <th>Amount</th>
-                            <th>Action</th>
-                        </tr>
-                    </tfoot>
                 </table>
             </div>
         </div>
@@ -161,25 +387,39 @@ foreach ($records ?? [] as $r) {
             return;
         }
 
+        var currentAdmFilter = 'all';
+
+        // Custom DataTables filter on data-adm-type attribute
+        $.fn.dataTable.ext.search = $.fn.dataTable.ext.search.filter(function(fn) {
+            return !fn._isIpdAdmTypeFilter;
+        });
+        var admTypeFilterFn = function(settings, data, dataIndex) {
+            if (!settings || !settings.nTable || settings.nTable.id !== 'ipd-current-table') {
+                return true;
+            }
+            if (currentAdmFilter === 'all') {
+                return true;
+            }
+            var rowNode = settings.aoData[dataIndex] ? settings.aoData[dataIndex].nTr : null;
+            var rowType = rowNode ? (rowNode.getAttribute('data-adm-type') || 'ipd') : 'ipd';
+            return rowType === currentAdmFilter;
+        };
+        admTypeFilterFn._isIpdAdmTypeFilter = true;
+        $.fn.dataTable.ext.search.push(admTypeFilterFn);
+
         var table = $('#ipd-current-table').DataTable({
             pageLength: 25,
-            order: [[0, 'desc']]
+            order: [[0, 'desc']],
+            columnDefs: [
+                { orderable: false, targets: [6] }
+            ]
         });
 
         $('#admTypeFilterGroup button').on('click', function() {
             $('#admTypeFilterGroup button').removeClass('active');
             $(this).addClass('active');
-            var filter = $(this).data('filter');
-
-            if (filter === 'all') {
-                table.search('').columns().search('').draw();
-            } else if (filter === 'daycare') {
-                table.search('Day Care').draw();
-            } else if (filter === 'emergency') {
-                table.search('ER').draw();
-            } else if (filter === 'ipd') {
-                table.search('A2').draw();
-            }
+            currentAdmFilter = $(this).data('filter') || 'all';
+            table.draw();
         });
     });
 </script>
