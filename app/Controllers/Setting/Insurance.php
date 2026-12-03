@@ -52,6 +52,7 @@ class Insurance extends BaseController
             'agreement_start_date' => str_to_MysqlDate((string) $this->request->getPost('input_agreement_start_date')),
             'agreement_end_date' => str_to_MysqlDate((string) $this->request->getPost('input_agreement_end_date')),
         ];
+        $data = $this->appendNhcxMappingFields($data);
 
         $insertId = $model->insert($data);
 
@@ -101,6 +102,7 @@ class Insurance extends BaseController
             'charge_rate_dicount' => $this->request->getPost('input_charge_rate_dicount'),
             'med_credit' => $this->request->getPost('chk_med_credit') ? 1 : 0,
         ];
+        $data = $this->appendNhcxMappingFields($data);
 
         $updated = $model->updateInsurance($data, $id);
 
@@ -109,5 +111,31 @@ class Insurance extends BaseController
             'showcontent' => $updated ? 'Data Saved successfully' : '',
             'error_text' => $updated ? '' : 'Please Check',
         ]);
+    }
+
+    private function appendNhcxMappingFields(array $data): array
+    {
+        $db = db_connect();
+        if (! $db->fieldExists('nhcx_payer_id', 'hc_insurance')) {
+            return $data;
+        }
+
+        $fields = array_flip($db->getFieldNames('hc_insurance'));
+
+        $nhcxValues = [
+            'nhcx_enabled'       => $this->request->getPost('nhcx_enabled') ? 1 : 0,
+            'nhcx_scheme_code'   => trim((string) $this->request->getPost('nhcx_scheme_code')) ?: null,
+            'nhcx_payer_id'      => trim((string) $this->request->getPost('nhcx_payer_id')) ?: null,
+            'nhcx_processing_id' => trim((string) $this->request->getPost('nhcx_processing_id')) ?: null,
+            'nhcx_payer_name'    => trim((string) $this->request->getPost('nhcx_payer_name')) ?: null,
+        ];
+
+        foreach ($nhcxValues as $col => $val) {
+            if (isset($fields[$col])) {
+                $data[$col] = $val;
+            }
+        }
+
+        return $data;
     }
 }

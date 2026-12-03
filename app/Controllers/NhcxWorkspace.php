@@ -88,6 +88,7 @@ class NhcxWorkspace extends BaseController
             $decoded = json_decode((string) $response->getBody(), true);
             if (is_array($decoded) && isset($decoded['rows']) && is_array($decoded['rows'])) {
                 $decoded['rows'] = $this->reconcileAdmissionStatesWithHmis($decoded['rows']);
+                $decoded['rows'] = $this->enrichRowsWithOrgCases($decoded['rows']);
                 $encoded         = json_encode($decoded, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
                 if ($encoded !== false) {
                     return $this->buildProxyResponse(200, $encoded, $path);
@@ -1028,6 +1029,302 @@ class NhcxWorkspace extends BaseController
     }
 
     /**
+     * Route: GET nhcx/api/insurance-masters
+     * Returns active hc_insurance rows with NHCX payer mapping fields.
+     */
+    public function insuranceMasters(): ResponseInterface
+    {
+        $denied = $this->authorizeAccess(true);
+        if ($denied !== null) {
+            return $denied;
+        }
+
+        try {
+            $masters = $this->fetchActiveInsuranceMasters();
+
+            return $this->response
+                ->setStatusCode(200)
+                ->setHeader(csrf_header(), csrf_hash())
+                ->setJSON([
+                    'status'            => 'success',
+                    'insurance_masters' => $masters,
+                    'items'             => $masters,
+                ]);
+        } catch (\Throwable $e) {
+            log_message('error', '[NhcxWorkspace::insuranceMasters] Query failed: {msg}', [
+                'msg' => $e->getMessage(),
+            ]);
+
+            return $this->jsonError(500, 'Unable to load HMIS Insurance Master list.');
+        }
+    }
+
+    /**
+     * Route: POST nhcx/api/insurance-masters/map
+     * Maps an NHCX payer to an existing hc_insurance row and sets nhcx_enabled = 1.
+     */
+    public function mapInsuranceMaster(): ResponseInterface
+    {
+        $denied = $this->authorizeAccess(true);
+        if ($denied !== null) {
+            return $denied;
+        }
+
+        $payload     = $this->readRequestPayload();
+        $insuranceId = (int) ($payload['insurance_id'] ?? 0);
+        if ($insuranceId <= 0) {
+            return $this->jsonError(422, 'Valid insurance_id is required.');
+        }
+
+        try {
+            if (! $this->db || ! $this->db->tableExists('hc_insurance')) {
+                return $this->jsonError(500, 'Insurance master table (hc_insurance) is not available.');
+            }
+
+            $existing = $this->db->table('hc_insurance')->where('id', $insuranceId)->get(1)->getRowArray();
+            if (! is_array($existing)) {
+                return $this->jsonError(404, 'Selected HMIS Insurance Master record was not found.');
+            }
+
+            $fields   = $this->db->getFieldNames('hc_insurance') ?? [];
+            $fieldSet = array_flip($fields);
+
+            $candidateUpdate = [
+                'nhcx_payer_id'      => trim((string) ($payload['nhcx_payer_id'] ?? '')),
+                'nhcx_processing_id' => trim((string) ($payload['nhcx_processing_id'] ?? '')),
+                'nhcx_scheme_code'   => strtoupper(trim((string) ($payload['nhcx_scheme_code'] ?? ''))),
+                'nhcx_payer_name'    => trim((string) ($payload['nhcx_payer_name'] ?? '')),
+                'nhcx_enabled'       => 1,
+            ];
+
+            $updateData = [];
+            foreach ($candidateUpdate as $col => $val) {
+                if (isset($fieldSet[$col])) {
+                    $updateData[$col] = $val;
+                }
+            }
+
+            if ($updateData !== []) {
+                $this->db->table('hc_insurance')->where('id', $insuranceId)->update($updateData);
+            }
+
+            $updated = $this->db->table('hc_insurance')->where('id', $insuranceId)->get(1)->getRowArray() ?? $existing;
+
+            return $this->response
+                ->setStatusCode(200)
+                ->setHeader(csrf_header(), csrf_hash())
+                ->setJSON([
+                    'status'    => 'success',
+                    'insurance' => $this->formatInsuranceMasterRow($updated),
+                ]);
+        } catch (\Throwable $e) {
+            log_message('error', '[NhcxWorkspace::mapInsuranceMaster] Update failed: {msg}', [
+                'msg' => $e->getMessage(),
+            ]);
+
+            return $this->jsonError(500, 'Unable to save NHCX payer mapping.');
+        }
+    }
+
+    /**
+     * Route: POST nhcx/api/case/(:segment)/create-org-case
+     * Creates (or updates existing) HMIS organization_case_master row for a Pre-Auth Approved NHCX case.
+     */
+    public function createOrgCase(string $id): ResponseInterface
+    {
+        $denied = $this->authorizeAccess(true);
+        if ($denied !== null) {
+            return $denied;
+        }
+
+        $encodedId = $this->encodeCaseId($id);
+        if ($encodedId === null) {
+            return $this->jsonError(400, 'Invalid case ID.');
+        }
+
+        if (! $this->db || ! $this->db->tableExists('organization_case_master')) {
+            return $this->jsonError(500, 'Table organization_case_master is not available.');
+        }
+
+        $postPayload       = $this->readRequestPayload();
+        $postedInsuranceId = (int) ($postPayload['insurance_id'] ?? 0);
+
+        // Fetch upstream snapshot and enrich with HMIS patient_master
+        $snapPath = '/api/v3/nhcx/case/' . $encodedId . '/snapshot';
+        $snapResp = $this->proxyJsonRequest('GET', $snapPath);
+        if ($snapResp->getStatusCode() !== 200) {
+            return $snapResp;
+        }
+
+        $decoded = json_decode((string) $snapResp->getBody(), true);
+        if (! is_array($decoded)) {
+            return $this->jsonError(502, 'Invalid snapshot response from ABDM Bridge.');
+        }
+
+        $decoded     = $this->enrichSnapshotWithHmisPatient($decoded);
+        $claim       = (isset($decoded['claim']) && is_array($decoded['claim'])) ? $decoded['claim'] : $decoded;
+        $hmisPatient = (isset($decoded['hmis_patient']) && is_array($decoded['hmis_patient'])) ? $decoded['hmis_patient'] : null;
+
+        $claimIdInt   = is_numeric($id) ? (int) $id : (int) ($claim['id'] ?? $claim['claim_id'] ?? 0);
+        $claimNo      = trim((string) ($claim['claim_no'] ?? $decoded['claim_no'] ?? ''));
+        $payerId      = trim((string) ($claim['payer_id'] ?? $decoded['payer_id'] ?? ''));
+        $processingId = trim((string) ($claim['processing_id'] ?? $decoded['processing_id'] ?? ''));
+        $payerName    = trim((string) ($claim['payer_name'] ?? $decoded['payer_name'] ?? ''));
+        $schemeCode   = strtoupper(trim((string) ($claim['scheme_code'] ?? $decoded['scheme_code'] ?? '')));
+        $policyNo     = trim((string) ($claim['policy_number'] ?? $claim['policy_code'] ?? $decoded['policy_number'] ?? ''));
+        $memberId     = trim((string) ($claim['member_id'] ?? $decoded['member_id'] ?? ''));
+        $approvedAmt  = (float) ($claim['approved_amount'] ?? $claim['preauth_approved_amount'] ?? $claim['claimed_amount'] ?? 0);
+
+        try {
+            $orgFields   = $this->db->getFieldNames('organization_case_master') ?? [];
+            $orgFieldSet = array_flip($orgFields);
+
+            // 1. Check if an organization_case_master row already exists for this NHCX claim
+            $existingOrg = null;
+            if (($claimIdInt > 0 && isset($orgFieldSet['nhcx_claim_id'])) || ($claimNo !== '' && isset($orgFieldSet['nhcx_claim_no']))) {
+                $qb = $this->db->table('organization_case_master');
+                $qb->groupStart();
+                $added = false;
+                if ($claimIdInt > 0 && isset($orgFieldSet['nhcx_claim_id'])) {
+                    $qb->where('nhcx_claim_id', $claimIdInt);
+                    $added = true;
+                }
+                if ($claimNo !== '' && isset($orgFieldSet['nhcx_claim_no'])) {
+                    if ($added) {
+                        $qb->orWhere('nhcx_claim_no', $claimNo);
+                    } else {
+                        $qb->where('nhcx_claim_no', $claimNo);
+                    }
+                }
+                $qb->groupEnd();
+                $row = $qb->orderBy('id', 'DESC')->limit(1)->get()->getRowArray();
+                if (is_array($row)) {
+                    $existingOrg = $row;
+                }
+            }
+
+            if ($existingOrg !== null) {
+                $upd = [];
+                if ($approvedAmt > 0 && isset($orgFieldSet['org_approved_amount'])) {
+                    $upd['org_approved_amount'] = $approvedAmt;
+                }
+                if (isset($orgFieldSet['org_approved_status'])) {
+                    $upd['org_approved_status'] = 'Pre-Auth Approved';
+                }
+                if ($upd !== []) {
+                    $this->db->table('organization_case_master')->where('id', (int) $existingOrg['id'])->update($upd);
+                    $existingOrg = array_merge($existingOrg, $upd);
+                }
+
+                return $this->response
+                    ->setStatusCode(200)
+                    ->setHeader(csrf_header(), csrf_hash())
+                    ->setJSON([
+                        'status'         => 'success',
+                        'already_exists' => true,
+                        'org_case'       => $this->formatOrgCaseSummary($existingOrg),
+                    ]);
+            }
+
+            // 2. Resolve hc_insurance mapping
+            $insuranceRow = $this->resolveHcInsuranceForPayer($postedInsuranceId, $payerId, $processingId, $payerName);
+            if ($insuranceRow === null) {
+                return $this->response
+                    ->setStatusCode(200)
+                    ->setHeader(csrf_header(), csrf_hash())
+                    ->setJSON([
+                        'status'            => 'needs_mapping',
+                        'payer_id'          => $payerId,
+                        'processing_id'     => $processingId,
+                        'payer_name'        => $payerName,
+                        'scheme_code'       => $schemeCode,
+                        'insurance_masters' => $this->fetchActiveInsuranceMasters(),
+                    ]);
+            }
+
+            // 3. Require matched HMIS patient
+            $patientId = (int) ($hmisPatient['id'] ?? 0);
+            if ($patientId <= 0) {
+                return $this->jsonError(
+                    422,
+                    'Matching HMIS patient was not found in patient_master. Please register the patient or verify their UHID / ABHA first.'
+                );
+            }
+
+            $insId   = (int) ($insuranceRow['id'] ?? 0);
+            $insName = trim((string) ($insuranceRow['ins_company_name'] ?? $payerName));
+
+            $candidateInsert = [
+                'p_id'                   => $patientId,
+                'ipd_id'                 => 0,
+                'case_type'              => 1,
+                'insurance_id'           => $insId,
+                'insurance_company_name' => $insName,
+                'insurance_no'           => $policyNo,
+                'insurance_no_1'         => $memberId,
+                'insurance_no_2'         => $claimNo,
+                'date_registration'      => date('Y-m-d'),
+                'insert_datetime'        => date('Y-m-d H:i:s'),
+                'p_name'                 => trim((string) ($hmisPatient['name'] ?? ($claim['beneficiary_name'] ?? ''))),
+                'p_gender'               => trim((string) ($hmisPatient['gender'] ?? ($claim['patient_gender'] ?? ''))),
+                'p_phone_number'         => trim((string) ($hmisPatient['mobile'] ?? ($claim['patient_mobile'] ?? ''))),
+                'preauth_send'           => 1,
+                'org_approved_amount'    => $approvedAmt,
+                'org_approved_status'    => 'Pre-Auth Approved',
+                'status'                 => 0,
+                'nhcx_claim_id'          => $claimIdInt > 0 ? $claimIdInt : null,
+                'nhcx_claim_no'          => $claimNo !== '' ? $claimNo : null,
+            ];
+
+            $insertData = [];
+            foreach ($candidateInsert as $col => $val) {
+                if (isset($orgFieldSet[$col])) {
+                    $insertData[$col] = $val;
+                }
+            }
+
+            $this->db->table('organization_case_master')->insert($insertData);
+            $insertId = (int) $this->db->insertID();
+            if ($insertId <= 0) {
+                return $this->jsonError(500, 'Failed to create organization_case_master record.');
+            }
+
+            $caseCode = 'C' . date('ym') . str_pad(substr((string) $insertId, -7, 7), 7, '0', STR_PAD_LEFT);
+            if (isset($orgFieldSet['case_id_code'])) {
+                $this->db->table('organization_case_master')
+                    ->where('id', $insertId)
+                    ->update(['case_id_code' => $caseCode]);
+            }
+
+            $createdRow = $this->db->table('organization_case_master')->where('id', $insertId)->get(1)->getRowArray() ?? [
+                'id'                     => $insertId,
+                'case_id_code'           => $caseCode,
+                'ipd_id'                 => 0,
+                'insurance_id'           => $insId,
+                'insurance_company_name' => $insName,
+                'nhcx_claim_id'          => $claimIdInt > 0 ? $claimIdInt : null,
+                'nhcx_claim_no'          => $claimNo !== '' ? $claimNo : null,
+            ];
+
+            return $this->response
+                ->setStatusCode(200)
+                ->setHeader(csrf_header(), csrf_hash())
+                ->setJSON([
+                    'status'         => 'success',
+                    'already_exists' => false,
+                    'org_case'       => $this->formatOrgCaseSummary($createdRow),
+                ]);
+        } catch (\Throwable $e) {
+            log_message('error', '[NhcxWorkspace::createOrgCase] Failed for case {id}: {msg}', [
+                'id'  => $id,
+                'msg' => $e->getMessage(),
+            ]);
+
+            return $this->jsonError(500, 'Unable to create HMIS Org. IPD Case right now.');
+        }
+    }
+
+    /**
      * Route: GET nhcx/api/case/(:segment)/snapshot
      * Proxies: GET /api/v3/nhcx/case/{id}/snapshot
      *
@@ -1463,6 +1760,288 @@ class NhcxWorkspace extends BaseController
         }
 
         return $this->buildProxyResponse($statusCode, (string) $body, $path);
+    }
+
+    /**
+     * Fetches active hc_insurance rows ordered by ins_company_name ASC.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function fetchActiveInsuranceMasters(): array
+    {
+        if (! $this->db || ! $this->db->tableExists('hc_insurance')) {
+            return [];
+        }
+
+        $fields     = $this->db->getFieldNames('hc_insurance') ?? [];
+        $fieldSet   = array_flip($fields);
+        $selectCols = [];
+
+        foreach ([
+            'id',
+            'ins_company_name',
+            'short_name',
+            'nhcx_payer_id',
+            'nhcx_processing_id',
+            'nhcx_scheme_code',
+            'nhcx_payer_name',
+            'nhcx_enabled',
+        ] as $col) {
+            if (isset($fieldSet[$col])) {
+                $selectCols[] = $col;
+            }
+        }
+
+        if ($selectCols === []) {
+            return [];
+        }
+
+        $qb = $this->db->table('hc_insurance')->select(implode(', ', $selectCols));
+        if (isset($fieldSet['active'])) {
+            $qb->where('active', 1);
+        } elseif (isset($fieldSet['is_active'])) {
+            $qb->where('is_active', 1);
+        }
+
+        if (isset($fieldSet['ins_company_name'])) {
+            $qb->orderBy('ins_company_name', 'ASC');
+        }
+
+        $rows = $qb->get()->getResultArray();
+        $out  = [];
+        foreach ($rows as $row) {
+            $out[] = $this->formatInsuranceMasterRow($row);
+        }
+
+        return $out;
+    }
+
+    /**
+     * @param array<string, mixed> $row
+     * @return array<string, mixed>
+     */
+    private function formatInsuranceMasterRow(array $row): array
+    {
+        return [
+            'id'                 => (int) ($row['id'] ?? 0),
+            'ins_company_name'   => trim((string) ($row['ins_company_name'] ?? '')),
+            'short_name'         => trim((string) ($row['short_name'] ?? '')),
+            'nhcx_payer_id'      => trim((string) ($row['nhcx_payer_id'] ?? '')),
+            'nhcx_processing_id' => trim((string) ($row['nhcx_processing_id'] ?? '')),
+            'nhcx_scheme_code'   => trim((string) ($row['nhcx_scheme_code'] ?? '')),
+            'nhcx_payer_name'    => trim((string) ($row['nhcx_payer_name'] ?? '')),
+            'nhcx_enabled'       => (int) ($row['nhcx_enabled'] ?? 0),
+        ];
+    }
+
+    /**
+     * Resolves an hc_insurance row by:
+     * (a) posted insurance_id, (b) nhcx_payer_id, (c) nhcx_processing_id,
+     * (d) case-insensitive match on ins_company_name or short_name.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function resolveHcInsuranceForPayer(
+        int $postedInsuranceId,
+        string $payerId,
+        string $processingId,
+        string $payerName
+    ): ?array {
+        if (! $this->db || ! $this->db->tableExists('hc_insurance')) {
+            return null;
+        }
+
+        $fields   = $this->db->getFieldNames('hc_insurance') ?? [];
+        $fieldSet = array_flip($fields);
+
+        // (a) Explicitly posted insurance_id
+        if ($postedInsuranceId > 0) {
+            $row = $this->db->table('hc_insurance')->where('id', $postedInsuranceId)->get(1)->getRowArray();
+            if (is_array($row)) {
+                return $row;
+            }
+        }
+
+        // (b) Exact nhcx_payer_id
+        if ($payerId !== '' && isset($fieldSet['nhcx_payer_id'])) {
+            $row = $this->db->table('hc_insurance')->where('nhcx_payer_id', $payerId)->get(1)->getRowArray();
+            if (is_array($row)) {
+                return $row;
+            }
+        }
+
+        // (c) Exact nhcx_processing_id
+        if ($processingId !== '' && isset($fieldSet['nhcx_processing_id'])) {
+            $row = $this->db->table('hc_insurance')->where('nhcx_processing_id', $processingId)->get(1)->getRowArray();
+            if (is_array($row)) {
+                return $row;
+            }
+        }
+
+        // (d) Case-insensitive match on ins_company_name or short_name
+        if ($payerName !== '' && (isset($fieldSet['ins_company_name']) || isset($fieldSet['short_name']))) {
+            $lowerName = function_exists('mb_strtolower') ? mb_strtolower($payerName) : strtolower($payerName);
+            $qb        = $this->db->table('hc_insurance');
+            $qb->groupStart();
+            $added = false;
+            if (isset($fieldSet['ins_company_name'])) {
+                $qb->where('LOWER(TRIM(ins_company_name))', $lowerName);
+                $added = true;
+            }
+            if (isset($fieldSet['short_name'])) {
+                if ($added) {
+                    $qb->orWhere('LOWER(TRIM(short_name))', $lowerName);
+                } else {
+                    $qb->where('LOWER(TRIM(short_name))', $lowerName);
+                }
+            }
+            $qb->groupEnd();
+            $row = $qb->limit(1)->get()->getRowArray();
+            if (is_array($row)) {
+                return $row;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @param array<string, mixed> $row
+     * @return array<string, mixed>
+     */
+    private function formatOrgCaseSummary(array $row): array
+    {
+        return [
+            'id'                     => (int) ($row['id'] ?? 0),
+            'case_id_code'           => trim((string) ($row['case_id_code'] ?? '')),
+            'ipd_id'                 => (int) ($row['ipd_id'] ?? 0),
+            'insurance_id'           => (int) ($row['insurance_id'] ?? 0),
+            'insurance_company_name' => trim((string) ($row['insurance_company_name'] ?? '')),
+            'nhcx_claim_id'          => isset($row['nhcx_claim_id']) ? (int) $row['nhcx_claim_id'] : null,
+            'nhcx_claim_no'          => trim((string) ($row['nhcx_claim_no'] ?? '')),
+        ];
+    }
+
+    /**
+     * Batch-enriches workspace rows with linked HMIS organization_case_master records
+     * (`hmis_org_case`) matched by nhcx_claim_id or nhcx_claim_no.
+     *
+     * @param array<int, mixed> $rows
+     * @return array<int, mixed>
+     */
+    private function enrichRowsWithOrgCases(array $rows): array
+    {
+        if ($rows === []) {
+            return $rows;
+        }
+
+        try {
+            if (! $this->db || ! $this->db->tableExists('organization_case_master')) {
+                return $rows;
+            }
+
+            $fields   = $this->db->getFieldNames('organization_case_master') ?? [];
+            $fieldSet = array_flip($fields);
+            $hasCid   = isset($fieldSet['nhcx_claim_id']);
+            $hasCno   = isset($fieldSet['nhcx_claim_no']);
+
+            if (! $hasCid && ! $hasCno) {
+                return $rows;
+            }
+
+            $claimIds = [];
+            $claimNos = [];
+            foreach ($rows as $row) {
+                if (! is_array($row)) {
+                    continue;
+                }
+                $cid = $row['id'] ?? $row['claim_id'] ?? null;
+                if ($hasCid && is_numeric($cid) && (int) $cid > 0) {
+                    $claimIds[(int) $cid] = (int) $cid;
+                }
+                $cno = trim((string) ($row['claim_no'] ?? ''));
+                if ($hasCno && $cno !== '') {
+                    $claimNos[$cno] = $cno;
+                }
+            }
+
+            if ($claimIds === [] && $claimNos === []) {
+                return $rows;
+            }
+
+            $selectCols = [];
+            foreach (['id', 'case_id_code', 'ipd_id', 'insurance_id', 'insurance_company_name', 'nhcx_claim_id', 'nhcx_claim_no'] as $col) {
+                if (isset($fieldSet[$col])) {
+                    $selectCols[] = $col;
+                }
+            }
+
+            $qb = $this->db->table('organization_case_master')->select(implode(', ', $selectCols));
+            $qb->groupStart();
+            $added = false;
+            if ($claimIds !== []) {
+                $qb->whereIn('nhcx_claim_id', array_values($claimIds));
+                $added = true;
+            }
+            if ($claimNos !== []) {
+                if ($added) {
+                    $qb->orWhereIn('nhcx_claim_no', array_values($claimNos));
+                } else {
+                    $qb->whereIn('nhcx_claim_no', array_values($claimNos));
+                }
+            }
+            $qb->groupEnd();
+            if (isset($fieldSet['id'])) {
+                $qb->orderBy('id', 'DESC');
+            }
+
+            $orgRows = $qb->get()->getResultArray();
+            $byCid   = [];
+            $byCno   = [];
+
+            foreach ($orgRows as $org) {
+                $summary = [
+                    'id'                     => (int) ($org['id'] ?? 0),
+                    'case_id_code'           => trim((string) ($org['case_id_code'] ?? '')),
+                    'ipd_id'                 => (int) ($org['ipd_id'] ?? 0),
+                    'insurance_id'           => (int) ($org['insurance_id'] ?? 0),
+                    'insurance_company_name' => trim((string) ($org['insurance_company_name'] ?? '')),
+                ];
+
+                $oCid = (int) ($org['nhcx_claim_id'] ?? 0);
+                if ($oCid > 0 && ! isset($byCid[$oCid])) {
+                    $byCid[$oCid] = $summary;
+                }
+                $oCno = trim((string) ($org['nhcx_claim_no'] ?? ''));
+                if ($oCno !== '' && ! isset($byCno[$oCno])) {
+                    $byCno[$oCno] = $summary;
+                }
+            }
+
+            foreach ($rows as $idx => $row) {
+                if (! is_array($row)) {
+                    continue;
+                }
+                $matched = null;
+                $cid     = $row['id'] ?? $row['claim_id'] ?? null;
+                if (is_numeric($cid) && isset($byCid[(int) $cid])) {
+                    $matched = $byCid[(int) $cid];
+                } else {
+                    $cno = trim((string) ($row['claim_no'] ?? ''));
+                    if ($cno !== '' && isset($byCno[$cno])) {
+                        $matched = $byCno[$cno];
+                    }
+                }
+                $row['hmis_org_case'] = $matched;
+                $rows[$idx]           = $row;
+            }
+        } catch (\Throwable $e) {
+            log_message('debug', '[NhcxWorkspace::enrichRowsWithOrgCases] Skipped enrichment: {msg}', [
+                'msg' => $e->getMessage(),
+            ]);
+        }
+
+        return $rows;
     }
 
     /**

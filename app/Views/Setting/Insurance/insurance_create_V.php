@@ -94,6 +94,47 @@
                     <input class="form-control datepicker" name="input_agreement_end_date" placeholder="dd/mm/yyyy" type="text" autocomplete="off">
                 </div>
             </div>
+
+            <!-- NHCX / PMJAY Payer Mapping -->
+            <div class="card mt-3 border">
+                <div class="card-header py-2 d-flex align-items-center justify-content-between flex-wrap gap-2 bg-light">
+                    <h6 class="card-title mb-0 text-primary">
+                        <i class="bi bi-shield-check me-1"></i>NHCX / PMJAY Payer Mapping
+                    </h6>
+                    <div class="form-check form-switch mb-0">
+                        <input class="form-check-input" type="checkbox" name="nhcx_enabled" id="nhcx_enabled" value="1">
+                        <label class="form-check-label fw-semibold small" for="nhcx_enabled">NHCX Enabled</label>
+                    </div>
+                </div>
+                <div class="card-body py-3">
+                    <div class="row g-3">
+                        <div class="col-md-3">
+                            <label class="form-label" for="nhcx_scheme_code">NHCX Scheme</label>
+                            <select class="form-select" name="nhcx_scheme_code" id="nhcx_scheme_code">
+                                <option value="">-- None --</option>
+                                <option value="PMJAY">PMJAY</option>
+                                <option value="PRIVATE">PRIVATE</option>
+                                <option value="CGHS">CGHS</option>
+                                <option value="ECHS">ECHS</option>
+                                <option value="STATE">STATE</option>
+                            </select>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label" for="nhcx_payer_id">NHCX Payer ID</label>
+                            <input class="form-control" name="nhcx_payer_id" id="nhcx_payer_id" placeholder="e.g. 1000004957@hcx" value="" type="text" autocomplete="off">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label" for="nhcx_processing_id">NHCX Processing ID</label>
+                            <input class="form-control" name="nhcx_processing_id" id="nhcx_processing_id" placeholder="e.g. 1000004957@hcx" value="" type="text" autocomplete="off">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label" for="nhcx_payer_name">NHCX Payer Name</label>
+                            <input class="form-control" name="nhcx_payer_name" id="nhcx_payer_name" placeholder="Official NHCX payer name" value="" type="text" autocomplete="off">
+                        </div>
+                    </div>
+                </div>
+            </div>
+
             <div class="row mt-3">
                 <div class="col-md-12">
                     <button type="submit" class="btn btn-primary" id="btn_update">Create Record</button>

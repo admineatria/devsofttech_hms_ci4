@@ -1,9 +1,10 @@
 <?php
-$workspaceApiUrl = base_url('nhcx/api/workspace');
-$caseApiBaseUrl  = base_url('nhcx/api/case');
-$isConfigured    = $isConfigured ?? true;
-$bridgeOrigin    = $bridgeOrigin ?? '';
-$csrfTokenName   = csrf_token();
+$workspaceApiUrl     = base_url('nhcx/api/workspace');
+$caseApiBaseUrl      = base_url('nhcx/api/case');
+$mapInsuranceApiUrl  = base_url('nhcx/api/insurance-masters/map');
+$isConfigured        = $isConfigured ?? true;
+$bridgeOrigin        = $bridgeOrigin ?? '';
+$csrfTokenName       = csrf_token();
 ?>
 
 <style>
@@ -178,6 +179,25 @@ $csrfTokenName   = csrf_token();
         background-color: #f1f5f9;
         color: #334155;
         border-color: #cbd5e1;
+    }
+    .nhcx-org-case-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        margin-top: 3px;
+        padding: 2px 7px;
+        border-radius: 6px;
+        font-size: 10.75px;
+        font-weight: 600;
+        background-color: #ecfdf5;
+        color: #065f46;
+        border: 1px solid #a7f3d0;
+        white-space: nowrap;
+    }
+    .nhcx-ws-table .nhcx-ws-create-org-case {
+        font-size: 11.5px;
+        padding: 0.22rem 0.48rem;
+        line-height: 1.3;
     }
 
     .btn-nhcx-teal {
@@ -449,6 +469,59 @@ $csrfTokenName   = csrf_token();
     </div>
 </div>
 
+<!-- Map NHCX Payer to HMIS Insurance Master Modal -->
+<div class="modal fade" id="nhcxMapPayerModal" tabindex="-1" aria-labelledby="nhcxMapPayerModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header py-2 bg-primary-subtle">
+                <h6 class="modal-title fw-bold text-primary" id="nhcxMapPayerModalLabel">
+                    <i class="bi bi-link-45deg me-1"></i>Map NHCX Payer to HMIS Insurance Master
+                </h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body small">
+                <div class="alert alert-info py-2 px-3 mb-3">
+                    <i class="bi bi-info-circle-fill me-1"></i>
+                    This NHCX payer is not yet linked to an HMIS Insurance Master (<code>hc_insurance</code>). Select the matching HMIS insurer once to save the mapping and create the Org. IPD Case.
+                </div>
+                <div class="border rounded p-2 bg-light mb-3">
+                    <div class="row g-1">
+                        <div class="col-6">
+                            <span class="text-muted">NHCX Payer Name:</span>
+                            <div class="fw-semibold text-dark" id="nhcxMapPayerName">—</div>
+                        </div>
+                        <div class="col-6">
+                            <span class="text-muted">Scheme:</span>
+                            <div class="fw-semibold text-dark" id="nhcxMapPayerScheme">—</div>
+                        </div>
+                        <div class="col-6 mt-1">
+                            <span class="text-muted">Payer ID:</span>
+                            <div><code id="nhcxMapPayerId">—</code></div>
+                        </div>
+                        <div class="col-6 mt-1">
+                            <span class="text-muted">Processing ID:</span>
+                            <div><code id="nhcxMapProcessingId">—</code></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="mb-2">
+                    <label for="nhcxMapPayerSelect" class="form-label fw-semibold">HMIS Insurance Master (<code>hc_insurance</code>) <span class="text-danger">*</span></label>
+                    <select class="form-select form-select-sm" id="nhcxMapPayerSelect">
+                        <option value="">-- Select HMIS Insurance Master --</option>
+                    </select>
+                </div>
+                <div id="nhcxMapPayerError" class="alert alert-danger py-2 px-3 d-none mb-0 mt-2"></div>
+            </div>
+            <div class="modal-footer py-2">
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-sm btn-success" id="nhcxMapPayerSubmitBtn">
+                    <i class="bi bi-check2-circle me-1"></i>Save Mapping &amp; Create Org. Case
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
 <!-- Toast Stack -->
 <div id="nhcxWsToastStack" aria-live="polite" aria-atomic="true"></div>
 
@@ -458,6 +531,7 @@ $csrfTokenName   = csrf_token();
 
     var WORKSPACE_API = '<?= esc($workspaceApiUrl, 'js') ?>';
     var CASE_API_BASE = '<?= esc($caseApiBaseUrl, 'js') ?>';
+    var MAP_INSURANCE_API = '<?= esc($mapInsuranceApiUrl, 'js') ?>';
     var CSRF_TOKEN_NAME = '<?= esc($csrfTokenName, 'js') ?>';
 
     var state = {
@@ -475,6 +549,7 @@ $csrfTokenName   = csrf_token();
     var searchDebounce = null;
     var activeController = null;
     var pendingDiscardId = null;
+    var pendingOrgCaseMap = null;
     var rowsByCaseId = {};
 
     function esc(str) {
@@ -666,12 +741,25 @@ $csrfTokenName   = csrf_token();
         var label = (row && row.admission_state_label) ? String(row.admission_state_label) : allowed[stateKey];
         var dateStr = (row && row.admission_state_date) ? String(row.admission_state_date) : '';
         var expAdm = (row && (row.expected_admission_date || row.exp_admission || row.planned_admission_date || row.admission_date)) || '';
+        var ipdNo = (row && row.ipd_no) ? String(row.ipd_no) : '';
+        var orgCase = (row && row.hmis_org_case && typeof row.hmis_org_case === 'object') ? row.hmis_org_case : null;
+
         var subDateHtml = '';
         if (dateStr) {
             subDateHtml += '<div class="nhcx-age-meta">' + esc(dateStr) + '</div>';
         }
         if (expAdm && String(expAdm) !== String(dateStr)) {
             subDateHtml += '<div class="nhcx-age-meta" title="Expected Admission">Exp: ' + esc(expAdm) + '</div>';
+        }
+        if (ipdNo) {
+            subDateHtml += '<div class="nhcx-age-meta text-primary fw-semibold">IPD: ' + esc(ipdNo) + '</div>';
+        }
+        if (orgCase && (orgCase.case_id_code || orgCase.id)) {
+            var orgCode = orgCase.case_id_code || ('#' + orgCase.id);
+            var orgTitle = orgCase.insurance_company_name ? ('HMIS Org Case — ' + orgCase.insurance_company_name) : 'HMIS Org Case linked';
+            subDateHtml += '<div><span class="nhcx-org-case-pill" title="' + esc(orgTitle) + '">' +
+                '<i class="bi bi-folder-check"></i>Org Case: ' + esc(orgCode) +
+            '</span></div>';
         }
 
         return '<div>' +
@@ -789,6 +877,10 @@ $csrfTokenName   = csrf_token();
             }
 
             var primary = resolvePrimaryAction(row);
+            var hasOrgCase = Boolean(row.hmis_org_case && (row.hmis_org_case.id || row.hmis_org_case.case_id_code));
+            var badgeLabelLower = (row.status_badge && row.status_badge.label) ? String(row.status_badge.label).toLowerCase() : '';
+            var isPreauthApproved = (primary && primary.key === 'enhance_view') || (badgeLabelLower.indexOf('pre-auth approved') !== -1);
+
             var actionBtns = '<div class="d-flex flex-wrap align-items-center gap-1">';
             if (primary && caseId !== '') {
                 actionBtns +=
@@ -797,6 +889,14 @@ $csrfTokenName   = csrf_token();
                     ' data-target="' + esc(primary.target) + '"' +
                     ' data-mode="' + esc(primary.mode) + '">' +
                     esc(primary.label) +
+                    '</button>';
+            }
+
+            if (isPreauthApproved && !hasOrgCase && caseId !== '') {
+                actionBtns +=
+                    '<button type="button" class="btn btn-sm btn-outline-success text-nowrap nhcx-ws-create-org-case"' +
+                    ' data-case-id="' + esc(caseId) + '" title="Create HMIS Organization IPD Case">' +
+                    '<i class="bi bi-folder-plus me-1"></i>Create Org. IPD Case' +
                     '</button>';
             }
 
@@ -1185,7 +1285,206 @@ $csrfTokenName   = csrf_token();
                 } else if (window.confirm('Discard eligible case for ' + pName + '?')) {
                     executeDiscard(delId);
                 }
+                return;
             }
+
+            var createOrgBtn = e.target.closest('.nhcx-ws-create-org-case');
+            if (createOrgBtn) {
+                var ocId = createOrgBtn.getAttribute('data-case-id');
+                if (ocId) {
+                    triggerCreateOrgCase(ocId, null, createOrgBtn);
+                }
+            }
+        });
+    }
+
+    function openMapPayerModal(caseId, payload) {
+        pendingOrgCaseMap = {
+            caseId: caseId,
+            payer_id: payload.payer_id || '',
+            processing_id: payload.processing_id || '',
+            payer_name: payload.payer_name || '',
+            scheme_code: payload.scheme_code || ''
+        };
+
+        var nameEl = document.getElementById('nhcxMapPayerName');
+        var schemeEl = document.getElementById('nhcxMapPayerScheme');
+        var payerIdEl = document.getElementById('nhcxMapPayerId');
+        var procIdEl = document.getElementById('nhcxMapProcessingId');
+        var selEl = document.getElementById('nhcxMapPayerSelect');
+        var errEl = document.getElementById('nhcxMapPayerError');
+
+        if (nameEl) nameEl.textContent = pendingOrgCaseMap.payer_name || '—';
+        if (schemeEl) schemeEl.textContent = pendingOrgCaseMap.scheme_code || '—';
+        if (payerIdEl) payerIdEl.textContent = pendingOrgCaseMap.payer_id || '—';
+        if (procIdEl) procIdEl.textContent = pendingOrgCaseMap.processing_id || '—';
+        if (errEl) {
+            errEl.textContent = '';
+            errEl.classList.add('d-none');
+        }
+
+        if (selEl) {
+            var masters = Array.isArray(payload.insurance_masters) ? payload.insurance_masters : [];
+            var opts = '<option value="">-- Select HMIS Insurance Master --</option>';
+            opts += masters.map(function (m) {
+                var label = (m.ins_company_name || ('Insurer #' + m.id)) +
+                    (m.short_name ? ' (' + m.short_name + ')' : '') +
+                    (m.nhcx_payer_id ? ' [Mapped: ' + m.nhcx_payer_id + ']' : '');
+                return '<option value="' + esc(m.id) + '">' + esc(label) + '</option>';
+            }).join('');
+            selEl.innerHTML = opts;
+        }
+
+        var modalEl = document.getElementById('nhcxMapPayerModal');
+        if (modalEl && window.bootstrap && window.bootstrap.Modal) {
+            window.bootstrap.Modal.getOrCreateInstance(modalEl).show();
+        }
+    }
+
+    function triggerCreateOrgCase(caseId, insuranceId, triggerBtn) {
+        var origHtml = triggerBtn ? triggerBtn.innerHTML : '';
+        if (triggerBtn) {
+            triggerBtn.disabled = true;
+            triggerBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Creating...';
+        }
+
+        var token = getCsrfToken();
+        var headers = {
+            'Accept': 'application/json',
+            'Content-Type': 'application/json'
+        };
+        if (token) headers['X-CSRF-TOKEN'] = token;
+
+        var body = {};
+        if (insuranceId !== null && insuranceId !== undefined && String(insuranceId) !== '') {
+            body.insurance_id = Number(insuranceId) || insuranceId;
+        }
+
+        return fetch(CASE_API_BASE + '/' + encodeURIComponent(caseId) + '/create-org-case', {
+            method: 'POST',
+            headers: headers,
+            credentials: 'same-origin',
+            body: JSON.stringify(body)
+        })
+        .then(function (res) {
+            var hdrToken = res.headers.get('X-CSRF-TOKEN') || res.headers.get('x-csrf-token');
+            if (hdrToken) syncCsrfToken(hdrToken);
+            return res.json().then(function (data) {
+                return { ok: res.ok, status: res.status, data: data };
+            });
+        })
+        .then(function (result) {
+            var payload = result.data || {};
+            if (payload.csrf_hash) syncCsrfToken(payload.csrf_hash);
+            if (payload.csrfHash) syncCsrfToken(payload.csrfHash);
+
+            if (payload.status === 'needs_mapping') {
+                openMapPayerModal(caseId, payload);
+                return;
+            }
+
+            if (!result.ok || payload.status === 'error') {
+                showToast('Org. IPD Case Failed', payload.message || ('HTTP ' + result.status), 'danger');
+                return;
+            }
+
+            var modalEl = document.getElementById('nhcxMapPayerModal');
+            if (modalEl && window.bootstrap && window.bootstrap.Modal) {
+                var inst = window.bootstrap.Modal.getInstance(modalEl);
+                if (inst) inst.hide();
+            }
+
+            var oc = payload.org_case || {};
+            var code = oc.case_id_code || (oc.id ? ('#' + oc.id) : '');
+            var msg = payload.already_exists
+                ? ('Org. IPD Case ' + code + ' is already linked — ready for HMIS IPD Admission')
+                : ('Org. IPD Case ' + code + ' created — ready for HMIS IPD Admission');
+            showToast('Org. IPD Case Ready', msg, 'success');
+            fetchWorkspace();
+        })
+        .catch(function () {
+            showToast('Org. IPD Case Failed', 'Network error while creating Org. IPD Case.', 'danger');
+        })
+        .finally(function () {
+            if (triggerBtn) {
+                triggerBtn.disabled = false;
+                triggerBtn.innerHTML = origHtml;
+            }
+        });
+    }
+
+    var mapPayerSubmitBtn = document.getElementById('nhcxMapPayerSubmitBtn');
+    if (mapPayerSubmitBtn) {
+        mapPayerSubmitBtn.addEventListener('click', function () {
+            if (!pendingOrgCaseMap || !pendingOrgCaseMap.caseId) return;
+            var selEl = document.getElementById('nhcxMapPayerSelect');
+            var errEl = document.getElementById('nhcxMapPayerError');
+            var insuranceId = selEl ? selEl.value : '';
+
+            if (!insuranceId) {
+                if (errEl) {
+                    errEl.textContent = 'Please select an HMIS Insurance Master to link with this NHCX Payer.';
+                    errEl.classList.remove('d-none');
+                }
+                return;
+            }
+            if (errEl) errEl.classList.add('d-none');
+
+            var origHtml = mapPayerSubmitBtn.innerHTML;
+            mapPayerSubmitBtn.disabled = true;
+            mapPayerSubmitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Saving...';
+
+            var token = getCsrfToken();
+            var headers = {
+                'Accept': 'application/json',
+                'Content-Type': 'application/json'
+            };
+            if (token) headers['X-CSRF-TOKEN'] = token;
+
+            fetch(MAP_INSURANCE_API, {
+                method: 'POST',
+                headers: headers,
+                credentials: 'same-origin',
+                body: JSON.stringify({
+                    insurance_id: Number(insuranceId) || insuranceId,
+                    nhcx_payer_id: pendingOrgCaseMap.payer_id,
+                    nhcx_processing_id: pendingOrgCaseMap.processing_id,
+                    nhcx_scheme_code: pendingOrgCaseMap.scheme_code,
+                    nhcx_payer_name: pendingOrgCaseMap.payer_name
+                })
+            })
+            .then(function (res) {
+                var hdrToken = res.headers.get('X-CSRF-TOKEN') || res.headers.get('x-csrf-token');
+                if (hdrToken) syncCsrfToken(hdrToken);
+                return res.json().then(function (data) {
+                    return { ok: res.ok, status: res.status, data: data };
+                });
+            })
+            .then(function (result) {
+                var payload = result.data || {};
+                if (payload.csrf_hash) syncCsrfToken(payload.csrf_hash);
+                if (payload.csrfHash) syncCsrfToken(payload.csrfHash);
+
+                if (!result.ok || payload.status === 'error') {
+                    if (errEl) {
+                        errEl.textContent = payload.message || ('Mapping failed (HTTP ' + result.status + ')');
+                        errEl.classList.remove('d-none');
+                    }
+                    return;
+                }
+
+                return triggerCreateOrgCase(pendingOrgCaseMap.caseId, insuranceId, null);
+            })
+            .catch(function () {
+                if (errEl) {
+                    errEl.textContent = 'Network error while saving payer mapping.';
+                    errEl.classList.remove('d-none');
+                }
+            })
+            .finally(function () {
+                mapPayerSubmitBtn.disabled = false;
+                mapPayerSubmitBtn.innerHTML = origHtml;
+            });
         });
     }
 

@@ -23,8 +23,21 @@
                 <tbody>
                     <?php if (! empty($data)) : ?>
                         <?php foreach ($data as $row) : ?>
+                            <?php
+                                $nhcxMapped = ! empty($row->nhcx_enabled) || ! empty($row->nhcx_payer_id);
+                                $nhcxScheme = trim((string) ($row->nhcx_scheme_code ?? ''));
+                                $nhcxPayerId = trim((string) ($row->nhcx_payer_id ?? ''));
+                            ?>
                             <tr>
-                                <td><?= esc($row->ins_company_name ?? '') ?></td>
+                                <td>
+                                    <?= esc($row->ins_company_name ?? '') ?>
+                                    <?php if ($nhcxMapped) : ?>
+                                        <span class="badge bg-success-subtle text-success-emphasis border border-success-subtle ms-1"
+                                              <?php if ($nhcxPayerId !== '') : ?>title="NHCX Payer ID: <?= esc($nhcxPayerId) ?>"<?php endif ?>>
+                                            <i class="bi bi-shield-check me-1"></i>NHCX<?= $nhcxScheme !== '' ? ': ' . esc($nhcxScheme) : '' ?>
+                                        </span>
+                                    <?php endif ?>
+                                </td>
                                 <td><?= esc($row->ins_contact_number ?? '') ?></td>
                                 <td><?= esc($row->opd_fee ?? '') ?></td>
                                 <td><?= esc($row->activestatus ?? '') ?></td>

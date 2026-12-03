@@ -251,6 +251,9 @@ class ReceptionInsurance extends BaseController
             ]);
         }
 
+        // Sync financial/settlement fields to linked HMIS organization_case_master row (non-blocking)
+        $this->syncOrgCaseFromWebhook($event, $record);
+
         return $this->response->setStatusCode(200)->setJSON([
             'status'   => 'ok',
             'ipd_code' => $ipdCode,
@@ -512,6 +515,133 @@ class ReceptionInsurance extends BaseController
             }
         } catch (\Throwable $e) {
             log_message('debug', '[ReceptionInsurance::syncCasesToCache] Skipped cache sync: {msg}', [
+                'msg' => $e->getMessage(),
+            ]);
+        }
+    }
+
+    /**
+     * Non-blocking sync of NHCX webhook financial/settlement updates into the linked
+     * HMIS organization_case_master record (matched by nhcx_claim_id, nhcx_claim_no, or ipd_id via ipd_code).
+     *
+     * @param array<string, mixed> $record
+     */
+    private function syncOrgCaseFromWebhook(string $event, array $record): void
+    {
+        try {
+            if (! $this->db || ! $this->db->tableExists('organization_case_master')) {
+                return;
+            }
+
+            $fields   = $this->db->getFieldNames('organization_case_master') ?? [];
+            $fieldSet = array_flip($fields);
+
+            $claimId = isset($record['claim_id']) && is_numeric($record['claim_id']) ? (int) $record['claim_id'] : 0;
+            $claimNo = trim((string) ($record['claim_no'] ?? ''));
+            $ipdCode = trim((string) ($record['ipd_code'] ?? ''));
+
+            $orgRow = null;
+
+            // 1. Match by nhcx_claim_id
+            if ($orgRow === null && $claimId > 0 && isset($fieldSet['nhcx_claim_id'])) {
+                $row = $this->db->table('organization_case_master')
+                    ->where('nhcx_claim_id', $claimId)
+                    ->orderBy('id', 'DESC')
+                    ->limit(1)
+                    ->get()
+                    ->getRowArray();
+                if (is_array($row)) {
+                    $orgRow = $row;
+                }
+            }
+
+            // 2. Match by nhcx_claim_no
+            if ($orgRow === null && $claimNo !== '' && isset($fieldSet['nhcx_claim_no'])) {
+                $row = $this->db->table('organization_case_master')
+                    ->where('nhcx_claim_no', $claimNo)
+                    ->orderBy('id', 'DESC')
+                    ->limit(1)
+                    ->get()
+                    ->getRowArray();
+                if (is_array($row)) {
+                    $orgRow = $row;
+                }
+            }
+
+            // 3. Match by ipd_id resolved via ipd_master.ipd_code
+            if ($orgRow === null && $ipdCode !== '' && isset($fieldSet['ipd_id']) && $this->db->tableExists('ipd_master')) {
+                $ipdRow = $this->db->table('ipd_master')
+                    ->select('id')
+                    ->where('ipd_code', $ipdCode)
+                    ->orderBy('id', 'DESC')
+                    ->limit(1)
+                    ->get()
+                    ->getRowArray();
+                $ipdId = is_array($ipdRow) ? (int) ($ipdRow['id'] ?? 0) : 0;
+                if ($ipdId > 0) {
+                    $row = $this->db->table('organization_case_master')
+                        ->where('ipd_id', $ipdId)
+                        ->orderBy('id', 'DESC')
+                        ->limit(1)
+                        ->get()
+                        ->getRowArray();
+                    if (is_array($row)) {
+                        $orgRow = $row;
+                    }
+                }
+            }
+
+            if ($orgRow === null || empty($orgRow['id'])) {
+                return;
+            }
+
+            $e           = strtolower(trim($event));
+            $status      = strtolower(trim((string) ($record['status'] ?? '')));
+            $bucket      = strtolower(trim((string) ($record['bucket'] ?? '')));
+            $approvedAmt = (float) ($record['approved_amount'] ?? 0);
+            $paidAmt     = (float) ($record['paid_amount'] ?? 0);
+            $statusLabel = trim((string) ($record['patient_facing_status'] ?? ''));
+            if ($statusLabel === '') {
+                $statusLabel = $status !== '' ? ucwords(str_replace('_', ' ', $status)) : 'Updated';
+            }
+
+            $candidateUpdate = [];
+
+            if ($e === 'nhcx.preauth.decided') {
+                if ($approvedAmt > 0) {
+                    $candidateUpdate['org_approved_amount'] = $approvedAmt;
+                }
+                $candidateUpdate['org_approved_status'] = $statusLabel;
+            } elseif ($e === 'nhcx.claim.decided') {
+                if ($approvedAmt > 0) {
+                    $candidateUpdate['final_approve_amount'] = $approvedAmt;
+                }
+                $candidateUpdate['org_approved_status'] = $statusLabel;
+            }
+
+            if ($e === 'nhcx.payment.received' || $bucket === 'settled') {
+                if ($paidAmt > 0) {
+                    $candidateUpdate['amount_recived'] = $paidAmt;
+                }
+                $candidateUpdate['pay_date_received']   = date('Y-m-d');
+                $candidateUpdate['org_approved_status'] = 'Settled';
+                $candidateUpdate['status']              = 1;
+            }
+
+            $updateData = [];
+            foreach ($candidateUpdate as $col => $val) {
+                if (isset($fieldSet[$col])) {
+                    $updateData[$col] = $val;
+                }
+            }
+
+            if ($updateData !== []) {
+                $this->db->table('organization_case_master')
+                    ->where('id', (int) $orgRow['id'])
+                    ->update($updateData);
+            }
+        } catch (\Throwable $e) {
+            log_message('debug', '[ReceptionInsurance::syncOrgCaseFromWebhook] Skipped org case sync: {msg}', [
                 'msg' => $e->getMessage(),
             ]);
         }
