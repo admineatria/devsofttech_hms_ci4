@@ -96,7 +96,9 @@ class IpdBillingModel extends Model
                 i.admission_type, i.triage_level, i.is_mlc, i.converted_from_type, i.converted_from_code,
                 if((o.id is not null),in_master.short_name,'Direct') as admit_type,
                 o.insurance_no_1 as insurance_no_1,
+                o.insurance_no_2 as insurance_no_2,
                 ipd_doc_list.doc_name as doc_name,
+                i.ipd_status as ipd_status_int,
                 if(i.ipd_status = 1,'Discharged','Admit') as Disstatus,
                 date_format(i.register_date,'%d-%m-%Y') as str_register_date,
                 date_format(i.discharge_date,'%d-%m-%Y') as str_discharge_date,
@@ -116,26 +118,67 @@ class IpdBillingModel extends Model
             $actionHtml = '';
             if ($ipdId > 0) {
                 $panelUrl = base_url('billing/ipd/panel/' . $ipdId);
-                $actionHtml = '<button class="btn btn-sm btn-primary" onclick="load_form_div(\'' . $panelUrl . '\',\'maindiv\',\'IPD Panel\');"><i class="bi bi-eye"></i> View</button>';
+                $actionHtml = '<button type="button" class="btn btn-sm btn-primary text-nowrap px-2" onclick="load_form_div(\'' . $panelUrl . '\',\'maindiv\',\'IPD Panel\');"><i class="bi bi-eye me-1"></i>Open</button>';
             }
             $row['action'] = $actionHtml;
 
             $rawCode = (string) ($row['ipd_code'] ?? '');
             $admType = (string) ($row['admission_type'] ?? 'ipd');
-            $codeBadge = esc($rawCode);
+            $codeBadge = '<span class="fw-bold font-monospace text-dark">' . esc($rawCode) . '</span>';
             if ($admType === 'daycare') {
-                $codeBadge .= ' <span class="badge bg-warning text-dark">Day Care</span>';
+                $codeBadge .= '<br><span class="badge bg-warning text-dark mt-1" style="font-size:10px;">Day Care</span>';
             } elseif ($admType === 'emergency') {
                 $triageLvl = (int) ($row['triage_level'] ?? 0);
                 $badgeColor = $triageLvl === 1 ? 'danger' : ($triageLvl === 2 ? 'warning' : ($triageLvl === 3 ? 'warning text-dark' : 'info text-dark'));
-                $codeBadge .= ' <span class="badge bg-' . $badgeColor . '">ER' . ($triageLvl > 0 ? ' ESI-' . $triageLvl : '') . '</span>';
+                $codeBadge .= '<br><span class="badge bg-' . $badgeColor . ' mt-1" style="font-size:10px;">ER' . ($triageLvl > 0 ? ' ESI-' . $triageLvl : '') . '</span>';
             } elseif (! empty($row['converted_from_type'])) {
-                $codeBadge .= ' <span class="badge bg-secondary" title="Converted from ' . esc($row['converted_from_type']) . ' (' . esc($row['converted_from_code'] ?? '') . ')"><i class="bi bi-arrow-repeat"></i> IPD (from ' . ucfirst(esc($row['converted_from_type'])) . ')</span>';
+                $codeBadge .= '<br><span class="badge bg-secondary mt-1" style="font-size:10px;" title="Converted from ' . esc($row['converted_from_type']) . ' (' . esc($row['converted_from_code'] ?? '') . ')"><i class="bi bi-arrow-repeat"></i> from ' . ucfirst(esc($row['converted_from_type'])) . '</span>';
             }
             if (! empty($row['is_mlc'])) {
-                $codeBadge .= ' <span class="badge bg-danger">MLC</span>';
+                $codeBadge .= ' <span class="badge bg-danger mt-1" style="font-size:10px;">MLC</span>';
             }
             $row['ipd_code'] = $codeBadge;
+
+            $row['p_code'] = '<span class="badge bg-light text-dark border font-monospace" style="font-size:11px;">' . esc($row['p_code'] ?? '') . '</span>';
+            $row['p_fname'] = '<span class="fw-semibold text-dark">' . esc($row['p_fname'] ?? '') . '</span>';
+
+            $payerLabel = trim((string) ($row['admit_type'] ?? 'Direct'));
+            $isDirect = strtolower($payerLabel) === 'direct' || $payerLabel === '';
+            $row['admit_type'] = $isDirect
+                ? '<span class="badge bg-light text-dark border">Direct</span>'
+                : '<span class="badge bg-primary-subtle text-primary-emphasis border border-primary-subtle">' . esc($payerLabel) . '</span>';
+
+            $memId = trim((string) ($row['insurance_no_1'] ?? ''));
+            $claimRef = trim((string) ($row['insurance_no_2'] ?? ''));
+            $claimHtml = '';
+            if ($claimRef !== '') {
+                $claimHtml .= '<div class="font-monospace small fw-semibold text-primary">' . esc($claimRef) . '</div>';
+            }
+            if ($memId !== '') {
+                $claimHtml .= '<div class="font-monospace small text-muted">' . esc($memId) . '</div>';
+            }
+            $row['insurance_no_1'] = $claimHtml !== '' ? $claimHtml : '<span class="text-muted small">—</span>';
+
+            $docName = trim((string) ($row['doc_name'] ?? ''));
+            $row['doc_name'] = $docName !== ''
+                ? '<span class="small fw-semibold text-dark">' . esc($docName) . '</span>'
+                : '<span class="small text-muted fst-italic">—</span>';
+
+            $isDischarged = (int) ($row['ipd_status_int'] ?? 0) === 1;
+            $row['Disstatus'] = $isDischarged
+                ? '<span class="badge bg-success-subtle text-success-emphasis border border-success-subtle"><i class="bi bi-check-circle me-1"></i>Discharged</span>'
+                : '<span class="badge bg-primary-subtle text-primary-emphasis border border-primary-subtle"><i class="bi bi-hospital me-1"></i>Admitted</span>';
+
+            $row['str_register_date'] = '<span class="text-nowrap small">' . esc($row['str_register_date'] ?? '') . '</span>';
+            $disDate = trim((string) ($row['str_discharge_date'] ?? ''));
+            $row['str_discharge_date'] = $disDate !== ''
+                ? '<span class="text-nowrap small">' . esc($disDate) . '</span>'
+                : '<span class="text-muted small">—</span>';
+
+            $disStatusDesc = trim((string) ($row['status_desc'] ?? ''));
+            $row['status_desc'] = $disStatusDesc !== ''
+                ? '<span class="small ' . (stripos($disStatusDesc, 'pending') !== false ? 'text-muted' : 'text-dark') . '">' . esc($disStatusDesc) . '</span>'
+                : '<span class="text-muted small">—</span>';
 
             foreach ($columns as $column) {
                 $item[] = $row[$column] ?? '';
@@ -834,12 +877,22 @@ class IpdBillingModel extends Model
 
         $claimNo = trim((string) ($columns[4]['search']['value'] ?? ''));
         if ($claimNo !== '') {
-            $builder->like('insurance_no_1', $claimNo, 'both');
+            $builder->groupStart()
+                ->like('o.insurance_no_1', $claimNo, 'both')
+                ->orLike('o.insurance_no_2', $claimNo, 'both')
+                ->groupEnd();
         }
 
         $docName = trim((string) ($columns[5]['search']['value'] ?? ''));
         if ($docName !== '') {
             $builder->like('doc_name', $docName, 'both');
+        }
+
+        $statusFilter = trim((string) ($columns[6]['search']['value'] ?? ''));
+        if ($statusFilter === '0' || strtolower($statusFilter) === 'admit') {
+            $builder->where('i.ipd_status', 0);
+        } elseif ($statusFilter === '1' || strtolower($statusFilter) === 'discharged') {
+            $builder->where('i.ipd_status', 1);
         }
 
         $dateFilter = trim((string) ($columns[7]['search']['value'] ?? ''));

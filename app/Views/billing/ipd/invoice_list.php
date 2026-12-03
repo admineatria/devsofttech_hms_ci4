@@ -1,11 +1,21 @@
 <style>
-    
-    .ipd-filters {
-        background: #f8fafc;
+    .ipd-inv-card {
+        background: #fff;
         border: 1px solid #e2e8f0;
-        border-radius: 10px;
-        padding: 12px;
-        margin-bottom: 16px;
+        border-radius: 12px;
+        box-shadow: 0 1px 4px rgba(15, 23, 42, 0.05);
+        overflow: hidden;
+    }
+    .ipd-inv-filters {
+        background: #f8fafc;
+        border-bottom: 1px solid #e2e8f0;
+        padding: 12px 16px;
+    }
+    .ipd-inv-pills .btn {
+        border-radius: 20px !important;
+        font-weight: 600;
+        font-size: 12px;
+        padding: 4px 12px;
     }
     .date-filter-inline {
         display: flex;
@@ -13,94 +23,131 @@
         gap: 8px;
         flex-wrap: nowrap;
     }
-    .date-filter-inline .input-group-text {
-        height: 38px;
-    }
     #native-date-range {
         display: flex;
         align-items: center;
-        gap: 8px;
+        gap: 6px;
         flex-wrap: nowrap;
     }
     .native-date-input {
-        min-width: 150px;
+        min-width: 135px;
         flex: 1 1 0;
     }
+    #ipd-invoice-grid thead tr.ipd-inv-hdr th {
+        background: #f8fafc;
+        color: #475569;
+        font-size: 11px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: .03em;
+        border-bottom: 1px solid #e2e8f0;
+        white-space: nowrap;
+        padding: 9px 8px;
+    }
+    #ipd-invoice-grid thead tr.ipd-inv-search td {
+        background: #fff;
+        padding: 6px 6px;
+        border-bottom: 1px solid #e2e8f0;
+    }
+    #ipd-invoice-grid thead tr.ipd-inv-search input {
+        font-size: 12px;
+        padding: 4px 8px;
+        border-radius: 6px;
+        border-color: #cbd5e1;
+    }
+    #ipd-invoice-grid tbody td {
+        padding: 8px 8px;
+        vertical-align: middle;
+        border-color: #f1f5f9;
+        font-size: 13px;
+    }
+    #ipd-invoice-grid tbody tr:hover {
+        background-color: #f8fafc;
+    }
     @media (max-width: 991.98px) {
-        .date-filter-inline {
-            flex-wrap: wrap;
-        }
-        #native-date-range {
-            width: 100%;
-        }
-        .native-date-input {
-            min-width: 0;
-            width: calc(50% - 4px);
-            flex: 1 1 calc(50% - 4px);
-        }
+        .date-filter-inline { flex-wrap: wrap; }
+        #native-date-range { width: 100%; }
+        .native-date-input { min-width: 0; width: calc(50% - 3px); flex: 1 1 calc(50% - 3px); }
     }
 </style>
 
 <div class="col-md-12">
-    
-    <div class="card">
-        <div class="card-header">
-            <div class="row g-2 align-items-center ipd-filters w-100 m-0">
-                <div class="col-md-6">
+    <div class="ipd-inv-card">
+        <!-- Header Bar -->
+        <div class="card-header bg-white d-flex flex-wrap align-items-center justify-content-between gap-2 py-2 px-3 border-bottom">
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+                <h5 class="mb-0 fw-bold text-dark"><i class="bi bi-archive text-primary me-2"></i>IPD Archive &amp; Invoices (All IPDs)</h5>
+                <span class="small text-muted d-none d-md-inline">Find discharged &amp; historical IPD admissions</span>
+            </div>
+            <div class="ipd-inv-pills d-flex flex-wrap align-items-center gap-1" id="ipdStatusFilterPills">
+                <button type="button" class="btn btn-sm btn-outline-primary active" data-status="">All IPDs</button>
+                <button type="button" class="btn btn-sm btn-outline-primary" data-status="0"><i class="bi bi-hospital me-1"></i>Admitted</button>
+                <button type="button" class="btn btn-sm btn-outline-success" data-status="1"><i class="bi bi-check-circle me-1"></i>Discharged</button>
+            </div>
+        </div>
+
+        <!-- Date Range & Reset Filter Bar -->
+        <div class="ipd-inv-filters">
+            <div class="row g-2 align-items-center">
+                <div class="col-lg-6 col-md-8">
                     <div class="date-filter-inline">
-                        <span class="input-group-text">
-                            <input type="checkbox" id="chk_date" name="chk_date">
-                        </span>
-                        <div id="reportrange" class="form-control flex-grow-1" style="cursor: pointer; min-width: 220px;">
-                            <i class="bi bi-calendar"></i>&nbsp;
-                            <span></span> <b class="caret"></b>
+                        <label class="form-check form-switch d-flex align-items-center gap-2 mb-0 text-nowrap small fw-semibold text-dark" style="cursor:pointer;">
+                            <input class="form-check-input mt-0" type="checkbox" id="chk_date" name="chk_date">
+                            <span>Date Filter</span>
+                        </label>
+                        <div id="reportrange" class="form-control form-control-sm flex-grow-1 bg-white" style="cursor: pointer; min-width: 210px;">
+                            <i class="bi bi-calendar3 text-primary me-1"></i>
+                            <span></span>
                         </div>
                         <div id="native-date-range" class="d-none align-items-center flex-wrap gap-2 flex-grow-1">
-                            <input type="date" id="date_from" class="form-control   native-date-input" aria-label="From date">
-                            <input type="date" id="date_to" class="form-control  native-date-input" aria-label="To date">
+                            <input type="date" id="date_from" class="form-control form-control-sm native-date-input" aria-label="From date">
+                            <input type="date" id="date_to" class="form-control form-control-sm native-date-input" aria-label="To date">
                         </div>
                     </div>
                 </div>
-                <div class="col-md-2">
-                    <select class="form-select" id="ipd_admit_type" name="ipd_admit_type">
-                        <option value="-1">All</option>
-                        <option value="0">Admit</option>
-                        <option value="1">Discharge</option>
+                <div class="col-lg-3 col-md-4">
+                    <select class="form-select form-select-sm" id="ipd_admit_type" name="ipd_admit_type" title="Date filter applies to">
+                        <option value="-1">Date: Admit or Discharge</option>
+                        <option value="0">Date: Admission Date Only</option>
+                        <option value="1">Date: Discharge Date Only</option>
                     </select>
+                </div>
+                <div class="col-lg-3 col-md-12 text-lg-end">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" id="btnIpdArchiveReset">
+                        <i class="bi bi-arrow-counterclockwise me-1"></i>Reset Filters
+                    </button>
                 </div>
             </div>
         </div>
-        <div class="card-body" style="margin: auto;">
-            
+
+        <div class="card-body p-3">
             <div class="alert alert-warning d-none" id="datatable-missing">
                 DataTable plugin is not loaded. Please include jQuery DataTables to enable filtering.
             </div>
-            
-            <div class="table-responsive" style="margin-top: 10px;">
-                <table class="table table-striped table-hover align-middle TableData" id="ipd-invoice-grid" width="100%">
+
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0 TableData" id="ipd-invoice-grid" width="100%">
                     <thead>
-                        <tr>
+                        <tr class="ipd-inv-hdr">
                             <th>IPD Code</th>
-                            <th>Patient Code</th>
-                            <th>Name</th>
-                            <th>Type</th>
-                            <th>Claim No</th>
+                            <th>UHID</th>
+                            <th>Patient Name</th>
+                            <th>Payer</th>
+                            <th>Claim / Member</th>
                             <th>Doctor</th>
                             <th>Status</th>
-                            <th>Registration</th>
+                            <th>Admit Date</th>
                             <th>Discharge</th>
-                            <th>Dis. Status</th>
-                            <th>Action</th>
+                            <th>Outcome</th>
+                            <th class="text-end">Action</th>
                         </tr>
-                    </thead>
-                    <thead>
-                        <tr>
-                            <td><input class="form-control" type="text" data-column="0"></td>
-                            <td><input class="form-control" type="text" data-column="1"></td>
-                            <td><input class="form-control" type="text" data-column="2"></td>
-                            <td><input class="form-control" type="text" data-column="3"></td>
-                            <td><input class="form-control" type="text" data-column="4"></td>
-                            <td><input class="form-control" type="text" data-column="5"></td>
+                        <tr class="ipd-inv-search">
+                            <td><input class="form-control form-control-sm ipd-col-search" type="text" data-column="0" placeholder="IPD code..."></td>
+                            <td><input class="form-control form-control-sm ipd-col-search" type="text" data-column="1" placeholder="UHID..."></td>
+                            <td><input class="form-control form-control-sm ipd-col-search" type="text" data-column="2" placeholder="Patient name..."></td>
+                            <td><input class="form-control form-control-sm ipd-col-search" type="text" data-column="3" placeholder="PMJAY / Direct"></td>
+                            <td><input class="form-control form-control-sm ipd-col-search" type="text" data-column="4" placeholder="Claim / Mem ID"></td>
+                            <td><input class="form-control form-control-sm ipd-col-search" type="text" data-column="5" placeholder="Doctor..."></td>
                             <td></td>
                             <td></td>
                             <td></td>
@@ -135,52 +182,23 @@
             var from = ($('#date_from').val() || '').toString().trim();
             var to = ($('#date_to').val() || '').toString().trim();
 
-            if (from === '' && to !== '') {
-                from = to;
-            }
-            if (to === '' && from !== '') {
-                to = from;
-            }
-            if (from === '' && to === '') {
-                from = startIso;
-                to = endIso;
-            }
-            if (from > to) {
-                var tmp = from;
-                from = to;
-                to = tmp;
-            }
+            if (from === '' && to !== '') from = to;
+            if (to === '' && from !== '') to = from;
+            if (from === '' && to === '') { from = startIso; to = endIso; }
+            if (from > to) { var tmp = from; from = to; to = tmp; }
 
-            return {
-                from: from,
-                to: to
-            };
-        }
-
-        function getActiveRange() {
-            if (dateFilterReady) {
-                return {
-                    from: fmtYmd(start),
-                    to: fmtYmd(end)
-                };
-            }
-
-            return getNativeRange();
+            return { from: from, to: to };
         }
 
         function fmtYmd(dateValue) {
-            if (!dateValue) {
-                return '';
-            }
-            if (typeof dateValue.format === 'function') {
-                return dateValue.format('YYYY-MM-DD');
-            }
+            if (!dateValue) return '';
+            if (typeof dateValue.format === 'function') return dateValue.format('YYYY-MM-DD');
             var txt = String(dateValue || '').trim();
-            if (/^\d{4}-\d{2}-\d{2}/.test(txt)) {
-                return txt.substring(0, 10);
-            }
+            return /^\d{4}-\d{2}-\d{2}/.test(txt) ? txt.substring(0, 10) : '';
+        }
 
-            return '';
+        function getActiveRange() {
+            return dateFilterReady ? { from: fmtYmd(start), to: fmtYmd(end) } : getNativeRange();
         }
 
         if (dateFilterReady) {
@@ -190,7 +208,7 @@
             endIso = end.format('YYYY-MM-DD');
 
             function cb(startDate, endDate) {
-                $('#reportrange span').html(startDate.format('MMMM D, YYYY') + ' - ' + endDate.format('MMMM D, YYYY'));
+                $('#reportrange span').html(startDate.format('DD MMM YYYY') + ' - ' + endDate.format('DD MMM YYYY'));
                 startIso = startDate.format('YYYY-MM-DD');
                 endIso = endDate.format('YYYY-MM-DD');
             }
@@ -218,10 +236,12 @@
 
         var dataTable = $('#ipd-invoice-grid').DataTable({
             order: [[0, 'desc']],
+            orderCellsTop: true,
+            pageLength: 25,
             processing: true,
             serverSide: true,
             columnDefs: [
-                { targets: [10], orderable: false, searchable: false }
+                { targets: [10], orderable: false, searchable: false, className: 'text-end' }
             ],
             ajax: {
                 url: "<?= base_url('billing/ipd/list') ?>",
@@ -230,67 +250,73 @@
                     '<?= csrf_token() ?>': '<?= csrf_hash() ?>'
                 },
                 error: function() {
-                    $('.employee-grid-error').html('No data found in the server');
-                    $('#show_msg').html('<tbody class="employee-grid-error"><tr><th colspan="3">No data found in the server</th></tr></tbody>');
+                    $('#show_msg').html('<div class="alert alert-danger py-2 mb-0 small">Unable to load IPD records from server.</div>');
                 }
             }
         });
 
         $('#ipd-invoice-grid_filter').css('display', 'none');
 
-        $('#chk_date').on('click', function() {
-            if (this.checked) {
+        function applyDateFilter() {
+            if ($('#chk_date').is(':checked')) {
                 var choAdmitType = $('#ipd_admit_type').val();
                 var range = getActiveRange();
-                var dateFirst = range.from;
-                var dateSecond = range.to;
-                dataTable.columns(7).search(dateFirst + '/' + dateSecond + '/' + choAdmitType).draw();
+                dataTable.columns(7).search(range.from + '/' + range.to + '/' + choAdmitType).draw();
             } else {
                 dataTable.columns(7).search('').draw();
             }
-        });
+        }
 
-        $('#ipd_admit_type').change(function() {
+        $('#chk_date').on('change', applyDateFilter);
+        $('#ipd_admit_type').on('change', function() {
             if ($('#chk_date').is(':checked')) {
-                var choAdmitType = $('#ipd_admit_type').val();
-                var range = getActiveRange();
-                var dateFirst = range.from;
-                var dateSecond = range.to;
-                dataTable.columns(7).search(dateFirst + '/' + dateSecond + '/' + choAdmitType).draw();
+                applyDateFilter();
             }
         });
-
         $('#date_from, #date_to').on('change', function() {
-            if (dateFilterReady || !$('#chk_date').is(':checked')) {
-                return;
+            if (!dateFilterReady && $('#chk_date').is(':checked')) {
+                applyDateFilter();
             }
-
-            var choAdmitType = $('#ipd_admit_type').val();
-            var range = getActiveRange();
-            dataTable.columns(7).search(range.from + '/' + range.to + '/' + choAdmitType).draw();
-        });
-
-        $('input[type=text]').on('input', function() {
-            var i = $(this).attr('data-column');
-            var v = $(this).val();
-            dataTable.columns(i).search(v).draw();
         });
 
         $('#reportrange').on('apply.daterangepicker', function(ev, picker) {
-            if (!dateFilterReady) {
-                return;
-            }
-            var dateFirst = picker.startDate.format('YYYY-MM-DD');
-            var dateSecond = picker.endDate.format('YYYY-MM-DD');
+            if (!dateFilterReady) return;
             start = picker.startDate;
             end = picker.endDate;
-            startIso = dateFirst;
-            endIso = dateSecond;
-
+            startIso = start.format('YYYY-MM-DD');
+            endIso = end.format('YYYY-MM-DD');
             if ($('#chk_date').is(':checked')) {
-                var choAdmitType = $('#ipd_admit_type').val();
-                dataTable.columns(7).search(dateFirst + '/' + dateSecond + '/' + choAdmitType).draw();
+                applyDateFilter();
             }
+        });
+
+        // Quick Status Pills (All / Admitted / Discharged)
+        $('#ipdStatusFilterPills button').on('click', function() {
+            $('#ipdStatusFilterPills button').removeClass('active');
+            $(this).addClass('active');
+            var st = String($(this).data('status') ?? '');
+            dataTable.columns(6).search(st).draw();
+        });
+
+        // Debounced per-column search
+        var colSearchTimer = null;
+        $('.ipd-col-search').on('input', function() {
+            var i = $(this).attr('data-column');
+            var v = $(this).val();
+            clearTimeout(colSearchTimer);
+            colSearchTimer = setTimeout(function() {
+                dataTable.columns(i).search(v).draw();
+            }, 220);
+        });
+
+        // Reset All Filters
+        $('#btnIpdArchiveReset').on('click', function() {
+            $('.ipd-col-search').val('');
+            $('#chk_date').prop('checked', false);
+            $('#ipd_admit_type').val('-1');
+            $('#ipdStatusFilterPills button').removeClass('active');
+            $('#ipdStatusFilterPills button[data-status=""]').addClass('active');
+            dataTable.columns().search('').draw();
         });
 
         <?php if (! empty($ipdCode)) : ?>
