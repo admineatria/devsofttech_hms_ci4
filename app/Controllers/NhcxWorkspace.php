@@ -1127,6 +1127,164 @@ class NhcxWorkspace extends BaseController
     }
 
     /**
+     * Route: GET nhcx/api/payers
+     * Proxies GET /api/v3/nhcx/payers from ABDM Bridge and enriches with HMIS hc_insurance mapping state.
+     */
+    public function payersList(): ResponseInterface
+    {
+        $denied = $this->authorizeAccess(true);
+        if ($denied !== null) {
+            return $denied;
+        }
+
+        $params = [
+            'scheme'      => strtoupper(trim((string) ($this->request->getGet('scheme') ?? 'ALL'))),
+            'active_only' => trim((string) ($this->request->getGet('active_only') ?? '1')),
+        ];
+        $q = trim((string) ($this->request->getGet('q') ?? ''));
+        if ($q !== '') {
+            $params['q'] = $q;
+        }
+
+        $path = '/api/v3/nhcx/payers?' . http_build_query($params);
+        $raw  = $this->fetchBridgeJson('GET', $path);
+        if ($raw['status_code'] !== 200 || ! is_array($raw['decoded'])) {
+            return $this->buildProxyResponse($raw['status_code'], $raw['body'], $path);
+        }
+
+        $decoded = $raw['decoded'];
+        $hmisMasters = [];
+        $mappedByPayerId = [];
+
+        try {
+            if ($this->db && $this->db->tableExists('hc_insurance')) {
+                $rows = $this->db->table('hc_insurance')
+                    ->orderBy('ins_company_name', 'ASC')
+                    ->get()
+                    ->getResultArray();
+                foreach ($rows as $row) {
+                    $fmt = $this->formatInsuranceMasterRow($row);
+                    $hmisMasters[] = $fmt;
+                    $pid = strtolower(trim((string) ($fmt['nhcx_payer_id'] ?? '')));
+                    if ($pid !== '') {
+                        $mappedByPayerId[$pid] = [
+                            'id'               => $fmt['id'],
+                            'ins_company_name' => $fmt['ins_company_name'],
+                            'short_name'       => $fmt['short_name'],
+                        ];
+                    }
+                }
+            }
+        } catch (\Throwable $e) {
+            log_message('warning', '[NhcxWorkspace::payersList] Failed loading hc_insurance: {msg}', ['msg' => $e->getMessage()]);
+        }
+
+        $decoded['insurance_masters']  = $hmisMasters;
+        $decoded['mapped_by_payer_id'] = $mappedByPayerId;
+
+        return $this->response
+            ->setStatusCode(200)
+            ->setHeader(csrf_header(), csrf_hash())
+            ->setJSON($decoded);
+    }
+
+    /**
+     * Route: POST nhcx/api/insurance-masters/import
+     * Imports a Bridge NHCX Payer / TPA as a new active record in HMIS hc_insurance (idempotent by nhcx_payer_id).
+     */
+    public function importInsuranceMaster(): ResponseInterface
+    {
+        $denied = $this->authorizeAccess(true);
+        if ($denied !== null) {
+            return $denied;
+        }
+
+        $payload      = $this->readRequestPayload();
+        $payerId      = trim((string) ($payload['payer_id'] ?? $payload['nhcx_payer_id'] ?? ''));
+        $processingId = trim((string) ($payload['processing_id'] ?? $payload['nhcx_processing_id'] ?? $payerId));
+        $payerName    = trim((string) ($payload['payer_name'] ?? $payload['nhcx_payer_name'] ?? ''));
+        $shortName    = trim((string) ($payload['short_name'] ?? ''));
+        $schemeCode   = strtoupper(trim((string) ($payload['scheme_code'] ?? $payload['nhcx_scheme_code'] ?? 'PRIVATE')));
+
+        if ($payerId === '' || $payerName === '') {
+            return $this->jsonError(422, 'payer_id and payer_name are required to import.');
+        }
+
+        try {
+            if (! $this->db || ! $this->db->tableExists('hc_insurance')) {
+                return $this->jsonError(500, 'Insurance master table (hc_insurance) is not available.');
+            }
+
+            $fields   = $this->db->getFieldNames('hc_insurance') ?? [];
+            $fieldSet = array_flip($fields);
+
+            if (isset($fieldSet['nhcx_payer_id'])) {
+                $existing = $this->db->table('hc_insurance')
+                    ->where('nhcx_payer_id', $payerId)
+                    ->get(1)
+                    ->getRowArray();
+                if (is_array($existing)) {
+                    return $this->response
+                        ->setStatusCode(200)
+                        ->setHeader(csrf_header(), csrf_hash())
+                        ->setJSON([
+                            'status'         => 'success',
+                            'already_exists' => true,
+                            'insurance'      => $this->formatInsuranceMasterRow($existing),
+                        ]);
+                }
+            }
+
+            $candidate = [
+                'ins_company_name'        => $payerName,
+                'short_name'              => $shortName !== '' ? substr($shortName, 0, 50) : substr($payerName, 0, 24),
+                'ins_contact_number'      => '',
+                'ins_contact_person_name' => '',
+                'ins_email'               => '',
+                'opd_allowed'             => 1,
+                'opd_credit'              => 1,
+                'cash'                    => 0,
+                'credit'                  => 1,
+                'path_credit'             => 1,
+                'charge_credit'           => 1,
+                'med_credit'              => 1,
+                'active'                  => 1,
+                'nhcx_payer_id'           => $payerId,
+                'nhcx_processing_id'      => $processingId !== '' ? $processingId : $payerId,
+                'nhcx_scheme_code'        => $schemeCode,
+                'nhcx_payer_name'         => $payerName,
+                'nhcx_enabled'            => 1,
+            ];
+
+            $insertData = [];
+            foreach ($candidate as $col => $val) {
+                if (isset($fieldSet[$col])) {
+                    $insertData[$col] = $val;
+                }
+            }
+
+            $this->db->table('hc_insurance')->insert($insertData);
+            $newId   = (int) $this->db->insertID();
+            $created = $this->db->table('hc_insurance')->where('id', $newId)->get(1)->getRowArray() ?? $insertData;
+
+            return $this->response
+                ->setStatusCode(200)
+                ->setHeader(csrf_header(), csrf_hash())
+                ->setJSON([
+                    'status'         => 'success',
+                    'already_exists' => false,
+                    'insurance'      => $this->formatInsuranceMasterRow($created),
+                ]);
+        } catch (\Throwable $e) {
+            log_message('error', '[NhcxWorkspace::importInsuranceMaster] Import failed: {msg}', [
+                'msg' => $e->getMessage(),
+            ]);
+
+            return $this->jsonError(500, 'Unable to import NHCX payer into Insurance Master.');
+        }
+    }
+
+    /**
      * Route: POST nhcx/api/case/(:segment)/create-org-case
      * Creates (or updates existing) HMIS organization_case_master row for a Pre-Auth Approved NHCX case.
      */

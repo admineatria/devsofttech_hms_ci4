@@ -873,6 +873,8 @@ $routes->get('nhcx/api/diagnosis-master', 'NhcxWorkspace::diagnosisMaster');
 $routes->get('nhcx/api/patient-opd-complaints', 'NhcxWorkspace::patientOpdComplaints');
 $routes->get('nhcx/api/insurance-masters', 'NhcxWorkspace::insuranceMasters');
 $routes->post('nhcx/api/insurance-masters/map', 'NhcxWorkspace::mapInsuranceMaster');
+$routes->post('nhcx/api/insurance-masters/import', 'NhcxWorkspace::importInsuranceMaster');
+$routes->get('nhcx/api/payers', 'NhcxWorkspace::payersList');
 $routes->post('nhcx/api/policy/search', 'NhcxWorkspace::policySearch');
 $routes->post('nhcx/api/eligibility/check', 'NhcxWorkspace::eligibilityCheck');
 $routes->get('nhcx/api/case/(:segment)/snapshot', 'NhcxWorkspace::caseSnapshot/$1');
