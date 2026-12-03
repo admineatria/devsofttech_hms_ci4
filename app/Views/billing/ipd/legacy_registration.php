@@ -677,19 +677,24 @@
         <span class="badge bg-light text-secondary border">Clinical Documentation</span>
       </div>
       <div class="desk-card-body">
+        <div id="nhcxPreauthSummaryBanner" class="alert alert-success py-2 px-3 mb-3 small d-none"></div>
         <div class="row g-3">
           <div class="col-md-6">
             <label class="form-label" for="problem">
               <i class="bi bi-file-medical text-primary me-1"></i>Provisional Diagnosis / Chief Reason for Admission:
             </label>
-            <input class="form-control form-control-lg" type="text" id="problem" name="problem" placeholder="e.g. Acute Appendicitis, Senile Cataract RE, Uncontrolled Diabetes, Road Accident Trauma..." />
-            <small class="text-muted d-block mt-1">Primary ICD clinical indication triggering hospital admission.</small>
+            <div class="position-relative">
+              <input class="form-control form-control-lg" type="text" id="problem" name="problem" autocomplete="off" />
+              <div id="ipdProblemDiagMenu" class="list-group shadow-sm d-none position-absolute w-100" style="z-index:1060; max-height:220px; overflow-y:auto; top:100%; left:0;"></div>
+            </div>
+            <small class="text-muted d-block mt-1">Type to search HMIS / ICD-10 Diagnosis Master (Arrow keys + Enter; comma-separated for multiple).</small>
           </div>
           <div class="col-md-6">
             <label class="form-label" for="remark">
               <i class="bi bi-chat-left-text text-primary me-1"></i>Initial Clinical Notes / Presenting Assessment:
             </label>
-            <textarea id="remark" name="remark" class="form-control" rows="3" placeholder="Presenting complaints, vital signs on arrival, known drug allergies, or specific care instructions..."></textarea>
+            <textarea id="remark" name="remark" class="form-control" rows="3"></textarea>
+            <small class="text-muted d-block mt-1">Presenting complaints, vital signs, past history, or approved package notes.</small>
           </div>
         </div>
       </div>
@@ -752,6 +757,31 @@
               <span class="badge bg-light text-dark border p-2"><i class="bi bi-cash me-1"></i>Standard Direct Cash Account</span>
               <input name="optionsRadios_org" id="options_morg2" value="0" type="hidden">
             <?php endif; ?>
+          </div>
+        </div>
+
+        <!-- NHCX / Clinical Flags Row -->
+        <div class="border-top pt-2 mt-2">
+          <div class="small fw-semibold text-primary mb-2">
+            <i class="bi bi-flag me-1"></i>Clinical Flags <span class="text-muted fw-normal">(Synced with NHCX Pre-Auth)</span>
+          </div>
+          <div class="d-flex flex-wrap gap-4 align-items-center">
+            <div class="form-check form-switch mb-0">
+              <input class="form-check-input" type="checkbox" id="ipdFlagAccident" name="flag_accident" value="1">
+              <label class="form-check-label small fw-semibold" for="ipdFlagAccident">RTA / Accident</label>
+            </div>
+            <div class="form-check form-switch mb-0">
+              <input class="form-check-input" type="checkbox" id="ipdFlagSubstance" name="flag_substance" value="1">
+              <label class="form-check-label small fw-semibold" for="ipdFlagSubstance">Alcohol / Substance Abuse</label>
+            </div>
+            <div class="form-check form-switch mb-0">
+              <input class="form-check-input" type="checkbox" id="ipdFlagMlc" value="1">
+              <label class="form-check-label small fw-semibold text-danger" for="ipdFlagMlc">Medico-Legal Case (MLC)</label>
+            </div>
+            <div class="form-check form-switch mb-0">
+              <input class="form-check-input" type="checkbox" id="ipdFlagMaternity" name="flag_maternity" value="1">
+              <label class="form-check-label small fw-semibold" for="ipdFlagMaternity">Maternity</label>
+            </div>
           </div>
         </div>
 
@@ -884,9 +914,10 @@ $(function() {
     $(this).addClass('active');
   });
 
-  // MLC Toggle
+  // MLC Toggle (bidirectional sync with Clinical Flags MLC switch)
   function syncMlcUI() {
     var isMlc = $('input[name="optionsRadios_mlc"]:checked').val() === '1';
+    $('#ipdFlagMlc').prop('checked', isMlc);
     if (isMlc) {
       $('#mlc_details_block').slideDown(200);
     } else {
@@ -894,7 +925,222 @@ $(function() {
     }
   }
   $('.js-mlc-toggle').on('change', syncMlcUI);
+  $('#ipdFlagMlc').on('change', function() {
+    if (this.checked) {
+      $('#options_mlc2').prop('checked', true);
+    } else {
+      $('#options_mlc1').prop('checked', true);
+    }
+    syncMlcUI();
+  });
   syncMlcUI();
+
+  // ---- ICD-10 / HMIS Diagnosis Master Autocomplete on #problem (same as NHCX Wizard) ----
+  (function initIpdDiagnosisAutocomplete() {
+    var $input = $('#problem');
+    var $menu = $('#ipdProblemDiagMenu');
+    if (!$input.length || !$menu.length) return;
+    var diagUrl = '<?= esc(base_url('nhcx/api/diagnosis-master'), 'js') ?>';
+    var items = [];
+    var activeIdx = -1;
+    var timer = null;
+
+    function escHtml(s) {
+      return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+    function hideMenu() {
+      $menu.addClass('d-none').empty();
+      items = [];
+      activeIdx = -1;
+    }
+    function highlight(idx) {
+      var $btns = $menu.find('.list-group-item');
+      $btns.removeClass('active');
+      if (idx >= 0 && idx < $btns.length) {
+        activeIdx = idx;
+        var $el = $btns.eq(idx).addClass('active');
+        if ($el[0] && $el[0].scrollIntoView) $el[0].scrollIntoView({ block: 'nearest' });
+      }
+    }
+    function pickItem(item) {
+      if (!item) return;
+      var label = item.name + (item.icd10_code ? ' [' + item.icd10_code + ']' : '');
+      var cur = $input.val() || '';
+      var lastComma = cur.lastIndexOf(',');
+      var nextVal = lastComma >= 0 ? (cur.slice(0, lastComma + 1) + ' ' + label) : label;
+      $input.val(nextVal.trim());
+      hideMenu();
+      $input.focus();
+    }
+    function renderMenu(list) {
+      items = Array.isArray(list) ? list : [];
+      activeIdx = -1;
+      if (!items.length) { hideMenu(); return; }
+      var html = items.map(function(it, i) {
+        return '<button type="button" class="list-group-item list-group-item-action py-1 px-2 small d-flex justify-content-between align-items-center" data-idx="' + i + '">' +
+          '<span>' + escHtml(it.name) + '</span>' +
+          (it.icd10_code ? '<span class="badge bg-info-subtle text-info-emphasis border ms-2">' + escHtml(it.icd10_code) + '</span>' : '') +
+        '</button>';
+      }).join('');
+      $menu.html(html).removeClass('d-none');
+    }
+    $input.on('input', function() {
+      var cur = $input.val() || '';
+      var seg = cur.slice(cur.lastIndexOf(',') + 1).trim();
+      clearTimeout(timer);
+      if (seg.length < 2) { hideMenu(); return; }
+      timer = setTimeout(function() {
+        fetch(diagUrl + '?q=' + encodeURIComponent(seg), { headers: { 'Accept': 'application/json' }, credentials: 'same-origin' })
+          .then(function(r) { return r.ok ? r.json() : null; })
+          .then(function(d) { if (d && d.items) renderMenu(d.items); })
+          .catch(function() {});
+      }, 220);
+    });
+    $input.on('keydown', function(e) {
+      if ($menu.hasClass('d-none') || !items.length) return;
+      if (e.key === 'ArrowDown') { e.preventDefault(); highlight(activeIdx + 1 >= items.length ? 0 : activeIdx + 1); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); highlight(activeIdx - 1 < 0 ? items.length - 1 : activeIdx - 1); }
+      else if (e.key === 'Enter' && activeIdx >= 0) { e.preventDefault(); pickItem(items[activeIdx]); }
+      else if (e.key === 'Escape') { hideMenu(); }
+    });
+    $menu.on('mousedown', '.list-group-item', function(e) {
+      e.preventDefault();
+      var idx = Number($(this).attr('data-idx'));
+      if (!isNaN(idx) && items[idx]) pickItem(items[idx]);
+    });
+    $(document).on('click', function(e) {
+      if (!$(e.target).closest('#problem, #ipdProblemDiagMenu').length) hideMenu();
+    });
+  })();
+
+  // ---- Auto-prefill Treating Doctor(s), Diagnosis, Clinical Notes, Clinical Flags & Admission Mode from NHCX Pre-Auth ----
+  (function prefillFromNhcxPreauth() {
+    var nhcxClaimId = <?= (int) ($case_master[0]->nhcx_claim_id ?? 0) ?>;
+    if (!nhcxClaimId) return;
+    var snapUrl = '<?= esc(base_url('nhcx/api/case'), 'js') ?>/' + encodeURIComponent(nhcxClaimId) + '/snapshot';
+
+    function normName(s) {
+      return String(s || '').toLowerCase().replace(/^dr\.?\s+/i, '').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+    }
+
+    fetch(snapUrl, { headers: { 'Accept': 'application/json' }, credentials: 'same-origin' })
+      .then(function(r) { return r.ok ? r.json() : null; })
+      .then(function(snap) {
+        if (!snap || snap.status === 'error') return;
+        var cf = snap.clinical_flags || {};
+        var q = cf.questionnaire || snap.questionnaire || {};
+        var claim = snap.claim || {};
+        var preauth = snap.preauth || {};
+
+        // 1. Pre-select Treating Doctor(s) from snap.care_team
+        var careTeam = Array.isArray(snap.care_team) ? snap.care_team : [];
+        var docNames = careTeam.map(function(d) { return normName(d.doctor_name || d.name || ''); }).filter(Boolean);
+        if (docNames.length) {
+          var matchedAny = false;
+          $('#doctorListWrapper .doctor-item').each(function() {
+            var $item = $(this);
+            var itemName = normName($item.find('span.fw-semibold').text());
+            if (!itemName) return;
+            var hit = docNames.some(function(dn) {
+              return dn === itemName || dn.indexOf(itemName) !== -1 || itemName.indexOf(dn) !== -1;
+            });
+            if (hit) {
+              $item.find('.js-doc-check').prop('checked', true);
+              $item.addClass('selected');
+              matchedAny = true;
+            }
+          });
+          if (matchedAny) {
+            var $first = $('#doctorListWrapper .doctor-item.selected').first();
+            if ($first.length && $first[0].scrollIntoView) $first[0].scrollIntoView({ block: 'nearest' });
+          }
+        }
+
+        // 2. Pre-fill Provisional Diagnosis (#problem)
+        if (!String($('#problem').val() || '').trim()) {
+          var diagParts = [];
+          if (Array.isArray(snap.diagnoses) && snap.diagnoses.length) {
+            snap.diagnoses.forEach(function(d) {
+              var desc = String(d.description || d.name || '').trim();
+              var code = String(d.icd10_code || '').trim();
+              if (desc) diagParts.push(code ? (desc + ' [' + code + ']') : desc);
+            });
+          }
+          if (!diagParts.length && q.provisional_diagnosis) {
+            diagParts.push(String(q.provisional_diagnosis).trim());
+          }
+          if (!diagParts.length && Array.isArray(snap.lines) && snap.lines.length) {
+            var firstProc = String(snap.lines[0].item_name || snap.lines[0].procedure || '').trim();
+            if (firstProc) diagParts.push(firstProc);
+          }
+          if (diagParts.length) {
+            $('#problem').val(diagParts.join(', '));
+          }
+        }
+
+        // 3. Pre-fill Initial Clinical Notes (#remark)
+        if (!String($('#remark').val() || '').trim()) {
+          var noteLines = [];
+          var compList = Array.isArray(cf.complaints) && cf.complaints.length
+            ? cf.complaints.map(function(c) {
+                var txt = String(c.complaint || '').trim();
+                var meta = [c.duration, c.onset].filter(Boolean).join(', ');
+                return txt ? (meta ? txt + ' (' + meta + ')' : txt) : '';
+              }).filter(Boolean).join('; ')
+            : String(cf.complaint || '').trim();
+          if (compList) noteLines.push('Chief Complaints: ' + compList);
+
+          var vitals = [];
+          if (q.temp || q.temperature) vitals.push('Temp: ' + (q.temp || q.temperature));
+          if (q.pulse || q.pulse_rate) vitals.push('Pulse: ' + (q.pulse || q.pulse_rate));
+          if (q.bp || q.blood_pressure) vitals.push('BP: ' + (q.bp || q.blood_pressure));
+          if (q.spo2) vitals.push('SpO2: ' + q.spo2 + '%');
+          if (vitals.length) noteLines.push('Vitals: ' + vitals.join(', '));
+
+          if (q.past_medical_history) noteLines.push('Past History: ' + String(q.past_medical_history).trim());
+          if (q.clinical_findings) noteLines.push('Findings: ' + String(q.clinical_findings).trim());
+          if (Array.isArray(snap.lines) && snap.lines.length) {
+            var pkgTxt = snap.lines.map(function(l) {
+              return (l.item_code ? '[' + l.item_code + '] ' : '') + (l.item_name || l.procedure || '');
+            }).filter(Boolean).join(', ');
+            if (pkgTxt) noteLines.push('Approved Package(s): ' + pkgTxt);
+          }
+          if (noteLines.length) $('#remark').val(noteLines.join('\n'));
+        }
+
+        // 4. Show compact Approved Package(s) summary strip in Section 4
+        if (Array.isArray(snap.lines) && snap.lines.length) {
+          var apprAmt = Number(preauth.approved_amount || claim.preauth_approved_total || 0);
+          var pkgSummary = snap.lines.map(function(l) {
+            return (l.item_code ? '<code>' + l.item_code + '</code> ' : '') + String(l.item_name || l.procedure || '');
+          }).join(' &middot; ');
+          $('#nhcxPreauthSummaryBanner').html(
+            '<i class="bi bi-shield-check me-1"></i><strong>Synced from NHCX Pre-Auth:</strong> ' + pkgSummary +
+            (apprAmt > 0 ? ' <span class="badge bg-success ms-2">Sanctioned: ₹' + apprAmt.toLocaleString('en-IN') + '</span>' : '')
+          ).removeClass('d-none');
+        }
+
+        // 5. Sync Clinical Flags & MLC switch
+        $('#ipdFlagAccident').prop('checked', Boolean(cf.accident || cf.flag_accident));
+        $('#ipdFlagSubstance').prop('checked', Boolean(cf.substance || cf.flag_substance));
+        $('#ipdFlagMaternity').prop('checked', Boolean(cf.maternity || cf.flag_maternity));
+        var isMlcFlag = Boolean(cf.mlc || cf.flag_mlc);
+        $('#ipdFlagMlc').prop('checked', isMlcFlag);
+        if (isMlcFlag) {
+          $('#options_mlc2').prop('checked', true);
+          syncMlcUI();
+        }
+
+        // 6. Auto-select Admission Category from NHCX admission_type
+        var admType = String(cf.admission_type || '').toLowerCase();
+        if (admType.indexOf('emerg') !== -1) {
+          $('.adm-type-card[data-type="emergency"]').trigger('click');
+        } else if (admType.indexOf('day') !== -1) {
+          $('.adm-type-card[data-type="daycare"]').trigger('click');
+        }
+      })
+      .catch(function() {});
+  })();
 
   // Doctor Filter Search
   $('#docFilterInput').on('keyup input', function() {
