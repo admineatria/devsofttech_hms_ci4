@@ -2258,8 +2258,22 @@ class NhcxWorkspace extends BaseController
                 return $ts !== false ? date('Y-m-d', $ts) : '';
             };
 
-            $ipdByCodeCache = [];
-            $patientIdCache = [];
+            $ipdByCodeCache  = [];
+            $patientIdCache  = [];
+            $uhidByPidCache  = [];
+
+            $findUhidByPid = function (int $pid) use (&$uhidByPidCache, $hasPatientMaster, $pmHasId, $pmHasUhid): string {
+                if ($pid <= 0 || ! $hasPatientMaster || ! $pmHasId || ! $pmHasUhid) {
+                    return '';
+                }
+                if (array_key_exists($pid, $uhidByPidCache)) {
+                    return $uhidByPidCache[$pid];
+                }
+                $pRow = $this->db->table('patient_master')->select('p_code')->where('id', $pid)->limit(1)->get()->getRowArray();
+                $uhidByPidCache[$pid] = trim((string) ($pRow['p_code'] ?? ''));
+
+                return $uhidByPidCache[$pid];
+            };
 
             $findIpdByCode = function (string $code) use (&$ipdByCodeCache, $ipdSelect, $ipdFieldSet, $hasIpdId): ?array {
                 if ($code === '' || ! isset($ipdFieldSet['ipd_code'])) {
@@ -2379,9 +2393,13 @@ class NhcxWorkspace extends BaseController
 
                 $ipdRow      = null;
                 $rowIpdCode  = trim((string) ($row['ipd_no'] ?? $row['ipd_admission_number'] ?? $row['ipd_code'] ?? ''));
+                $pId         = 0;
 
                 if ($rowIpdCode !== '') {
                     $ipdRow = $findIpdByCode($rowIpdCode);
+                    if (is_array($ipdRow)) {
+                        $pId = (int) ($ipdRow['p_id'] ?? 0);
+                    }
                 }
 
                 if ($ipdRow === null) {
@@ -2427,6 +2445,19 @@ class NhcxWorkspace extends BaseController
                                 }
                             }
                         }
+                    }
+                }
+
+                // Backfill authoritative HMIS UHID (patient_master.p_code) into Patient column
+                if ($pId <= 0 && ! empty($row['hmis_org_case']['p_id'])) {
+                    $pId = (int) $row['hmis_org_case']['p_id'];
+                }
+                if ($pId > 0) {
+                    $hmisUhid = $findUhidByPid($pId);
+                    $curUhid  = trim((string) ($row['uhid'] ?? ''));
+                    if ($hmisUhid !== '' && ($curUhid === '' || stripos($curUhid, 'PAT-') === 0)) {
+                        $row['uhid']              = $hmisUhid;
+                        $row['hmis_patient_uhid'] = $hmisUhid;
                     }
                 }
 
