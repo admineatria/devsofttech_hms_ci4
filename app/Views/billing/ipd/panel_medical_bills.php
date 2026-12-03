@@ -122,6 +122,10 @@ $csrfHash = csrf_hash();
     }
 
     function ipdMedicalBillsUpdateDashboardCards(s) {
+        if (typeof window.ipdUpdateKpiCards === 'function') {
+            window.ipdUpdateKpiCards(s);
+            return;
+        }
         var orangeCard = document.querySelector('.ipd-summary-card.orange');
         if (orangeCard) {
             var spans = orangeCard.querySelectorAll('span');

@@ -197,8 +197,29 @@ class Ipd extends BaseController
         // Keep billing snapshot fresh on every panel open (legacy behavior parity).
         $this->recalculateIpdBillingSafely($ipdId, 'panel.open');
         $panelData = $this->ipdModel->getIpdPanelInfo($ipdId);
+        $panelData['nhcx_org_case'] = $this->loadNhcxOrgCaseForIpd($panelData['ipd_info'] ?? null, $ipdId);
 
         return view('billing/ipd/panel', $panelData);
+    }
+
+    private function loadNhcxOrgCaseForIpd($ipdInfo, int $ipdId): ?array
+    {
+        try {
+            if (! $this->db->tableExists('organization_case_master')) {
+                return null;
+            }
+            $caseId = (int) ($ipdInfo->case_id ?? 0);
+            $qb = $this->db->table('organization_case_master');
+            if ($caseId > 0) {
+                $row = $qb->where('id', $caseId)->get(1)->getRowArray();
+            } else {
+                $row = $qb->where('ipd_id', $ipdId)->orderBy('id', 'DESC')->get(1)->getRowArray();
+            }
+
+            return is_array($row) ? $row : null;
+        } catch (\Throwable $e) {
+            return null;
+        }
     }
 
     public function admit()
@@ -743,6 +764,7 @@ class Ipd extends BaseController
             $panelData['ayushman_specialities'] = $this->ipdModel->getAyushmanSpecialities();
             $panelData['all_package_options'] = $this->ipdModel->getAllPackageOptions();
             $panelData['ayushman_checklist_items'] = $this->ipdModel->getAyushmanChecklistForIpd($ipdId);
+            $panelData['nhcx_org_case'] = $this->loadNhcxOrgCaseForIpd($panelData['ipd_info'] ?? null, $ipdId);
 
             return view('billing/ipd/panel_package', $panelData);
         }

@@ -10,6 +10,12 @@ $isAyushmanCase = strpos($caseLabel, 'ayushman') !== false || strpos($caseLabel,
 $ayushmanCollapseClass = $isAyushmanCase ? 'accordion-collapse collapse show' : 'accordion-collapse collapse';
 $ayushmanButtonClass = $isAyushmanCase ? 'accordion-button' : 'accordion-button collapsed';
 $ayushmanChecklistItems = $ayushman_checklist_items ?? [];
+$nhcxOrg = is_array($nhcx_org_case ?? null) ? $nhcx_org_case : [];
+$nhcxClaimId = (int) ($nhcxOrg['nhcx_claim_id'] ?? 0);
+$nhcxClaimNo = trim((string) ($nhcxOrg['nhcx_claim_no'] ?? ($ipd->insurance_no_2 ?? '')));
+$nhcxOrgStatus = trim((string) ($nhcxOrg['org_approved_status'] ?? ($ipd->org_approved_status ?? 'Under Process')));
+$nhcxOrgApprAmt = (float) ($nhcxOrg['org_approved_amount'] ?? ($ipd->org_approved_amount ?? 0));
+$isNhcxCase = $nhcxClaimId > 0 || $nhcxClaimNo !== '';
 ?>
 
 <style>
@@ -51,9 +57,49 @@ $ayushmanChecklistItems = $ayushman_checklist_items ?? [];
     }
 </style>
 
-<div class="card border-top border-3 border-danger">
-    <div class="card-header">
-        <strong>IPD Package</strong>
+<?php if ($isNhcxCase) : ?>
+<!-- Live NHCX / PMJAY Claim & Approved Package Sync Card -->
+<div class="card border-0 shadow-sm mb-3" style="border-left: 4px solid #0d6efd !important;" id="ipdNhcxSyncCard">
+    <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2 py-2">
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+            <span class="fw-bold text-primary"><i class="bi bi-shield-check me-1"></i>NHCX / PMJAY Live Pre-Auth &amp; Claim Status</span>
+            <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle font-monospace"><?= esc($nhcxClaimNo !== '' ? $nhcxClaimNo : ('Claim #' . $nhcxClaimId)) ?></span>
+            <span class="badge bg-success-subtle text-success-emphasis border border-success-subtle" id="ipdNhcxStatusBadge">
+                <?= esc($nhcxOrgStatus) ?><?= $nhcxOrgApprAmt > 0 ? ' · ₹' . number_format($nhcxOrgApprAmt, 0) : '' ?>
+            </span>
+        </div>
+        <div class="d-flex align-items-center gap-2">
+            <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" id="btnIpdNhcxRefresh" onclick="ipdLoadNhcxSnapshot()">
+                <i class="bi bi-arrow-clockwise me-1"></i>Sync Bridge
+            </button>
+            <button type="button" class="btn btn-sm btn-primary py-0 px-2" onclick="load_form('<?= base_url('nhcx/workspace') ?>','NHCX / PMJAY Workspace')">
+                <i class="bi bi-box-arrow-up-right me-1"></i>Open NHCX Workspace
+            </button>
+        </div>
+    </div>
+    <div class="card-body py-2 px-3">
+        <!-- Lifecycle Checklist Strip -->
+        <div class="d-flex flex-wrap gap-2 mb-2" id="ipdNhcxLifecycleStrip">
+            <span class="badge bg-success-subtle text-success-emphasis border border-success-subtle"><i class="bi bi-check-circle-fill me-1"></i>Eligibility</span>
+            <span class="badge bg-light text-dark border" id="nhcxStepKyc"><i class="bi bi-hourglass-split me-1"></i>ABDM M1 KYC</span>
+            <span class="badge <?= (int) ($ipd->preauth_send ?? 0) === 1 ? 'bg-success-subtle text-success-emphasis border border-success-subtle' : 'bg-light text-dark border' ?>" id="nhcxStepPreauth"><i class="bi bi-send-check me-1"></i>Pre-Auth</span>
+            <span class="badge bg-light text-dark border" id="nhcxStepDocs"><i class="bi bi-paperclip me-1"></i>Docs</span>
+            <span class="badge bg-primary-subtle text-primary-emphasis border border-primary-subtle"><i class="bi bi-hospital me-1"></i>IPD: <?= esc($ipd->ipd_code ?? '') ?></span>
+            <span class="badge <?= (int) ($ipd->ipd_status ?? 0) === 1 ? 'bg-success-subtle text-success-emphasis border border-success-subtle' : 'bg-light text-muted border' ?>"><i class="bi bi-box-arrow-right me-1"></i><?= (int) ($ipd->ipd_status ?? 0) === 1 ? 'Discharged' : 'Admitted' ?></span>
+            <span class="badge bg-light text-muted border" id="nhcxStepClaim"><i class="bi bi-file-earmark-check me-1"></i>Final Claim</span>
+        </div>
+        <!-- Approved NHCX Packages with 1-Click Import -->
+        <div id="ipdNhcxPackagesArea" class="small text-muted">
+            <span class="spinner-border spinner-border-sm text-primary me-1"></span>Checking sanctioned NHCX package(s) from ABDM Bridge...
+        </div>
+    </div>
+</div>
+<?php endif; ?>
+
+<div class="card border-0 shadow-sm">
+    <div class="card-header bg-white d-flex justify-content-between align-items-center py-2">
+        <strong class="text-dark"><i class="bi bi-box-seam text-primary me-1"></i>IPD Package</strong>
+        <span class="small text-muted">Applied packages are included in the IPD bill</span>
     </div>
     <div class="card-body">
         <div class="table-responsive mb-3">
@@ -205,8 +251,14 @@ $ayushmanChecklistItems = $ayushman_checklist_items ?? [];
                             <div class="col-md-3">
                                 <label class="form-label">Approval Status</label>
                                 <select class="form-select form-select-sm" id="ayushman_org_status">
-                                    <?php $currentOrgStatus = trim((string) ($ipd->org_approved_status ?? 'Under Process')); ?>
-                                    <?php foreach (['Under Process', 'Query', 'Approved', 'Deny'] as $statusLabel) : ?>
+                                    <?php
+                                    $currentOrgStatus = trim((string) ($ipd->org_approved_status ?? 'Under Process'));
+                                    $statusOptions = ['Under Process', 'Pre-Auth Approved', 'Query', 'Approved', 'Deny'];
+                                    if ($currentOrgStatus !== '' && ! in_array($currentOrgStatus, $statusOptions, true)) {
+                                        $statusOptions[] = $currentOrgStatus;
+                                    }
+                                    ?>
+                                    <?php foreach ($statusOptions as $statusLabel) : ?>
                                         <option value="<?= esc($statusLabel) ?>" <?= $currentOrgStatus === $statusLabel ? 'selected' : '' ?>><?= esc($statusLabel) ?></option>
                                     <?php endforeach; ?>
                                 </select>
@@ -799,5 +851,177 @@ $ayushmanChecklistItems = $ayushman_checklist_items ?? [];
 
     <?php if ($isAyushmanCase) : ?>
     ipdAyushmanSearch();
+    <?php endif; ?>
+
+    <?php if ($isNhcxCase) : ?>
+    var ipdNhcxClaimId = <?= (int) $nhcxClaimId ?>;
+    var ipdNhcxClaimNo = <?= json_encode($nhcxClaimNo) ?>;
+    var ipdNhcxSnapshotBase = <?= json_encode(base_url('nhcx/api/case')) ?>;
+    var ipdNhcxExistingNames = <?= json_encode(array_values(array_map(static fn ($r) => strtolower(trim((string) ($r->package_name ?? ''))), $ipd_packages ?? []))) ?>;
+
+    function ipdNhcxEsc(v) {
+        return String(v === null || v === undefined ? '' : v)
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
+    function ipdLoadNhcxSnapshot() {
+        var area = document.getElementById('ipdNhcxPackagesArea');
+        var btn = document.getElementById('btnIpdNhcxRefresh');
+        if (!area) return;
+
+        if (!ipdNhcxClaimId) {
+            area.innerHTML = '<div class="text-muted"><i class="bi bi-info-circle me-1"></i>Linked via Service/Claim Ref <code>' + ipdNhcxEsc(ipdNhcxClaimNo) + '</code>. Open NHCX Workspace for full Bridge sync.</div>';
+            return;
+        }
+
+        if (btn) {
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Syncing...';
+        }
+        area.innerHTML = '<span class="spinner-border spinner-border-sm text-primary me-1"></span>Fetching live pre-auth snapshot &amp; sanctioned packages from ABDM Bridge...';
+
+        fetch(ipdNhcxSnapshotBase + '/' + ipdNhcxClaimId + '/snapshot', {
+            headers: { 'X-Requested-With': 'XMLHttpRequest' }
+        })
+        .then(function(r) {
+            return r.text().then(function(txt) {
+                var data = null;
+                try { data = JSON.parse(txt); } catch (e) {}
+                return { ok: r.ok, status: r.status, data: data };
+            });
+        })
+        .then(function(res) {
+            if (!res.ok || !res.data || res.data.error) {
+                var errMsg = (res.data && (res.data.error || res.data.message)) || ('ABDM Bridge returned HTTP ' + res.status);
+                area.innerHTML = '<div class="alert alert-warning py-1 px-2 mb-0 small d-flex align-items-center justify-content-between gap-2">'
+                    + '<span><i class="bi bi-exclamation-triangle-fill me-1"></i>' + ipdNhcxEsc(errMsg) + '. Showing local HMIS Org. Case status — click <strong>Sync Bridge</strong> to retry.</span>'
+                    + '</div>';
+                return;
+            }
+
+            var snap = res.data.snapshot || res.data.data || res.data;
+            var claim = snap.claim || {};
+            var badge = snap.status_badge || {};
+            var lines = Array.isArray(snap.lines) ? snap.lines : [];
+            var docs = Array.isArray(snap.documents) ? snap.documents : [];
+            var apprAmt = parseFloat(claim.approved_amount || claim.claimed_amount || 0) || 0;
+
+            var statusBadgeEl = document.getElementById('ipdNhcxStatusBadge');
+            if (statusBadgeEl && badge.label) {
+                statusBadgeEl.textContent = badge.label + (apprAmt > 0 ? (' · ₹' + Math.round(apprAmt).toLocaleString('en-IN')) : '');
+            }
+
+            var kycEl = document.getElementById('nhcxStepKyc');
+            if (kycEl) {
+                var kycDone = !!(claim.preauth_verified || claim.abha_number || claim.patient_verified);
+                kycEl.className = 'badge ' + (kycDone ? 'bg-success-subtle text-success-emphasis border border-success-subtle' : 'bg-light text-dark border');
+                kycEl.innerHTML = '<i class="bi ' + (kycDone ? 'bi-check-circle-fill' : 'bi-hourglass-split') + ' me-1"></i>ABDM M1 KYC';
+            }
+
+            var preauthEl = document.getElementById('nhcxStepPreauth');
+            if (preauthEl) {
+                var preauthApproved = String(claim.status || badge.label || '').toLowerCase().indexOf('approv') >= 0;
+                preauthEl.className = 'badge ' + (preauthApproved ? 'bg-success-subtle text-success-emphasis border border-success-subtle' : 'bg-warning-subtle text-warning-emphasis border border-warning-subtle');
+                preauthEl.innerHTML = '<i class="bi ' + (preauthApproved ? 'bi-check-circle-fill' : 'bi-send-check') + ' me-1"></i>' + ipdNhcxEsc(badge.label || 'Pre-Auth');
+            }
+
+            var docsEl = document.getElementById('nhcxStepDocs');
+            if (docsEl) {
+                docsEl.className = 'badge ' + (docs.length > 0 ? 'bg-success-subtle text-success-emphasis border border-success-subtle' : 'bg-light text-dark border');
+                docsEl.innerHTML = '<i class="bi bi-paperclip me-1"></i>Docs (' + docs.length + ')';
+            }
+
+            var claimEl = document.getElementById('nhcxStepClaim');
+            if (claimEl && String(claim.claim_type || claim.use || '').toLowerCase() === 'claim') {
+                claimEl.className = 'badge bg-success-subtle text-success-emphasis border border-success-subtle';
+                claimEl.innerHTML = '<i class="bi bi-check-circle-fill me-1"></i>Final Claim';
+            }
+
+            // Soft-sync local Ayushman checklist checkboxes if present
+            if (document.getElementById('ayushman_preauth_send')) {
+                document.getElementById('ayushman_preauth_send').checked = true;
+            }
+            if (docs.length > 0 && document.getElementById('ayushman_doc_recd')) {
+                document.getElementById('ayushman_doc_recd').checked = true;
+            }
+
+            if (!lines.length) {
+                area.innerHTML = '<div class="text-muted"><i class="bi bi-info-circle me-1"></i>No procedure line items returned in NHCX snapshot yet.</div>';
+                return;
+            }
+
+            var html = '<div class="fw-semibold text-dark mb-1" style="font-size:12px;"><i class="bi bi-bag-check text-success me-1"></i>Sanctioned NHCX Package(s) — 1-Click Import to IPD Bill:</div>'
+                + '<div class="table-responsive"><table class="table table-sm table-bordered align-middle mb-0" style="font-size:12px;">'
+                + '<thead class="table-light"><tr><th>Code</th><th>Procedure / Package Name</th><th class="text-end" style="width:110px;">Sanctioned (₹)</th><th class="text-end" style="width:155px;">Action</th></tr></thead><tbody>';
+
+            lines.forEach(function(ln, idx) {
+                var code = String(ln.item_code || ln.code || ln.procedure_code || '').trim();
+                var name = String(ln.item_name || ln.name || ln.procedure_name || 'NHCX Procedure').trim();
+                var spec = String(ln.category || ln.speciality || '').trim();
+                var amt = parseFloat(ln.approved_amount || ln.total_price || ln.unit_price || ln.amount || 0) || 0;
+                var fullTitle = code ? ('[' + code + '] ' + name) : name;
+                var alreadyAdded = ipdNhcxExistingNames.some(function(ex) {
+                    return (code && ex.indexOf(code.toLowerCase()) >= 0) || ex.indexOf(name.toLowerCase()) >= 0;
+                });
+
+                html += '<tr>'
+                    + '<td><code>' + ipdNhcxEsc(code || 'PKG') + '</code></td>'
+                    + '<td><strong>' + ipdNhcxEsc(name) + '</strong>' + (spec ? (' <span class="badge bg-light text-muted border">' + ipdNhcxEsc(spec) + '</span>') : '') + '</td>'
+                    + '<td class="text-end fw-semibold">₹' + amt.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '</td>'
+                    + '<td class="text-end">'
+                    + (alreadyAdded
+                        ? '<span class="badge bg-success-subtle text-success-emphasis border border-success-subtle"><i class="bi bi-check2 me-1"></i>In IPD Bill</span>'
+                        : '<button type="button" class="btn btn-sm btn-success py-0 px-2" data-idx="' + idx + '" onclick="ipdImportNhcxPackage(this)" data-code="' + ipdNhcxEsc(code) + '" data-name="' + ipdNhcxEsc(fullTitle) + '" data-amount="' + amt + '" data-spec="' + ipdNhcxEsc(spec) + '"><i class="bi bi-plus-circle me-1"></i>Import to IPD Bill</button>')
+                    + '</td></tr>';
+            });
+            html += '</tbody></table></div>';
+            area.innerHTML = html;
+        })
+        .catch(function(err) {
+            area.innerHTML = '<div class="alert alert-warning py-1 px-2 mb-0 small"><i class="bi bi-wifi-off me-1"></i>Unable to reach ABDM Bridge (' + ipdNhcxEsc(err && err.message ? err.message : 'network error') + '). Click <strong>Sync Bridge</strong> to retry.</div>';
+        })
+        .finally(function() {
+            if (btn) {
+                btn.disabled = false;
+                btn.innerHTML = '<i class="bi bi-arrow-clockwise me-1"></i>Sync Bridge';
+            }
+        });
+    }
+
+    function ipdImportNhcxPackage(btnEl) {
+        if (!btnEl) return;
+        var code = btnEl.getAttribute('data-code') || '';
+        var name = btnEl.getAttribute('data-name') || 'NHCX Package';
+        var amount = parseFloat(btnEl.getAttribute('data-amount') || '0') || 0;
+        var spec = btnEl.getAttribute('data-spec') || '';
+
+        btnEl.disabled = true;
+        btnEl.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Adding...';
+
+        var payload = {};
+        payload[ipdPackageCsrfName] = ipdPackageCsrfHash;
+        payload.package_id = 1;
+        payload.package_name = name;
+        payload.input_amount = amount;
+        payload.comment = 'NHCX Approved Package | Claim: ' + (ipdNhcxClaimNo || ('#' + ipdNhcxClaimId)) + (code ? (' | Ayushman Code: ' + code) : '') + (spec ? (' | ' + spec) : '');
+
+        $.post(ipdPackageBaseUrl + 'billing/ipd/package/add/' + ipdPackageIpdId, payload, function(resp) {
+            if (resp && resp.ok) {
+                ipdPackageReload();
+                return;
+            }
+            alert((resp && resp.error) ? resp.error : 'Unable to import NHCX package');
+            btnEl.disabled = false;
+            btnEl.innerHTML = '<i class="bi bi-plus-circle me-1"></i>Import to IPD Bill';
+        }, 'json').fail(function(xhr) {
+            var msg = (xhr && xhr.responseJSON && xhr.responseJSON.error) ? xhr.responseJSON.error : 'Unable to import NHCX package';
+            alert(msg);
+            btnEl.disabled = false;
+            btnEl.innerHTML = '<i class="bi bi-plus-circle me-1"></i>Import to IPD Bill';
+        });
+    }
+
+    ipdLoadNhcxSnapshot();
     <?php endif; ?>
 </script>
