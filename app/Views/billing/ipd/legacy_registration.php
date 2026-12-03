@@ -700,84 +700,34 @@
       </div>
     </div>
 
-    <!-- 5. Medico-Legal (MLC) & Financial Billing Category -->
+    <!-- 5. Clinical Flags & Medico-Legal (MLC) -->
     <div class="desk-card">
       <div class="desk-card-header">
         <h5 class="card-title text-dark">
-          <i class="bi bi-shield-lock-fill text-primary"></i>5. Medico-Legal (MLC) &amp; Billing Classification
+          <i class="bi bi-flag-fill text-primary"></i>5. Clinical Flags &amp; Medico-Legal (MLC)
         </h5>
-        <span class="badge bg-light text-secondary border">Administrative &amp; Statutory Compliance</span>
+        <span class="badge bg-light text-secondary border">Statutory &amp; NHCX Compliance</span>
       </div>
       <div class="desk-card-body">
-        <div class="row g-3 align-items-center mb-2">
-          <!-- MLC Switch -->
-          <div class="col-md-6">
-            <label class="form-label d-block">Medico-Legal Status (MLC):</label>
-            <div class="d-flex gap-3 align-items-center">
-              <div class="form-check form-check-inline">
-                <input class="form-check-input js-mlc-toggle" type="radio" name="optionsRadios_mlc" id="options_mlc1" value="0" checked="checked">
-                <label class="form-check-label fw-semibold" for="options_mlc1">Non-MLC (General Medical / Surgical)</label>
-              </div>
-              <div class="form-check form-check-inline">
-                <input class="form-check-input js-mlc-toggle" type="radio" name="optionsRadios_mlc" id="options_mlc2" value="1">
-                <label class="form-check-label fw-bold text-danger" for="options_mlc2">
-                  <i class="bi bi-shield-exclamation me-1"></i>MLC (Medico-Legal Case)
-                </label>
-              </div>
-            </div>
+        <div class="d-flex flex-wrap gap-4 align-items-center">
+          <div class="form-check form-switch mb-0">
+            <input class="form-check-input" type="checkbox" id="ipdFlagAccident" name="flag_accident" value="1">
+            <label class="form-check-label fw-semibold" for="ipdFlagAccident">RTA / Accident</label>
           </div>
-
-          <!-- Billing Category -->
-          <div class="col-md-6">
-            <label class="form-label d-block">Billing / Financial Classification:</label>
-            <?php if (!empty($case_master)): ?>
-              <div class="d-flex gap-3 align-items-center">
-                <div class="form-check form-check-inline">
-                  <input class="form-check-input" name="optionsRadios_org" id="options_org1" value="0" type="radio">
-                  <label class="form-check-label" for="options_org1">Direct Cash</label>
-                </div>
-                <div class="form-check form-check-inline">
-                  <input class="form-check-input" name="optionsRadios_org" id="options_morg2" value="<?= esc($case_master[0]->id ?? 0) ?>" type="radio" checked="checked">
-                  <label class="form-check-label fw-bold text-success" for="options_morg2">
-                    <i class="bi bi-building-check me-1"></i>Organization Credit: <?= esc($case_master[0]->case_id_code ?? '') ?>
-                    <?php if (!empty($case_master[0]->nhcx_claim_no) || !empty($case_master[0]->nhcx_claim_id)): ?>
-                      <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle font-monospace ms-1">
-                        <?= esc(!empty($case_master[0]->nhcx_claim_no) ? $case_master[0]->nhcx_claim_no : ('#' . (int) $case_master[0]->nhcx_claim_id)) ?>
-                      </span>
-                      <?php if (!empty($case_master[0]->org_approved_status)): ?>
-                        <span class="badge bg-success-subtle text-success-emphasis border border-success-subtle ms-1">
-                          <?= esc($case_master[0]->org_approved_status) ?><?= (float) ($case_master[0]->org_approved_amount ?? 0) > 0 ? ' · ₹' . number_format((float) $case_master[0]->org_approved_amount, 0) : '' ?>
-                        </span>
-                      <?php endif; ?>
-                    <?php endif; ?>
-                  </label>
-                </div>
-              </div>
-            <?php else: ?>
-              <span class="badge bg-light text-dark border p-2"><i class="bi bi-cash me-1"></i>Standard Direct Cash Account</span>
-              <input name="optionsRadios_org" id="options_morg2" value="0" type="hidden">
-            <?php endif; ?>
+          <div class="form-check form-switch mb-0">
+            <input class="form-check-input" type="checkbox" id="ipdFlagSubstance" name="flag_substance" value="1">
+            <label class="form-check-label fw-semibold" for="ipdFlagSubstance">Alcohol / Substance Abuse</label>
           </div>
-        </div>
-
-        <!-- NHCX / Clinical Flags Row -->
-        <div class="border-top pt-2 mt-2">
-          <div class="small fw-semibold text-primary mb-2">
-            <i class="bi bi-flag me-1"></i>Clinical Flags <span class="text-muted fw-normal">(Synced with NHCX Pre-Auth)</span>
+          <div class="form-check form-switch mb-0">
+            <input type="hidden" name="optionsRadios_mlc" value="0">
+            <input class="form-check-input js-mlc-toggle" type="checkbox" id="options_mlc2" name="optionsRadios_mlc" value="1">
+            <label class="form-check-label fw-bold text-danger" for="options_mlc2">
+              <i class="bi bi-shield-exclamation me-1"></i>Medico-Legal Case (MLC)
+            </label>
           </div>
-          <div class="d-flex flex-wrap gap-4 align-items-center">
-            <div class="form-check form-switch mb-0">
-              <input class="form-check-input" type="checkbox" id="ipdFlagAccident" name="flag_accident" value="1">
-              <label class="form-check-label small fw-semibold" for="ipdFlagAccident">RTA / Accident</label>
-            </div>
-            <div class="form-check form-switch mb-0">
-              <input class="form-check-input" type="checkbox" id="ipdFlagSubstance" name="flag_substance" value="1">
-              <label class="form-check-label small fw-semibold" for="ipdFlagSubstance">Alcohol / Substance Abuse</label>
-            </div>
-            <div class="form-check form-switch mb-0">
-              <input class="form-check-input" type="checkbox" id="ipdFlagMaternity" name="flag_maternity" value="1">
-              <label class="form-check-label small fw-semibold" for="ipdFlagMaternity">Maternity</label>
-            </div>
+          <div class="form-check form-switch mb-0">
+            <input class="form-check-input" type="checkbox" id="ipdFlagMaternity" name="flag_maternity" value="1">
+            <label class="form-check-label fw-semibold" for="ipdFlagMaternity">Maternity</label>
           </div>
         </div>
 
@@ -802,6 +752,45 @@
             </div>
           </div>
         </div>
+      </div>
+    </div>
+
+    <!-- 6. Billing / Financial Classification -->
+    <div class="desk-card">
+      <div class="desk-card-header">
+        <h5 class="card-title text-dark">
+          <i class="bi bi-wallet2 text-primary"></i>6. Billing / Financial Classification
+        </h5>
+        <span class="badge bg-light text-secondary border">Cash / Cashless Account</span>
+      </div>
+      <div class="desk-card-body">
+        <?php if (!empty($case_master)): ?>
+          <div class="d-flex flex-wrap gap-4 align-items-center">
+            <div class="form-check form-check-inline mb-0">
+              <input class="form-check-input" name="optionsRadios_org" id="options_org1" value="0" type="radio">
+              <label class="form-check-label fw-semibold" for="options_org1"><i class="bi bi-cash me-1"></i>Direct Cash</label>
+            </div>
+            <div class="form-check form-check-inline mb-0">
+              <input class="form-check-input" name="optionsRadios_org" id="options_morg2" value="<?= esc($case_master[0]->id ?? 0) ?>" type="radio" checked="checked">
+              <label class="form-check-label fw-bold text-success" for="options_morg2">
+                <i class="bi bi-building-check me-1"></i>Organization Credit: <?= esc($case_master[0]->case_id_code ?? '') ?>
+                <?php if (!empty($case_master[0]->nhcx_claim_no) || !empty($case_master[0]->nhcx_claim_id)): ?>
+                  <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle font-monospace ms-1">
+                    <?= esc(!empty($case_master[0]->nhcx_claim_no) ? $case_master[0]->nhcx_claim_no : ('#' . (int) $case_master[0]->nhcx_claim_id)) ?>
+                  </span>
+                  <?php if (!empty($case_master[0]->org_approved_status)): ?>
+                    <span class="badge bg-success-subtle text-success-emphasis border border-success-subtle ms-1">
+                      <?= esc($case_master[0]->org_approved_status) ?><?= (float) ($case_master[0]->org_approved_amount ?? 0) > 0 ? ' · ₹' . number_format((float) $case_master[0]->org_approved_amount, 0) : '' ?>
+                    </span>
+                  <?php endif; ?>
+                <?php endif; ?>
+              </label>
+            </div>
+          </div>
+        <?php else: ?>
+          <span class="badge bg-light text-dark border p-2"><i class="bi bi-cash me-1"></i>Standard Direct Cash Account</span>
+          <input name="optionsRadios_org" id="options_morg2" value="0" type="hidden">
+        <?php endif; ?>
       </div>
     </div>
 
@@ -912,7 +901,7 @@ $(function() {
 
   // MLC Toggle
   function syncMlcUI() {
-    var isMlc = $('input[name="optionsRadios_mlc"]:checked').val() === '1';
+    var isMlc = $('#options_mlc2').is(':checked');
     if (isMlc) {
       $('#mlc_details_block').slideDown(200);
     } else {
