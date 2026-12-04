@@ -50,6 +50,7 @@ $remarkText        = (string) ($ipd->remark ?? '');
 $canEditAdmission = (bool) ($can_edit_admission ?? false);
 $formId = 'ipd-admission-form-' . (int) ($ipd->id ?? 0);
 $alertId = 'ipd-admission-alert-' . (int) ($ipd->id ?? 0);
+$modalId = 'ipdEditAdmissionModal_' . (int) ($ipd->id ?? 0);
 ?>
 <style>
     .ipd-adm-card {
@@ -94,6 +95,24 @@ $alertId = 'ipd-admission-alert-' . (int) ($ipd->id ?? 0);
         gap: 6px;
     }
 </style>
+
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+    <div>
+        <h6 class="mb-0 fw-bold text-dark"><i class="bi bi-card-checklist text-primary me-1"></i>Admission Overview</h6>
+        <small class="text-muted">Patient demographics, stay summary &amp; treating team</small>
+    </div>
+    <div>
+        <?php if ($canEditAdmission) : ?>
+            <button type="button" class="btn btn-sm btn-primary px-3" data-bs-toggle="modal" data-bs-target="#<?= esc($modalId) ?>">
+                <i class="bi bi-pencil-square me-1"></i>Edit Admission
+            </button>
+        <?php else : ?>
+            <span class="badge bg-light text-muted border py-2 px-2" title="Requires billing.ipd.admission.edit permission">
+                <i class="bi bi-lock-fill me-1"></i>Read-Only
+            </span>
+        <?php endif; ?>
+    </div>
+</div>
 
 <div class="row g-3" id="ipd-admission-wrap-<?= (int) ($ipd->id ?? 0) ?>">
     <div class="col-xl-4 col-md-6">
@@ -144,6 +163,9 @@ $alertId = 'ipd-admission-alert-' . (int) ($ipd->id ?? 0);
                 <?php if ($problemText !== '') : ?>
                     <div class="ipd-adm-kv"><span class="k">Diagnosis / Problem</span><span class="v"><?= esc($problemText) ?></span></div>
                 <?php endif; ?>
+                <?php if ($remarkText !== '') : ?>
+                    <div class="ipd-adm-kv"><span class="k">Remark</span><span class="v fw-normal text-muted"><?= esc($remarkText) ?></span></div>
+                <?php endif; ?>
                 <div class="pt-2">
                     <div class="small text-muted mb-1">Assigned Treating Doctors</div>
                     <?php if (! empty($doctorSummary)) : ?>
@@ -162,119 +184,123 @@ $alertId = 'ipd-admission-alert-' . (int) ($ipd->id ?? 0);
 </div>
 
 <?php if ($canEditAdmission) : ?>
-<div class="card border-0 shadow-sm mt-3" style="border-radius:10px; border:1px solid #e2e8f0 !important;">
-    <div class="card-header bg-white d-flex flex-wrap align-items-center justify-content-between gap-2 py-2 px-3" style="border-bottom:1px solid #e2e8f0;">
-        <div>
-            <strong class="text-dark"><i class="bi bi-pencil-square text-primary me-2"></i>Edit Admission Details</strong>
-            <span class="small text-muted ms-2">Update timing, MLC mode, department, referral, treating doctors &amp; clinical notes</span>
-        </div>
-    </div>
-    <div class="card-body p-3">
-        <div id="<?= esc($alertId) ?>"></div>
+<div class="modal fade" id="<?= esc($modalId) ?>" tabindex="-1" aria-labelledby="<?= esc($modalId) ?>Label" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content border-0 shadow">
+            <div class="modal-header bg-light py-2 px-3">
+                <div>
+                    <h5 class="modal-title fw-bold mb-0" id="<?= esc($modalId) ?>Label">
+                        <i class="bi bi-pencil-square text-primary me-2"></i>Edit Admission Details
+                    </h5>
+                    <small class="text-muted">Update timing, MLC mode, department, referral, treating doctors &amp; clinical notes</small>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form id="<?= esc($formId) ?>" action="<?= site_url('billing/ipd/panel/' . (int) ($ipd->id ?? 0) . '/admission') ?>" method="post">
+                <div class="modal-body p-3">
+                    <div id="<?= esc($alertId) ?>"></div>
 
-        <form id="<?= esc($formId) ?>" action="<?= site_url('billing/ipd/panel/' . (int) ($ipd->id ?? 0) . '/admission') ?>" method="post">
-            <div class="ipd-adm-sec-title"><i class="bi bi-1-circle-fill text-primary"></i>Timing, Mode &amp; Department</div>
-            <div class="row g-3 mb-3">
-                <div class="col-lg-2 col-md-6">
-                    <label class="form-label small fw-semibold mb-1">Admission Date</label>
-                    <input type="date" name="register_date" class="form-control form-control-sm" value="<?= esc($registerDateInput) ?>" required>
-                </div>
-                <div class="col-lg-2 col-md-6">
-                    <label class="form-label small fw-semibold mb-1">Admission Time</label>
-                    <input type="time" name="reg_time" class="form-control form-control-sm" value="<?= esc($regTimeInput) ?>" step="60" required>
-                </div>
-                <div class="col-lg-2 col-md-6">
-                    <label class="form-label small fw-semibold d-block mb-1">Admission Mode</label>
-                    <div class="btn-group btn-group-sm w-100" role="group">
-                        <input class="btn-check" type="radio" name="case_type" id="case_type_non_mlc_<?= (int) ($ipd->id ?? 0) ?>" value="0" <?= (int) ($ipd->case_type ?? 0) !== 1 ? 'checked' : '' ?>>
-                        <label class="btn btn-outline-secondary" for="case_type_non_mlc_<?= (int) ($ipd->id ?? 0) ?>">NON MLC</label>
-                        <input class="btn-check" type="radio" name="case_type" id="case_type_mlc_<?= (int) ($ipd->id ?? 0) ?>" value="1" <?= (int) ($ipd->case_type ?? 0) === 1 ? 'checked' : '' ?>>
-                        <label class="btn btn-outline-danger" for="case_type_mlc_<?= (int) ($ipd->id ?? 0) ?>">MLC</label>
+                    <div class="ipd-adm-sec-title"><i class="bi bi-1-circle-fill text-primary"></i>Timing, Mode &amp; Department</div>
+                    <div class="row g-3 mb-3">
+                        <div class="col-lg-2 col-md-6">
+                            <label class="form-label small fw-semibold mb-1">Admission Date</label>
+                            <input type="date" name="register_date" class="form-control form-control-sm" value="<?= esc($registerDateInput) ?>" required>
+                        </div>
+                        <div class="col-lg-2 col-md-6">
+                            <label class="form-label small fw-semibold mb-1">Admission Time</label>
+                            <input type="time" name="reg_time" class="form-control form-control-sm" value="<?= esc($regTimeInput) ?>" step="60" required>
+                        </div>
+                        <div class="col-lg-2 col-md-6">
+                            <label class="form-label small fw-semibold d-block mb-1">Admission Mode</label>
+                            <div class="btn-group btn-group-sm w-100" role="group">
+                                <input class="btn-check" type="radio" name="case_type" id="case_type_non_mlc_<?= (int) ($ipd->id ?? 0) ?>" value="0" <?= (int) ($ipd->case_type ?? 0) !== 1 ? 'checked' : '' ?>>
+                                <label class="btn btn-outline-secondary" for="case_type_non_mlc_<?= (int) ($ipd->id ?? 0) ?>">NON MLC</label>
+                                <input class="btn-check" type="radio" name="case_type" id="case_type_mlc_<?= (int) ($ipd->id ?? 0) ?>" value="1" <?= (int) ($ipd->case_type ?? 0) === 1 ? 'checked' : '' ?>>
+                                <label class="btn btn-outline-danger" for="case_type_mlc_<?= (int) ($ipd->id ?? 0) ?>">MLC</label>
+                            </div>
+                        </div>
+                        <div class="col-lg-3 col-md-6">
+                            <label class="form-label small fw-semibold mb-1">Department</label>
+                            <select name="dept_id" class="form-select form-select-sm">
+                                <option value="0">Select Department</option>
+                                <?php foreach ($departments as $department) : ?>
+                                    <option value="<?= (int) ($department->iId ?? 0) ?>" <?= (int) ($department->iId ?? 0) === (int) ($ipd->dept_id ?? 0) ? 'selected' : '' ?>><?= esc($department->vName ?? '') ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                        <div class="col-lg-3 col-md-12">
+                            <label class="form-label small fw-semibold mb-1">Referred By</label>
+                            <input type="hidden" name="refer_by" id="refer_by" value="<?= (int) ($ipd->refer_by ?? 0) ?>">
+                            <input class="form-control form-control-sm" id="refer_by_search" list="refer_by_options" placeholder="Type to search referral" autocomplete="off"
+                                value="<?= esc($referByName !== 'Not set' ? $referByName : '') ?>">
+                            <datalist id="refer_by_options">
+                                <?php foreach ($referMaster as $refer) : ?>
+                                    <option value="<?= esc(trim((string) (($refer->title ?? '') . ' ' . ($refer->f_name ?? '')))) ?>" data-id="<?= (int) ($refer->id ?? 0) ?>"></option>
+                                <?php endforeach; ?>
+                            </datalist>
+                        </div>
+                    </div>
+
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                        <div class="ipd-adm-sec-title mb-0"><i class="bi bi-2-circle-fill text-primary"></i>Assigned Treating Doctors</div>
+                        <input type="text" class="form-control form-control-sm" style="max-width: 240px;" id="ipdAdmDocFilter_<?= (int) ($ipd->id ?? 0) ?>" placeholder="Filter doctors...">
+                    </div>
+                    <div class="border rounded-3 p-2 bg-light-subtle mb-3" style="max-height: 190px; overflow-y: auto;">
+                        <div class="row g-2" id="ipdAdmDocGrid_<?= (int) ($ipd->id ?? 0) ?>">
+                            <?php foreach ($availableDoctors as $doctor) : ?>
+                                <div class="col-xl-4 col-lg-6 col-md-6 ipd-adm-doc-item">
+                                    <label class="form-check d-flex gap-2 align-items-center bg-white border rounded px-2 py-1 mb-0" style="cursor:pointer;">
+                                        <input class="form-check-input mt-0" type="checkbox" name="doc_id[]" value="<?= (int) ($doctor->id ?? 0) ?>" <?= in_array((int) ($doctor->id ?? 0), $selectedDoctorIds, true) ? 'checked' : '' ?>>
+                                        <span class="form-check-label small text-truncate"><?= esc($doctor->DocSpecName ?? $doctor->p_fname ?? '') ?></span>
+                                    </label>
+                                </div>
+                            <?php endforeach; ?>
+                            <?php if (empty($availableDoctors)) : ?>
+                                <div class="col-12 text-muted small">No active doctors available.</div>
+                            <?php endif; ?>
+                        </div>
+                    </div>
+
+                    <div class="ipd-adm-sec-title"><i class="bi bi-3-circle-fill text-primary"></i>Next of Kin / Attendant Contact</div>
+                    <div class="row g-2 mb-3">
+                        <div class="col-lg-3 col-md-6">
+                            <label class="form-label small fw-semibold mb-1">Contact Name</label>
+                            <input type="text" name="contact_person_Name" class="form-control form-control-sm" maxlength="50" value="<?= esc($contactPersonName) ?>" placeholder="Name of contact person">
+                        </div>
+                        <div class="col-lg-3 col-md-6">
+                            <label class="form-label small fw-semibold mb-1">Relation</label>
+                            <input type="text" name="relation" class="form-control form-control-sm" maxlength="50" value="<?= esc($contactRelation) ?>" placeholder="e.g. Father, Spouse">
+                        </div>
+                        <div class="col-lg-3 col-md-6">
+                            <label class="form-label small fw-semibold mb-1">Primary Phone</label>
+                            <input type="text" name="P_mobile1" class="form-control form-control-sm" maxlength="50" value="<?= esc($contactMobile1) ?>" placeholder="Primary mobile">
+                        </div>
+                        <div class="col-lg-3 col-md-6">
+                            <label class="form-label small fw-semibold mb-1">Alternate Phone</label>
+                            <input type="text" name="P_mobile2" class="form-control form-control-sm" maxlength="50" value="<?= esc($contactMobile2) ?>" placeholder="Secondary mobile">
+                        </div>
+                    </div>
+
+                    <div class="ipd-adm-sec-title"><i class="bi bi-4-circle-fill text-primary"></i>Clinical Diagnosis &amp; Remarks</div>
+                    <div class="row g-2">
+                        <div class="col-lg-6 col-md-12">
+                            <label class="form-label small fw-semibold mb-1">Problem / Provisional Diagnosis</label>
+                            <input type="text" name="problem" class="form-control form-control-sm" maxlength="200" value="<?= esc($problemText) ?>" placeholder="Presenting problem or ICD-10 diagnosis">
+                        </div>
+                        <div class="col-lg-6 col-md-12">
+                            <label class="form-label small fw-semibold mb-1">Clinical / Billing Remark</label>
+                            <textarea name="remark" class="form-control form-control-sm" rows="2" placeholder="Additional remarks"><?= esc($remarkText) ?></textarea>
+                        </div>
                     </div>
                 </div>
-                <div class="col-lg-3 col-md-6">
-                    <label class="form-label small fw-semibold mb-1">Department</label>
-                    <select name="dept_id" class="form-select form-select-sm">
-                        <option value="0">Select Department</option>
-                        <?php foreach ($departments as $department) : ?>
-                            <option value="<?= (int) ($department->iId ?? 0) ?>" <?= (int) ($department->iId ?? 0) === (int) ($ipd->dept_id ?? 0) ? 'selected' : '' ?>><?= esc($department->vName ?? '') ?></option>
-                        <?php endforeach; ?>
-                    </select>
+                <div class="modal-footer bg-light py-2">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-sm btn-primary px-3">
+                        <i class="bi bi-check2-circle me-1"></i>Save Admission Changes
+                    </button>
                 </div>
-                <div class="col-lg-3 col-md-12">
-                    <label class="form-label small fw-semibold mb-1">Referred By</label>
-                    <input type="hidden" name="refer_by" id="refer_by" value="<?= (int) ($ipd->refer_by ?? 0) ?>">
-                    <input class="form-control form-control-sm" id="refer_by_search" list="refer_by_options" placeholder="Type to search referral" autocomplete="off"
-                        value="<?= esc($referByName !== 'Not set' ? $referByName : '') ?>">
-                    <datalist id="refer_by_options">
-                        <?php foreach ($referMaster as $refer) : ?>
-                            <option value="<?= esc(trim((string) (($refer->title ?? '') . ' ' . ($refer->f_name ?? '')))) ?>" data-id="<?= (int) ($refer->id ?? 0) ?>"></option>
-                        <?php endforeach; ?>
-                    </datalist>
-                </div>
-            </div>
-
-            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
-                <div class="ipd-adm-sec-title mb-0"><i class="bi bi-2-circle-fill text-primary"></i>Assigned Treating Doctors</div>
-                <input type="text" class="form-control form-control-sm" style="max-width: 240px;" id="ipdAdmDocFilter_<?= (int) ($ipd->id ?? 0) ?>" placeholder="Filter doctors...">
-            </div>
-            <div class="border rounded-3 p-2 bg-light-subtle mb-3" style="max-height: 190px; overflow-y: auto;">
-                <div class="row g-2" id="ipdAdmDocGrid_<?= (int) ($ipd->id ?? 0) ?>">
-                    <?php foreach ($availableDoctors as $doctor) : ?>
-                        <div class="col-xl-4 col-lg-6 col-md-6 ipd-adm-doc-item">
-                            <label class="form-check d-flex gap-2 align-items-center bg-white border rounded px-2 py-1 mb-0" style="cursor:pointer;">
-                                <input class="form-check-input mt-0" type="checkbox" name="doc_id[]" value="<?= (int) ($doctor->id ?? 0) ?>" <?= in_array((int) ($doctor->id ?? 0), $selectedDoctorIds, true) ? 'checked' : '' ?>>
-                                <span class="form-check-label small text-truncate"><?= esc($doctor->DocSpecName ?? $doctor->p_fname ?? '') ?></span>
-                            </label>
-                        </div>
-                    <?php endforeach; ?>
-                    <?php if (empty($availableDoctors)) : ?>
-                        <div class="col-12 text-muted small">No active doctors available.</div>
-                    <?php endif; ?>
-                </div>
-            </div>
-
-            <div class="ipd-adm-sec-title"><i class="bi bi-3-circle-fill text-primary"></i>Next of Kin / Attendant Contact</div>
-            <div class="row g-2 mb-3">
-                <div class="col-lg-3 col-md-6">
-                    <label class="form-label small fw-semibold mb-1">Contact Name</label>
-                    <input type="text" name="contact_person_Name" class="form-control form-control-sm" maxlength="50" value="<?= esc($contactPersonName) ?>" placeholder="Name of contact person">
-                </div>
-                <div class="col-lg-3 col-md-6">
-                    <label class="form-label small fw-semibold mb-1">Relation</label>
-                    <input type="text" name="relation" class="form-control form-control-sm" maxlength="50" value="<?= esc($contactRelation) ?>" placeholder="e.g. Father, Spouse">
-                </div>
-                <div class="col-lg-3 col-md-6">
-                    <label class="form-label small fw-semibold mb-1">Primary Phone</label>
-                    <input type="text" name="P_mobile1" class="form-control form-control-sm" maxlength="50" value="<?= esc($contactMobile1) ?>" placeholder="Primary mobile">
-                </div>
-                <div class="col-lg-3 col-md-6">
-                    <label class="form-label small fw-semibold mb-1">Alternate Phone</label>
-                    <input type="text" name="P_mobile2" class="form-control form-control-sm" maxlength="50" value="<?= esc($contactMobile2) ?>" placeholder="Secondary mobile">
-                </div>
-            </div>
-
-            <div class="ipd-adm-sec-title"><i class="bi bi-4-circle-fill text-primary"></i>Clinical Diagnosis &amp; Remarks</div>
-            <div class="row g-2 mb-3">
-                <div class="col-lg-6 col-md-12">
-                    <label class="form-label small fw-semibold mb-1">Problem / Provisional Diagnosis</label>
-                    <input type="text" name="problem" class="form-control form-control-sm" maxlength="200" value="<?= esc($problemText) ?>" placeholder="Presenting problem or ICD-10 diagnosis">
-                </div>
-                <div class="col-lg-6 col-md-12">
-                    <label class="form-label small fw-semibold mb-1">Clinical / Billing Remark</label>
-                    <textarea name="remark" class="form-control form-control-sm" rows="2" placeholder="Additional remarks"><?= esc($remarkText) ?></textarea>
-                </div>
-            </div>
-
-            <div class="d-flex flex-wrap gap-2 justify-content-end pt-2 border-top">
-                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="if (typeof load_form_div === 'function') { load_form_div('<?= site_url('billing/ipd/panel/' . (int) ($ipd->id ?? 0) . '/tab/admission') ?>', 'tab_admission_content'); }">
-                    <i class="bi bi-arrow-counterclockwise me-1"></i>Reset
-                </button>
-                <button type="submit" class="btn btn-sm btn-primary px-3">
-                    <i class="bi bi-check2-circle me-1"></i>Save Admission Changes
-                </button>
-            </div>
-        </form>
+            </form>
+        </div>
     </div>
 </div>
 
@@ -291,13 +317,10 @@ $alertId = 'ipd-admission-alert-' . (int) ($ipd->id ?? 0);
                 });
             });
         }
-    })();
-</script>
 
-<script>
-    (function() {
         var form = document.getElementById('<?= esc($formId) ?>');
         var alertBox = document.getElementById('<?= esc($alertId) ?>');
+        var modalEl = document.getElementById('<?= esc($modalId) ?>');
         if (!form || !window.jQuery) {
             return;
         }
@@ -306,8 +329,7 @@ $alertId = 'ipd-admission-alert-' . (int) ($ipd->id ?? 0);
             if (!alertBox) {
                 return;
             }
-
-            alertBox.innerHTML = '<div class="alert alert-' + type + ' mb-3">' + message + '</div>';
+            alertBox.innerHTML = '<div class="alert alert-' + type + ' py-2 mb-3">' + message + '</div>';
         }
 
         function setSavingState(isSaving) {
@@ -315,9 +337,10 @@ $alertId = 'ipd-admission-alert-' . (int) ($ipd->id ?? 0);
             if (!submitButton) {
                 return;
             }
-
             submitButton.disabled = isSaving;
-            submitButton.textContent = isSaving ? 'Saving...' : 'Save Admission Changes';
+            submitButton.innerHTML = isSaving
+                ? '<span class="spinner-border spinner-border-sm me-1"></span>Saving...'
+                : '<i class="bi bi-check2-circle me-1"></i>Save Admission Changes';
         }
 
         function syncReferByValue() {
@@ -327,19 +350,16 @@ $alertId = 'ipd-admission-alert-' . (int) ($ipd->id ?? 0);
             if (!hiddenInput || !searchInput || !optionsList) {
                 return;
             }
-
             var typedValue = (searchInput.value || '').trim().toUpperCase();
             var matchedId = '0';
             optionsList.querySelectorAll('option').forEach(function(option) {
                 if (matchedId !== '0') {
                     return;
                 }
-
                 if (((option.value || '').trim().toUpperCase()) === typedValue) {
                     matchedId = option.getAttribute('data-id') || '0';
                 }
             });
-
             hiddenInput.value = matchedId;
         }
 
@@ -364,6 +384,18 @@ $alertId = 'ipd-admission-alert-' . (int) ($ipd->id ?? 0);
                     return;
                 }
 
+                // Cleanly close modal & backdrop before replacing tab HTML
+                if (modalEl && window.bootstrap && window.bootstrap.Modal) {
+                    var inst = window.bootstrap.Modal.getInstance(modalEl);
+                    if (inst) {
+                        inst.hide();
+                    }
+                }
+                document.querySelectorAll('.modal-backdrop').forEach(function(b) { b.remove(); });
+                document.body.classList.remove('modal-open');
+                document.body.style.removeProperty('padding-right');
+                document.body.style.removeProperty('overflow');
+
                 if (response.html) {
                     $('#tab_admission_content').html(response.html);
                 }
@@ -387,9 +419,4 @@ $alertId = 'ipd-admission-alert-' . (int) ($ipd->id ?? 0);
         });
     })();
 </script>
-<?php else : ?>
-<div class="alert alert-secondary mt-3 mb-0 d-flex align-items-center gap-2">
-    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-lock-fill flex-shrink-0" viewBox="0 0 16 16"><path d="M8 1a2 2 0 0 1 2 2v4H6V3a2 2 0 0 1 2-2zm3 6V3a3 3 0 0 0-6 0v4a2 2 0 0 0-2 2v5a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2z"/></svg>
-    You do not have permission to edit admission details. Contact your administrator to request the <strong>billing.ipd.admission.edit</strong> permission.
-</div>
 <?php endif; ?>
