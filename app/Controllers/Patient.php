@@ -1214,6 +1214,31 @@ class Patient extends BaseController
 		$query = $this->db->query($sql);
 		$data['case_master_ipd'] = $query->getResult();
 
+		$isCaseUnused = function (?object $caseObj): bool {
+			if (! $caseObj || (int) ($caseObj->id ?? 0) <= 0) {
+				return false;
+			}
+			$cid = (int) $caseObj->id;
+			if ((int) ($caseObj->ipd_id ?? 0) > 0) {
+				return false;
+			}
+			if ($this->db->tableExists('opd_master') && $this->db->table('opd_master')->where('insurance_case_id', $cid)->countAllResults() > 0) {
+				return false;
+			}
+			if ($this->db->tableExists('invoice_master') && $this->db->table('invoice_master')->where('insurance_case_id', $cid)->countAllResults() > 0) {
+				return false;
+			}
+			if ($this->db->tableExists('ipd_master') && in_array('case_id', $this->db->getFieldNames('ipd_master'), true) && $this->db->table('ipd_master')->where('case_id', $cid)->countAllResults() > 0) {
+				return false;
+			}
+			if ($this->db->tableExists('invoice_med_master') && in_array('case_id', $this->db->getFieldNames('invoice_med_master'), true) && $this->db->table('invoice_med_master')->where('case_id', $cid)->countAllResults() > 0) {
+				return false;
+			}
+			return true;
+		};
+		$data['case_opd_can_convert'] = ! empty($data['case_master_opd']) ? $isCaseUnused($data['case_master_opd'][0]) : false;
+		$data['case_ipd_can_convert'] = ! empty($data['case_master_ipd']) ? $isCaseUnused($data['case_master_ipd'][0]) : false;
+
 		$sql = "select * from  file_upload_data  where id=" . $data['data'][0]->profile_file_id;
 		$query = $this->db->query($sql);
 		$file_data = $query->getResult();

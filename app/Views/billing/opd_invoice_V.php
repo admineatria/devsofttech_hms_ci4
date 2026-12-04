@@ -290,9 +290,11 @@ $paymentHistoryRows = $payment_history_rows ?? [];
                     </div>
                 <?php endif; ?>
                 <div class="col-md-4">
-                    <?php if (count($case_master ?? []) > 0) : ?>
+                    <?php if (count($case_master ?? []) > 0 && (int) ($opd_master[0]->payment_mode ?? 0) !== 4) : ?>
                         <input type="hidden" id="hid_org_id" name="hid_org_id" value="<?= esc($case_master[0]->id ?? '') ?>">
-                        <button type="button" class="btn btn-success" id="btn_cr_org">Credit To Org. [<?= esc($case_master[0]->case_id_code ?? '') ?>]</button>
+                        <button type="button" class="btn btn-success" id="btn_cr_org">
+                            <i class="bi bi-building-check me-1"></i>Credit To Org. [<?= esc($case_master[0]->case_id_code ?? '') ?>]
+                        </button>
                     <?php endif; ?>
                 </div>
             </div>
@@ -538,18 +540,45 @@ $paymentHistoryRows = $payment_history_rows ?? [];
         });
 
         $('#btn_cr_org').off('click.opdInvoice').on('click.opdInvoice', function() {
+            var $btn = $(this);
             var csrf = getCsrfPair();
             var oid = getInvoiceIdOrWarn();
-            if (oid === null) {
+            var orgId = ($('#hid_org_id').val() || '').trim();
+            if (oid === null || !orgId) {
                 return;
             }
-            if (confirm('Are you sure process this invoice')) {
-                $.post('<?= base_url('Opd/opd_crorg') ?>/' + oid + '/' + $('#hid_org_id').val(), {
+            if (confirm('Convert this OPD invoice to Organization Credit? If cash/bank amount was received, a Return Payment entry will be posted automatically.')) {
+                $btn.prop('disabled', true);
+                $.post('<?= base_url('Opd/opd_crorg') ?>/' + oid + '/' + orgId, {
                     "oid": oid,
-                    "org_code_id": $('#hid_org_id').val(),
+                    "org_code_id": orgId,
+                    "input_remark": $('#input_remark').val() || '',
                     [csrf.name]: csrf.value
-                }, function() {
-                    reloadCurrentInvoice();
+                }, function(data) {
+                    updateCsrf(data);
+                    $btn.prop('disabled', false);
+                    if (data && Number(data.update) === 1) {
+                        if (typeof notify === 'function') {
+                            notify('success', 'Credit To Org.', data.showcontent || 'Converted to Org. Credit.');
+                        }
+                        reloadCurrentInvoice();
+                    } else {
+                        var err = (data && data.error_text) ? data.error_text : 'Unable to convert OPD to Org. Credit.';
+                        if (typeof notify === 'function') {
+                            notify('error', 'Please Attention', err);
+                        } else {
+                            $('div.jsError').html(err);
+                            alert(err);
+                        }
+                    }
+                }, 'json').fail(function(xhr) {
+                    $btn.prop('disabled', false);
+                    var err = 'Request failed (' + (xhr.status || 'error') + '). Please retry.';
+                    if (typeof notify === 'function') {
+                        notify('error', 'Please Attention', err);
+                    } else {
+                        alert(err);
+                    }
                 });
             }
         });

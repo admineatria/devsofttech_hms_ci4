@@ -364,40 +364,74 @@
 
                                 <div class="mt-3">
                                     <?php if(count($case_master_opd)>0){ ?>
-                                        <div class="alert alert-light border">
+                                        <div class="alert alert-light border border-success border-start border-4">
+                                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                                <span class="badge bg-success"><i class="bi bi-person-vcard me-1"></i>OPD CREDIT CASE</span>
+                                                <small class="text-muted">Open Cashless / Org. Case</small>
+                                            </div>
                                             <div><strong>Case Code:</strong> <?=$case_master_opd[0]->case_id_code?></div>
                                             <div><strong>Visit Date Start:</strong> <?=$case_master_opd[0]->str_date_registration?></div>
                                             <div><strong>Claim/Case No.:</strong> <?=$case_master_opd[0]->insurance_no_1?></div>
                                             <div><strong>Other IDs:</strong> <?=$case_master_opd[0]->insurance_no_2?></div>
-                                            <button type="button" class="btn btn-warning btn-sm mt-2" id="btn_case_opd">Update Case Information</button>
+                                            <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
+                                                <button type="button" class="btn btn-warning btn-sm" id="btn_case_opd"><i class="bi bi-pencil-square me-1"></i>Update Case Information</button>
+                                                <?php if (! empty($case_opd_can_convert)) { ?>
+                                                    <button type="button" class="btn btn-outline-primary btn-sm btn-convert-case-type" data-case-id="<?= (int) ($case_master_opd[0]->id ?? 0) ?>" data-target-type="1" data-case-code="<?= esc((string) ($case_master_opd[0]->case_id_code ?? '')) ?>">
+                                                        <i class="bi bi-arrow-left-right me-1"></i>Convert to IPD Case
+                                                    </button>
+                                                <?php } else { ?>
+                                                    <span class="badge bg-secondary-subtle text-secondary border">In Use &mdash; Type Locked</span>
+                                                <?php } ?>
+                                            </div>
                                         </div>
                                     <?php }else if(count($case_master_ipd)>0){ ?>
                                         <input type="hidden" id="ins_org_id" value="<?=$case_master_ipd[0]->id?>">
-                                        <div class="alert alert-light border">
+                                        <div class="alert alert-light border border-primary border-start border-4">
+                                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                                <span class="badge bg-primary"><i class="bi bi-hospital me-1"></i>IPD CREDIT CASE</span>
+                                                <small class="text-muted">Open Cashless / Org. Case</small>
+                                            </div>
                                             <div><strong>Case Code:</strong> <?=$case_master_ipd[0]->case_id_code?></div>
                                             <div><strong>Org. Date Start:</strong> <?=$case_master_ipd[0]->str_date_registration?></div>
                                             <div><strong>Claim/Case No.:</strong> <?=$case_master_ipd[0]->insurance_no_1?></div>
                                             <div><strong>Other IDs:</strong> <?=$case_master_ipd[0]->insurance_no_2?></div>
                                             <div><strong>IPD No:</strong> <?=$case_master_ipd[0]->ipd_code?></div>
                                             <div><strong>IPD Admit Date:</strong> <?=$case_master_ipd[0]->str_date_registration?></div>
-                                            <button type="button" class="btn btn-warning btn-sm mt-2" id="btn_case_ipd_open">Update Case Information</button>
+                                            <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
+                                                <button type="button" class="btn btn-warning btn-sm" id="btn_case_ipd_open"><i class="bi bi-pencil-square me-1"></i>Update Case Information</button>
+                                                <?php if (! empty($case_ipd_can_convert)) { ?>
+                                                    <button type="button" class="btn btn-outline-success btn-sm btn-convert-case-type" data-case-id="<?= (int) ($case_master_ipd[0]->id ?? 0) ?>" data-target-type="0" data-case-code="<?= esc((string) ($case_master_ipd[0]->case_id_code ?? '')) ?>">
+                                                        <i class="bi bi-arrow-left-right me-1"></i>Convert to OPD Case
+                                                    </button>
+                                                <?php } else { ?>
+                                                    <span class="badge bg-secondary-subtle text-secondary border">In Use &mdash; Type Locked</span>
+                                                <?php } ?>
+                                            </div>
                                         </div>
                                     <?php }else{ ?>
-                                        <div class="d-flex flex-wrap gap-2">
-                                            <button type="button" class="btn btn-info btn-sm" id="btn_case_ipd">Create Case for Credit IPD Bill</button>
-                                            <button type="button" class="btn btn-success btn-sm" id="btn_case_opd">Create Case for Credit OPD Bill</button>
+                                        <div class="border rounded p-3 bg-light mb-2">
+                                            <div class="small fw-bold text-uppercase text-muted mb-2"><i class="bi bi-building-check me-1"></i>Credit / Cashless Billing (Organization Case)</div>
+                                            <div class="d-flex flex-wrap gap-2">
+                                                <button type="button" class="btn btn-primary btn-sm" id="btn_case_ipd"><i class="bi bi-hospital me-1"></i>Create Credit <strong>IPD</strong> Case</button>
+                                                <button type="button" class="btn btn-success btn-sm" id="btn_case_opd"><i class="bi bi-person-vcard me-1"></i>Create Credit <strong>OPD</strong> Case</button>
+                                            </div>
                                         </div>
                                     <?php } ?>
                                 </div>
 
-                                <div class="mt-3 d-flex flex-wrap gap-2">
-                                    <?php if($data_insurance_card[0]->opd_allowed==1) {  ?>
-                                    <button type="button" class="btn btn-success btn-sm" id="btn_inc_opd">OPD Insurance Rates / CASH</button>
-                                    <?php }  ?>
-                                    <?php if($data_insurance_card[0]->charge_cash==1 && $canChargeEdit) {  ?>
-                                    <button type="button" class="btn btn-success btn-sm" id="btn_inc_lab">Charge with Ins. Rate / CASH</button>
-                                    <?php } ?>
+                                <?php if(($data_insurance_card[0]->opd_allowed==1) || ($data_insurance_card[0]->charge_cash==1 && $canChargeEdit)) { ?>
+                                <div class="mt-3 border rounded p-3 bg-white">
+                                    <div class="small fw-bold text-uppercase text-muted mb-2"><i class="bi bi-cash-coin me-1"></i>Cash Billing (Using Insurance Tariff Rates)</div>
+                                    <div class="d-flex flex-wrap gap-2">
+                                        <?php if($data_insurance_card[0]->opd_allowed==1) {  ?>
+                                        <button type="button" class="btn btn-outline-dark btn-sm" id="btn_inc_opd"><i class="bi bi-cash-stack me-1"></i>OPD (Ins. Rate / CASH)</button>
+                                        <?php }  ?>
+                                        <?php if($data_insurance_card[0]->charge_cash==1 && $canChargeEdit) {  ?>
+                                        <button type="button" class="btn btn-outline-secondary btn-sm" id="btn_inc_lab"><i class="bi bi-receipt me-1"></i>Charges (Ins. Rate / CASH)</button>
+                                        <?php } ?>
+                                    </div>
                                 </div>
+                                <?php } ?>
                                 <?php } else { ?>
                                     <div class="alert alert-info mb-0">No insurance details available.</div>
                                 <?php } ?>
@@ -625,6 +659,54 @@ $(document).ready(function() {
         var ins_id = $('#ins_id').val();
         var ins_card_id = $('#ins_card_id').val();
         load_form('<?= base_url('billing/case/newcase') ?>/' + p_id + '/' + ins_id + '/1');
+    });
+
+    $(document).off('click.personProfile', '.btn-convert-case-type').on('click.personProfile', '.btn-convert-case-type', function() {
+        var $btn = $(this);
+        var caseId = parseInt($btn.data('case-id') || '0', 10);
+        var targetType = parseInt($btn.data('target-type'), 10);
+        var caseCode = String($btn.data('case-code') || '');
+        var targetLabel = targetType === 1 ? 'IPD Credit Case' : 'OPD Credit Case';
+        if (!caseId) return;
+        if (!confirm('Convert unused case ' + caseCode + ' to ' + targetLabel + '?')) {
+            return;
+        }
+        var csrfInput = document.querySelector('input[name="<?= csrf_token() ?>"]');
+        var payload = {
+            case_id: caseId,
+            target_type: targetType
+        };
+        if (csrfInput) {
+            payload[csrfInput.name] = csrfInput.value;
+        } else {
+            payload['<?= csrf_token() ?>'] = '<?= csrf_hash() ?>';
+        }
+        $btn.prop('disabled', true);
+        $.post('<?= base_url('billing/case/convert_type') ?>', payload, function(res) {
+            if (res && res.csrfName && res.csrfHash && csrfInput) {
+                csrfInput.value = res.csrfHash;
+            }
+            $btn.prop('disabled', false);
+            if (res && Number(res.update) === 1) {
+                if (typeof notify === 'function') {
+                    notify('success', 'Case Converted', res.message || ('Converted to ' + targetLabel));
+                }
+                var pid = getPatientIdOrWarn();
+                if (pid !== null) {
+                    load_form('<?= base_url('billing/patient/person_record') ?>/' + pid);
+                }
+            } else {
+                var err = (res && res.error_text) ? res.error_text : 'Unable to convert case type.';
+                if (typeof notify === 'function') {
+                    notify('error', 'Cannot Convert Case', err);
+                } else {
+                    alert(err);
+                }
+            }
+        }, 'json').fail(function() {
+            $btn.prop('disabled', false);
+            alert('Request failed. Please retry.');
+        });
     });
 
     $('#btn_card').off('click.personProfile').on('click.personProfile', function() {

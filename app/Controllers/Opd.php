@@ -6248,6 +6248,177 @@ class Opd extends BaseController
     }
 
     /**
+     * Convert an existing OPD invoice (e.g. paid in Cash/Bank) to Organization Credit.
+     * 1. If net amount received > 0 in payment_history, posts a Return/Refund payment entry.
+     * 2. Updates opd_master payment_mode = 4 (Org.Case Credit) and insurance_case_id = $orgCaseId.
+     */
+    public function opd_crorg(int $opdId, int $orgCaseId = 0)
+    {
+        if (! $this->request->isAJAX()) {
+            return $this->response->setStatusCode(400)->setJSON([
+                'update' => 0,
+                'error_text' => 'Invalid request',
+            ]);
+        }
+
+        $opdId = (int) ($this->request->getPost('oid') ?? $opdId);
+        $orgCaseId = (int) ($this->request->getPost('org_code_id') ?? $orgCaseId);
+
+        if ($opdId <= 0 || $orgCaseId <= 0) {
+            return $this->response->setJSON([
+                'update' => 0,
+                'error_text' => 'Invalid OPD ID or Organization Case ID.',
+                'csrfName' => csrf_token(),
+                'csrfHash' => csrf_hash(),
+            ]);
+        }
+
+        $opdRow = $this->db->table('opd_master')->where('opd_id', $opdId)->get(1)->getRowArray();
+        if (empty($opdRow)) {
+            return $this->response->setJSON([
+                'update' => 0,
+                'error_text' => 'OPD record not found.',
+                'csrfName' => csrf_token(),
+                'csrfHash' => csrf_hash(),
+            ]);
+        }
+
+        if ((int) ($opdRow['opd_status'] ?? 0) === 3) {
+            return $this->response->setJSON([
+                'update' => 0,
+                'error_text' => 'Cancelled OPD cannot be converted to Org. Credit.',
+                'csrfName' => csrf_token(),
+                'csrfHash' => csrf_hash(),
+            ]);
+        }
+
+        if ((int) ($opdRow['payment_mode'] ?? 0) === 4 && (int) ($opdRow['insurance_case_id'] ?? 0) === $orgCaseId) {
+            return $this->response->setJSON([
+                'update' => 0,
+                'error_text' => 'This OPD is already credited to the selected Organization Case.',
+                'csrfName' => csrf_token(),
+                'csrfHash' => csrf_hash(),
+            ]);
+        }
+
+        $caseRow = $this->db->table('organization_case_master')
+            ->where('id', $orgCaseId)
+            ->where('status', 0)
+            ->get(1)
+            ->getRowArray();
+
+        if (empty($caseRow)) {
+            return $this->response->setJSON([
+                'update' => 0,
+                'error_text' => 'Open Organization Case not found.',
+                'csrfName' => csrf_token(),
+                'csrfHash' => csrf_hash(),
+            ]);
+        }
+
+        if ((int) ($caseRow['p_id'] ?? 0) !== (int) ($opdRow['p_id'] ?? 0)) {
+            return $this->response->setJSON([
+                'update' => 0,
+                'error_text' => 'Organization Case does not belong to this patient.',
+                'csrfName' => csrf_token(),
+                'csrfHash' => csrf_hash(),
+            ]);
+        }
+
+        if ((int) ($caseRow['case_type'] ?? 0) !== 0) {
+            return $this->response->setJSON([
+                'update' => 0,
+                'error_text' => 'Selected case is an IPD Case. Please convert it to an OPD Case from Patient Profile → Insurance tab first.',
+                'csrfName' => csrf_token(),
+                'csrfHash' => csrf_hash(),
+            ]);
+        }
+
+        $user = auth()->user();
+        $userId = (int) ($user->id ?? 0);
+        $userName = (string) ($user->username ?? $user->email ?? 'User');
+        $userLabel = $userName . '[' . $userId . ']:T-' . date('d-m-Y H:i:s');
+        $caseCode = (string) ($caseRow['case_id_code'] ?? $orgCaseId);
+        $remarkInput = trim((string) $this->request->getPost('input_remark'));
+
+        $paidRow = $this->db->query(
+            'SELECT COALESCE(SUM(IF(credit_debit > 0, amount * -1, amount)), 0) AS paid_amount
+             FROM payment_history WHERE payof_type = 1 AND payof_id = ?',
+            [$opdId]
+        )->getRow();
+        $paidAmount = round((float) ($paidRow->paid_amount ?? 0), 2);
+
+        $origMode = (int) ($opdRow['payment_mode'] ?? 1);
+        $refundMode = ($origMode === 1 || $origMode === 2) ? (string) $origMode : '1';
+
+        $refundPaymentId = 0;
+        $this->db->transStart();
+
+        // Step 1: If Amount Received > 0, add Return Payment entry in payment_history
+        if ($paidAmount > 0) {
+            $paymentModel = new PaymentModel();
+            $refundRemark = 'Return: Credit To Org. [' . $caseCode . ']' . ($remarkInput !== '' ? (' - ' . $remarkInput) : '');
+            $refundPaymentId = $paymentModel->insertPayment([
+                'payment_mode' => $refundMode,
+                'payof_type' => '1',
+                'payof_id' => $opdId,
+                'payof_code' => (string) ($opdRow['opd_code'] ?? ''),
+                'credit_debit' => '1',
+                'amount' => $paidAmount,
+                'payment_date' => date('Y-m-d H:i:s'),
+                'remark' => $refundRemark,
+                'update_by' => $userLabel,
+                'update_by_id' => $userId,
+            ]);
+        }
+
+        // Step 2: Update opd_master payment_mode and insurance_case_id
+        $opdFields = $this->db->getFieldNames('opd_master');
+        $updateData = [
+            'payment_mode' => '4',
+            'payment_status' => '1',
+            'payment_mode_desc' => 'Org.Case Credit',
+            'insurance_case_id' => $orgCaseId,
+        ];
+        if (in_array('insurance_id', $opdFields, true) && ! empty($caseRow['insurance_id'])) {
+            $updateData['insurance_id'] = (int) $caseRow['insurance_id'];
+        }
+        if (in_array('confirm_pay_opd', $opdFields, true) && empty($opdRow['confirm_pay_opd'])) {
+            $updateData['confirm_pay_opd'] = date('Y-m-d H:i:s');
+        }
+        if (in_array('opd_status_remark', $opdFields, true)) {
+            $existingRemark = trim((string) ($opdRow['opd_status_remark'] ?? ''));
+            $note = 'Credit To Org. [' . $caseCode . '] By ' . $userLabel;
+            $updateData['opd_status_remark'] = $existingRemark !== '' ? ($existingRemark . ' | ' . $note) : $note;
+        }
+
+        $this->db->table('opd_master')
+            ->where('opd_id', $opdId)
+            ->update($updateData);
+
+        $this->db->transComplete();
+        if (! $this->db->transStatus()) {
+            return $this->response->setJSON([
+                'update' => 0,
+                'error_text' => 'Unable to convert OPD to Org. Credit. Please retry.',
+                'csrfName' => csrf_token(),
+                'csrfHash' => csrf_hash(),
+            ]);
+        }
+
+        $msg = 'OPD converted to Org. Credit [' . $caseCode . ']'
+            . ($refundPaymentId > 0 ? (' and return payment of Rs. ' . number_format($paidAmount, 2) . ' posted.') : '.');
+
+        return $this->response->setJSON([
+            'update' => 1,
+            'showcontent' => $msg,
+            'refund_payment_id' => $refundPaymentId,
+            'csrfName' => csrf_token(),
+            'csrfHash' => csrf_hash(),
+        ]);
+    }
+
+    /**
      * Load scan/upload modal context for a specific OPD record.
      */
     public function opd_load_doc(int $opdid)

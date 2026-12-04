@@ -1466,4 +1466,146 @@ class CaseMaster extends BaseController
             ->setBody($mpdf->Output($fileName, 'S'));
     }
 
+    /**
+     * Check whether an open organization_case_master record has been used in any IPD, OPD,
+     * Charge Invoice, or Pharmacy Invoice.
+     *
+     * @return array{unused:bool,reasons:list<string>}
+     */
+    private function checkCaseUsage(array $caseRow): array
+    {
+        $caseId = (int) ($caseRow['id'] ?? 0);
+        $reasons = [];
+
+        if ((int) ($caseRow['ipd_id'] ?? 0) > 0) {
+            $reasons[] = 'linked to IPD admission';
         }
+        if ($caseId > 0 && $this->db->tableExists('ipd_master')) {
+            $ipdFields = $this->db->getFieldNames('ipd_master');
+            if (in_array('case_id', $ipdFields, true)) {
+                $cnt = $this->db->table('ipd_master')->where('case_id', $caseId)->countAllResults();
+                if ($cnt > 0) {
+                    $reasons[] = $cnt . ' IPD record(s)';
+                }
+            }
+        }
+        if ($caseId > 0 && $this->db->tableExists('opd_master')) {
+            $cnt = $this->db->table('opd_master')->where('insurance_case_id', $caseId)->countAllResults();
+            if ($cnt > 0) {
+                $reasons[] = $cnt . ' OPD bill(s)';
+            }
+        }
+        if ($caseId > 0 && $this->db->tableExists('invoice_master')) {
+            $cnt = $this->db->table('invoice_master')->where('insurance_case_id', $caseId)->countAllResults();
+            if ($cnt > 0) {
+                $reasons[] = $cnt . ' Charge invoice(s)';
+            }
+        }
+        if ($caseId > 0 && $this->db->tableExists('invoice_med_master')) {
+            $medFields = $this->db->getFieldNames('invoice_med_master');
+            if (in_array('case_id', $medFields, true)) {
+                $cnt = $this->db->table('invoice_med_master')->where('case_id', $caseId)->countAllResults();
+                if ($cnt > 0) {
+                    $reasons[] = $cnt . ' Pharmacy bill(s)';
+                }
+            }
+        }
+
+        return [
+            'unused' => empty($reasons),
+            'reasons' => $reasons,
+        ];
+    }
+
+    /**
+     * Convert an unused open Insurance Case between OPD (case_type = 0) and IPD (case_type = 1).
+     */
+    public function convert_case_type()
+    {
+        if (! $this->request->isAJAX()) {
+            return $this->response->setStatusCode(400)->setJSON(['update' => 0, 'error_text' => 'Invalid request']);
+        }
+
+        $caseId = (int) $this->request->getPost('case_id');
+        $targetType = (int) $this->request->getPost('target_type');
+
+        if ($caseId <= 0 || ! in_array($targetType, [0, 1], true)) {
+            return $this->response->setJSON([
+                'update' => 0,
+                'error_text' => 'Invalid case ID or target case type.',
+                'csrfName' => csrf_token(),
+                'csrfHash' => csrf_hash(),
+            ]);
+        }
+
+        $caseRow = $this->db->table('organization_case_master')
+            ->where('id', $caseId)
+            ->where('status', 0)
+            ->get(1)
+            ->getRowArray();
+
+        if (empty($caseRow)) {
+            return $this->response->setJSON([
+                'update' => 0,
+                'error_text' => 'Open insurance case not found.',
+                'csrfName' => csrf_token(),
+                'csrfHash' => csrf_hash(),
+            ]);
+        }
+
+        if ((int) ($caseRow['case_type'] ?? -1) === $targetType) {
+            return $this->response->setJSON([
+                'update' => 0,
+                'error_text' => 'Case is already of the requested type.',
+                'csrfName' => csrf_token(),
+                'csrfHash' => csrf_hash(),
+            ]);
+        }
+
+        $usage = $this->checkCaseUsage($caseRow);
+        if (! $usage['unused']) {
+            return $this->response->setJSON([
+                'update' => 0,
+                'error_text' => 'Cannot convert case type because this case is already used (' . implode(', ', $usage['reasons']) . ').',
+                'csrfName' => csrf_token(),
+                'csrfHash' => csrf_hash(),
+            ]);
+        }
+
+        // Prevent duplicate open case of target type for the same patient
+        $conflict = $this->db->table('organization_case_master')
+            ->where('p_id', (int) ($caseRow['p_id'] ?? 0))
+            ->where('status', 0)
+            ->where('case_type', $targetType)
+            ->where('id !=', $caseId)
+            ->countAllResults();
+
+        if ($conflict > 0) {
+            $targetLabel = $targetType === 1 ? 'IPD' : 'OPD';
+            return $this->response->setJSON([
+                'update' => 0,
+                'error_text' => 'Patient already has an open ' . $targetLabel . ' Credit Case.',
+                'csrfName' => csrf_token(),
+                'csrfHash' => csrf_hash(),
+            ]);
+        }
+
+        $updateData = ['case_type' => $targetType];
+        if ($targetType === 0 && in_array('ipd_id', $this->db->getFieldNames('organization_case_master'), true)) {
+            $updateData['ipd_id'] = 0;
+        }
+
+        $this->db->table('organization_case_master')
+            ->where('id', $caseId)
+            ->update($updateData);
+
+        $targetLabel = $targetType === 1 ? 'IPD Credit Case' : 'OPD Credit Case';
+
+        return $this->response->setJSON([
+            'update' => 1,
+            'message' => 'Case ' . (string) ($caseRow['case_id_code'] ?? '') . ' converted to ' . $targetLabel . '.',
+            'csrfName' => csrf_token(),
+            'csrfHash' => csrf_hash(),
+        ]);
+    }
+}
