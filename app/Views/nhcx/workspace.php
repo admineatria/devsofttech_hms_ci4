@@ -444,6 +444,33 @@ $csrfTokenName       = csrf_token();
     </div>
 </div>
 
+<!-- Insurer Settlement & Org Case Closure Confirmation Modal -->
+<div class="modal fade" id="nhcxSettlementModal" tabindex="-1" aria-labelledby="nhcxSettlementModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow">
+            <div class="modal-header py-2 bg-success-subtle">
+                <h6 class="modal-title fw-bold text-success-emphasis" id="nhcxSettlementModalLabel">
+                    <i class="bi bi-bank2 me-1"></i>Post Insurer Settlement &amp; Close Org Case
+                </h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body small">
+                <div id="nhcxSettleSummary" class="p-2 bg-light rounded border mb-2"></div>
+                <div class="text-muted" style="font-size:11.5px;">
+                    This will record the insurer receipt (Paid Amount, TDS, Deductions, UTR &amp; Payment Date) into HMIS Organization &amp; IPD billing records and mark <code>organization_case_master.status = 1</code> (Closed/Settled).
+                </div>
+                <div id="nhcxSettleError" class="alert alert-danger py-1 px-2 mt-2 mb-0 d-none small"></div>
+            </div>
+            <div class="modal-footer py-2">
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-sm btn-success" id="nhcxSettleConfirmBtn">
+                    <i class="bi bi-check2-circle me-1"></i>Confirm &amp; Close Org Case
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
 <!-- Discard Confirmation Modal -->
 <div class="modal fade" id="nhcxDiscardModal" tabindex="-1" aria-labelledby="nhcxDiscardModalLabel" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered modal-sm">
@@ -709,23 +736,72 @@ $csrfTokenName       = csrf_token();
         return '<span class="badge bg-primary-subtle text-primary border border-primary-subtle">' + esc(s || 'PRIVATE') + '</span>';
     }
 
+    function isRowPaymentInitiated(row) {
+        if (!row) return false;
+        var stage = String(row.stage || '').toLowerCase();
+        var subStage = String(row.sub_stage || '').toLowerCase();
+        var payStatus = String(row.payment_status || '').toLowerCase();
+        var initAmt = Number(row.initiated_amount || 0);
+        var paidAmt = Number(row.paid_amount || 0);
+        if (paidAmt > 0 && row.utr_number) return false;
+        return (stage === 'payment' && (subStage === 'noticed' || subStage === 'initiated'))
+            || payStatus === 'initiated'
+            || (initAmt > 0 && paidAmt <= 0);
+    }
+
+    function isRowPaymentSettled(row) {
+        if (!row) return false;
+        var payStatus = String(row.payment_status || '').toLowerCase();
+        var st = String(row.status || '').toLowerCase();
+        var paidAmt = Number(row.paid_amount || 0);
+        return paidAmt > 0 && (Boolean(row.utr_number) || payStatus === 'cleared' || payStatus === 'settled' || payStatus === 'paid' || st === 'settled' || st === 'paid');
+    }
+
     function renderStatusPill(row) {
         var badge = row && row.status_badge && typeof row.status_badge === 'object' ? row.status_badge : null;
         var label = (badge && badge.label) ? String(badge.label) : 'Pending';
         var bg = (badge && badge.bg) ? String(badge.bg) : '#e2e8f0';
         var fg = (badge && badge.fg) ? String(badge.fg) : '#334155';
 
+        var payInit = isRowPaymentInitiated(row);
+        var paySettled = isRowPaymentSettled(row);
+        if (payInit) {
+            label = 'Payment Initiated';
+            bg = '#fef3c7';
+            fg = '#92400e';
+        } else if (paySettled) {
+            label = 'Settled / Paid';
+            bg = '#dcfce7';
+            fg = '#166534';
+        }
+
         // Sanitize color values lightly to avoid style injection
         var safeBg = /^[#a-zA-Z0-9(),.\s%-]+$/.test(bg) ? bg : '#e2e8f0';
         var safeFg = /^[#a-zA-Z0-9(),.\s%-]+$/.test(fg) ? fg : '#334155';
 
         var ageLabel = (row && row.age_info && row.age_info.label) ? String(row.age_info.label) : '';
+        var subMeta = '';
+        if (payInit) {
+            var initAmt = Number(row.initiated_amount || 0);
+            var tdsAmt = Number(row.tds_amount || 0);
+            subMeta = '<div class="nhcx-age-meta text-warning-emphasis" title="' + esc(row.payment_disposition || '') + '">' +
+                '<i class="bi bi-hourglass-split me-1"></i>Awaiting UTR' +
+                (tdsAmt > 0 ? ' · TDS ' + fmtMoney(tdsAmt) : '') +
+            '</div>';
+        } else if (paySettled) {
+            var utr = String(row.utr_number || '').trim();
+            var pDate = String(row.payment_date || '').trim();
+            subMeta = (utr ? '<div class="nhcx-age-meta font-monospace text-success">UTR: ' + esc(utr) + '</div>' : '') +
+                (pDate ? '<div class="nhcx-age-meta">' + esc(pDate) + '</div>' : '');
+        } else if (ageLabel) {
+            subMeta = '<div class="nhcx-age-meta"><i class="bi bi-clock-history me-1"></i>' + esc(ageLabel) + '</div>';
+        }
 
         return '<div>' +
             '<span class="nhcx-status-pill" style="background-color:' + esc(safeBg) + ';color:' + esc(safeFg) + ';">' +
                 esc(label) +
             '</span>' +
-            (ageLabel ? '<div class="nhcx-age-meta"><i class="bi bi-clock-history me-1"></i>' + esc(ageLabel) + '</div>' : '') +
+            subMeta +
         '</div>';
     }
 
@@ -868,18 +944,44 @@ $csrfTokenName       = csrf_token();
                 '</div>' +
                 (policyLine ? '<div class="nhcx-cell-meta" title="Policy / Member ID"><i class="bi bi-credit-card-2-front me-1"></i>' + esc(policyLine) + '</div>' : '');
 
-            var amountVal = row.amount !== undefined && row.amount !== null
-                ? row.amount
-                : (row.claimed_amount !== undefined && row.claimed_amount !== null ? row.claimed_amount : row.approved_amount);
-            var amountHtml = '<div class="fw-bold text-dark">' + fmtMoney(amountVal) + '</div>';
-            if (row.approved_amount !== undefined && row.approved_amount !== null && Number(row.approved_amount) > 0 && Number(row.approved_amount) !== Number(amountVal)) {
-                amountHtml += '<div class="text-success" style="font-size:11px;">Appr: ' + fmtMoney(row.approved_amount) + '</div>';
+            var claimedVal = Number(row.claimed_amount !== undefined && row.claimed_amount !== null ? row.claimed_amount : (row.amount || 0)) || 0;
+            var approvedVal = Number(row.approved_amount || 0) || 0;
+            var initiatedVal = Number(row.initiated_amount || 0) || 0;
+            var paidVal = Number(row.paid_amount || 0) || 0;
+            var tdsVal = Number(row.tds_amount || 0) || 0;
+            var dedVal = Number(row.deduction_amount || 0) || 0;
+            var utrVal = String(row.utr_number || '').trim();
+            var balVal = approvedVal > 0 ? Math.max(0, approvedVal - paidVal - tdsVal - dedVal) : 0;
+
+            var amountHtml = '<div class="fw-bold text-dark">' + fmtMoney(claimedVal > 0 ? claimedVal : approvedVal) + '</div>';
+            if (approvedVal > 0 && approvedVal !== claimedVal) {
+                amountHtml += '<div class="text-success" style="font-size:11px;">Appr: ' + fmtMoney(approvedVal) + '</div>';
+            }
+            if (tdsVal > 0) {
+                amountHtml += '<div class="text-muted" style="font-size:10.5px;">TDS: ' + fmtMoney(tdsVal) + '</div>';
+            }
+            if (dedVal > 0) {
+                amountHtml += '<div class="text-muted" style="font-size:10.5px;">Ded: ' + fmtMoney(dedVal) + '</div>';
+            }
+            if (initiatedVal > 0 && paidVal <= 0) {
+                amountHtml += '<div class="text-warning-emphasis fw-semibold" style="font-size:11px;">Init: ' + fmtMoney(initiatedVal) + ' (Awaiting UTR)</div>';
+            }
+            if (paidVal > 0) {
+                amountHtml += '<div class="text-success fw-semibold" style="font-size:11px;">Paid: ' + fmtMoney(paidVal) + '</div>';
+                if (utrVal) {
+                    amountHtml += '<div class="text-muted font-monospace" style="font-size:10px;">UTR: ' + esc(utrVal) + '</div>';
+                }
+            }
+            if (approvedVal > 0 && (paidVal > 0 || initiatedVal > 0) && balVal > 0) {
+                amountHtml += '<div class="text-danger" style="font-size:10.5px;">Bal: ' + fmtMoney(balVal) + '</div>';
             }
 
             var primary = resolvePrimaryAction(row);
             var hasOrgCase = Boolean(row.hmis_org_case && (row.hmis_org_case.id || row.hmis_org_case.case_id_code));
+            var isOrgSettled = Boolean(row.hmis_org_case && row.hmis_org_case.is_settled);
             var badgeLabelLower = (row.status_badge && row.status_badge.label) ? String(row.status_badge.label).toLowerCase() : '';
             var isPreauthApproved = (primary && primary.key === 'enhance_view') || (badgeLabelLower.indexOf('pre-auth approved') !== -1);
+            var isRowSettled = isRowPaymentSettled(row);
 
             var actionBtns = '<div class="d-flex flex-wrap align-items-center gap-1">';
             if (primary && caseId !== '') {
@@ -898,6 +1000,18 @@ $csrfTokenName       = csrf_token();
                     ' data-case-id="' + esc(caseId) + '" title="Create HMIS Organization IPD Case">' +
                     '<i class="bi bi-folder-plus me-1"></i>Create Org. IPD Case' +
                     '</button>';
+            }
+
+            if (isRowSettled && hasOrgCase && !isOrgSettled && caseId !== '') {
+                actionBtns +=
+                    '<button type="button" class="btn btn-sm btn-success text-nowrap nhcx-ws-post-settlement"' +
+                    ' data-case-id="' + esc(caseId) + '" title="Post Insurer Receipt & Close Org Case">' +
+                    '<i class="bi bi-bank2 me-1"></i>Post Settlement &amp; Close' +
+                    '</button>';
+            } else if (isOrgSettled) {
+                actionBtns +=
+                    '<span class="badge bg-success-subtle text-success-emphasis border border-success-subtle" style="font-size:11px;">' +
+                    '<i class="bi bi-check2-all me-1"></i>Org Settled</span>';
             }
 
             actionBtns += '<div class="btn-group btn-group-sm nhcx-ws-quick-btns" role="group">';
@@ -1294,7 +1408,128 @@ $csrfTokenName       = csrf_token();
                 if (ocId) {
                     triggerCreateOrgCase(ocId, null, createOrgBtn);
                 }
+                return;
             }
+
+            var settleBtn = e.target.closest('.nhcx-ws-post-settlement');
+            if (settleBtn) {
+                var sId = settleBtn.getAttribute('data-case-id');
+                if (sId && typeof window.nhcxPostInsurerSettlement === 'function') {
+                    window.nhcxPostInsurerSettlement(sId, rowsByCaseId[String(sId)] || null);
+                }
+            }
+        });
+    }
+
+    var pendingSettleCaseId = null;
+    var pendingSettleRow = null;
+
+    window.nhcxPostInsurerSettlement = function (caseId, rowData) {
+        if (!caseId) return;
+        pendingSettleCaseId = caseId;
+        pendingSettleRow = rowData || rowsByCaseId[String(caseId)] || {};
+
+        var r = pendingSettleRow;
+        var org = r.hmis_org_case || {};
+        var sumEl = document.getElementById('nhcxSettleSummary');
+        var errEl = document.getElementById('nhcxSettleError');
+        if (errEl) {
+            errEl.textContent = '';
+            errEl.classList.add('d-none');
+        }
+        if (sumEl) {
+            sumEl.innerHTML =
+                '<div class="d-flex justify-content-between mb-1"><span class="text-muted">Claim / Org Case:</span><strong>' + esc(r.claim_no || ('Case #' + caseId)) + (org.case_id_code ? ' · ' + esc(org.case_id_code) : '') + '</strong></div>' +
+                '<div class="d-flex justify-content-between mb-1"><span class="text-muted">Patient:</span><strong>' + esc(r.patient_name || r.beneficiary_name || '—') + '</strong></div>' +
+                '<div class="d-flex justify-content-between mb-1"><span class="text-muted">Paid Amount (Net):</span><strong class="text-success">' + fmtMoney(r.paid_amount || 0) + '</strong></div>' +
+                (Number(r.tds_amount || 0) > 0 ? '<div class="d-flex justify-content-between mb-1"><span class="text-muted">TDS Deducted:</span><strong>' + fmtMoney(r.tds_amount) + '</strong></div>' : '') +
+                (Number(r.deduction_amount || 0) > 0 ? '<div class="d-flex justify-content-between mb-1"><span class="text-muted">Other Deductions:</span><strong>' + fmtMoney(r.deduction_amount) + '</strong></div>' : '') +
+                '<div class="d-flex justify-content-between mb-1"><span class="text-muted">UTR Number:</span><code class="fw-bold">' + esc(r.utr_number || 'From Bridge Snapshot') + '</code></div>' +
+                '<div class="d-flex justify-content-between"><span class="text-muted">Payment Date:</span><span>' + esc(r.payment_date || 'Today') + '</span></div>';
+        }
+
+        var modalEl = document.getElementById('nhcxSettlementModal');
+        if (modalEl && window.bootstrap && window.bootstrap.Modal) {
+            window.bootstrap.Modal.getOrCreateInstance(modalEl).show();
+        }
+    };
+
+    var settleConfirmBtn = document.getElementById('nhcxSettleConfirmBtn');
+    if (settleConfirmBtn) {
+        settleConfirmBtn.addEventListener('click', function () {
+            if (!pendingSettleCaseId) return;
+            var btn = settleConfirmBtn;
+            var errEl = document.getElementById('nhcxSettleError');
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Posting...';
+            if (errEl) {
+                errEl.textContent = '';
+                errEl.classList.add('d-none');
+            }
+
+            var token = getCsrfToken();
+            var headers = { 'Accept': 'application/json', 'Content-Type': 'application/json' };
+            if (token) headers['X-CSRF-TOKEN'] = token;
+
+            var r = pendingSettleRow || {};
+            var body = {
+                paid_amount: Number(r.paid_amount || 0),
+                tds_amount: Number(r.tds_amount || 0),
+                deduction_amount: Number(r.deduction_amount || 0),
+                approved_amount: Number(r.approved_amount || 0),
+                claimed_amount: Number(r.claimed_amount || r.amount || 0),
+                utr_number: String(r.utr_number || ''),
+                payment_date: String(r.payment_date || ''),
+                payment_disposition: String(r.payment_disposition || ''),
+                org_case_id: (r.hmis_org_case && r.hmis_org_case.id) ? Number(r.hmis_org_case.id) : 0
+            };
+
+            fetch(CASE_API_BASE + '/' + encodeURIComponent(pendingSettleCaseId) + '/post-settlement', {
+                method: 'POST',
+                headers: headers,
+                credentials: 'same-origin',
+                body: JSON.stringify(body)
+            })
+            .then(function (res) {
+                var hdrToken = res.headers.get('X-CSRF-TOKEN') || res.headers.get('x-csrf-token');
+                if (hdrToken) syncCsrfToken(hdrToken);
+                return res.json().then(function (data) { return { ok: res.ok, status: res.status, data: data }; });
+            })
+            .then(function (result) {
+                var payload = result.data || {};
+                if (payload.csrf_hash) syncCsrfToken(payload.csrf_hash);
+                if (payload.csrfHash) syncCsrfToken(payload.csrfHash);
+
+                if (!result.ok || payload.status === 'error') {
+                    if (errEl) {
+                        errEl.textContent = payload.message || ('Settlement failed (HTTP ' + result.status + ')');
+                        errEl.classList.remove('d-none');
+                    }
+                    return;
+                }
+
+                var modalEl = document.getElementById('nhcxSettlementModal');
+                if (modalEl && window.bootstrap && window.bootstrap.Modal) {
+                    var inst = window.bootstrap.Modal.getInstance(modalEl);
+                    if (inst) inst.hide();
+                }
+
+                showToast('Settlement Posted', payload.message || 'Insurer payment posted and Org Case closed.', 'success');
+                fetchWorkspace();
+                if (typeof window.refreshNhcxCaseDrawerIfOpen === 'function') {
+                    window.refreshNhcxCaseDrawerIfOpen(pendingSettleCaseId);
+                }
+            })
+            .catch(function () {
+                if (errEl) {
+                    errEl.textContent = 'Network error while posting insurer settlement.';
+                    errEl.classList.remove('d-none');
+                }
+            })
+            .finally(function () {
+                btn.disabled = false;
+                btn.innerHTML = '<i class="bi bi-check2-circle me-1"></i>Confirm &amp; Close Org Case';
+            });
         });
     }
 

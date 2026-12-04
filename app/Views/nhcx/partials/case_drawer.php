@@ -307,6 +307,8 @@ $caseApiBaseUrl = base_url('nhcx/api/case');
         var sources = collectSources(snap, drawerState.rowFallback);
         var procedures = pickArr(sources, ['lines', 'procedures', 'packages', 'items']);
         var documents = pickArr(sources, ['documents', 'attachments']);
+        var payments = pickArr(sources, ['payments', 'payment_notices']);
+        var hmisOrgCase = pickObj(sources, ['hmis_org_case']);
         var questionnaire = (snap.clinical_flags && snap.clinical_flags.questionnaire && typeof snap.clinical_flags.questionnaire === 'object')
             ? snap.clinical_flags.questionnaire
             : pickObj(sources, ['questionnaire', 'questionnaires']);
@@ -607,7 +609,123 @@ $caseApiBaseUrl = base_url('nhcx/api/case');
             docsHtml +
         '</div>';
 
+        // 7. Payment & UTR Settlement Card
+        var payApproved = Number(pickVal(sources, ['approved_amount']) || 0) || 0;
+        var payInitiated = Number(pickVal(sources, ['initiated_amount']) || 0) || 0;
+        var payPaid = Number(pickVal(sources, ['paid_amount']) || 0) || 0;
+        var payTds = Number(pickVal(sources, ['tds_amount']) || 0) || 0;
+        var payDed = Number(pickVal(sources, ['deduction_amount']) || 0) || 0;
+        var payUtr = String(pickVal(sources, ['utr_number']) || '').trim();
+        var payDate = String(pickVal(sources, ['payment_date']) || '').trim();
+        var payStatus = String(pickVal(sources, ['payment_status']) || '').toLowerCase();
+        var payDisp = String(pickVal(sources, ['payment_disposition']) || '').trim();
+        var payBal = payApproved > 0 ? Math.max(0, payApproved - payPaid - payTds - payDed) : 0;
+
+        var hasAnyPaymentInfo = payments.length > 0 || payInitiated > 0 || payPaid > 0 || payTds > 0 || payUtr !== '';
+        var isDrawerSettled = payPaid > 0 && (payUtr !== '' || payStatus === 'cleared' || payStatus === 'settled' || payStatus === 'paid');
+        var isDrawerOrgClosed = Boolean(hmisOrgCase && hmisOrgCase.is_settled);
+        var hasDrawerOrgCase = Boolean(hmisOrgCase && (hmisOrgCase.id || hmisOrgCase.case_id_code));
+
+        var payActionHtml = '';
+        if (isDrawerOrgClosed) {
+            payActionHtml = '<span class="badge bg-success-subtle text-success-emphasis border border-success-subtle">' +
+                '<i class="bi bi-check2-all me-1"></i>Org Case Settled &amp; Closed</span>';
+        } else if (isDrawerSettled && hasDrawerOrgCase) {
+            payActionHtml = '<button type="button" class="btn btn-sm btn-success py-0 px-2" id="nhcxDrawerBtnPostSettle">' +
+                '<i class="bi bi-bank2 me-1"></i>Post Insurer Settlement &amp; Close Org Case</button>';
+        } else if (payInitiated > 0 && payPaid <= 0) {
+            payActionHtml = '<span class="badge bg-warning text-dark"><i class="bi bi-hourglass-split me-1"></i>Initiated — Awaiting UTR</span>';
+        }
+
+        var payRowsHtml = '';
+        if (payments.length > 0) {
+            payRowsHtml = '<div class="table-responsive">' +
+                '<table class="table table-sm table-bordered align-middle mb-0" style="font-size:12px;">' +
+                    '<thead class="table-light"><tr>' +
+                        '<th>Notice ID</th>' +
+                        '<th class="text-end">Amount</th>' +
+                        '<th class="text-end">TDS</th>' +
+                        '<th class="text-end">Ded. / Shortfall</th>' +
+                        '<th>UTR Number</th>' +
+                        '<th>Pay Date</th>' +
+                        '<th>Ack / Status</th>' +
+                    '</tr></thead>' +
+                    '<tbody>' +
+                    payments.map(function (pm) {
+                        var noticeId = pm.payment_notice_id || pm.notice_id || pm.id || '—';
+                        var amt = Number(pm.amount !== undefined ? pm.amount : (pm.paid_amount || pm.net_amount || 0)) || 0;
+                        var tds = Number(pm.tds_amount !== undefined ? pm.tds_amount : (pm.tds || 0)) || 0;
+                        var ded = Number(pm.deduction_amount !== undefined ? pm.deduction_amount : (pm.deductions || 0)) || 0;
+                        var shortfall = Number(pm.shortfall_amount !== undefined ? pm.shortfall_amount : (pm.shortfall || 0)) || 0;
+                        var dedDisplay = (ded > 0 ? fmtMoney(ded) : '₹0') + (shortfall > 0 ? ' / SF: ' + fmtMoney(shortfall) : '');
+                        var utr = String(pm.utr_number || pm.utr || '').trim();
+                        var pDt = pm.payment_date || pm.paid_at || pm.created_at || '—';
+                        var ack = pm.ack_status || pm.payment_status || pm.status || (utr ? 'Cleared' : 'Initiated');
+                        var disp = String(pm.disposition || pm.payment_disposition || pm.remarks || '').trim();
+                        var ackBadge = /clear|settle|paid|ack/i.test(String(ack))
+                            ? '<span class="badge bg-success-subtle text-success-emphasis border border-success-subtle">' + esc(ack) + '</span>'
+                            : '<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">' + esc(ack) + '</span>';
+                        return '<tr>' +
+                            '<td><code>' + esc(noticeId) + '</code></td>' +
+                            '<td class="text-end fw-semibold">' + fmtMoney(amt) + '</td>' +
+                            '<td class="text-end">' + (tds > 0 ? fmtMoney(tds) : '—') + '</td>' +
+                            '<td class="text-end">' + esc(dedDisplay) + '</td>' +
+                            '<td>' + (utr ? '<code class="fw-bold text-success">' + esc(utr) + '</code>' : '<span class="badge bg-warning-subtle text-warning-emphasis">Awaiting UTR</span>') + '</td>' +
+                            '<td class="text-nowrap">' + esc(pDt) + '</td>' +
+                            '<td>' + ackBadge + '</td>' +
+                        '</tr>' +
+                        (disp ? '<tr class="table-light"><td colspan="7" class="small text-muted py-1"><i class="bi bi-chat-left-text me-1"></i>' + esc(disp) + '</td></tr>' : '');
+                    }).join('') +
+                    '</tbody>' +
+                '</table>' +
+            '</div>';
+        } else if (hasAnyPaymentInfo) {
+            payRowsHtml = '<div class="nhcx-drawer-section-body">' +
+                '<div class="row">' +
+                    kvCol('Approved', fmtMoney(payApproved)) +
+                    kvCol('Initiated', payInitiated > 0 ? fmtMoney(payInitiated) : '—') +
+                    kvCol('Paid (Net)', payPaid > 0 ? fmtMoney(payPaid) : '—') +
+                    kvCol('TDS', payTds > 0 ? fmtMoney(payTds) : '—') +
+                    kvCol('Deductions', payDed > 0 ? fmtMoney(payDed) : '—') +
+                    kvCol('UTR Number', payUtr || (payInitiated > 0 ? 'Awaiting UTR' : '—')) +
+                    kvCol('Payment Date', payDate || '—') +
+                    kvCol('Balance', fmtMoney(payBal)) +
+                    (payDisp ? kvCol('Disposition', payDisp, 'col-12') : '') +
+                '</div>' +
+            '</div>';
+        } else {
+            payRowsHtml = '<div class="p-3 text-center text-muted small">No insurer payment notices received yet.</div>';
+        }
+
+        html += '<div class="nhcx-drawer-section">' +
+            '<div class="nhcx-drawer-section-hdr">' +
+                '<span><i class="bi bi-bank2 me-1 text-success"></i>Payment &amp; UTR Settlement' + (payments.length ? ' (' + payments.length + ')' : '') + '</span>' +
+                payActionHtml +
+            '</div>' +
+            payRowsHtml +
+        '</div>';
+
         pane.innerHTML = html;
+
+        var drawerSettleBtn = document.getElementById('nhcxDrawerBtnPostSettle');
+        if (drawerSettleBtn && typeof window.nhcxPostInsurerSettlement === 'function') {
+            drawerSettleBtn.addEventListener('click', function () {
+                window.nhcxPostInsurerSettlement(drawerState.caseId, {
+                    id: drawerState.caseId,
+                    claim_no: claimNo,
+                    patient_name: patientName,
+                    paid_amount: payPaid,
+                    tds_amount: payTds,
+                    deduction_amount: payDed,
+                    approved_amount: payApproved,
+                    claimed_amount: Number(pickVal(sources, ['claimed_amount', 'amount']) || 0) || 0,
+                    utr_number: payUtr,
+                    payment_date: payDate,
+                    payment_disposition: payDisp,
+                    hmis_org_case: hmisOrgCase
+                });
+            });
+        }
     }
 
     function normalizeEventSeverity(ev) {
@@ -789,6 +907,15 @@ $caseApiBaseUrl = base_url('nhcx/api/case');
         }
 
         switchDrawerTab(tab === 'history' ? 'history' : 'details', true);
+    };
+
+    window.refreshNhcxCaseDrawerIfOpen = function (caseId) {
+        if (!drawerState.caseId) return;
+        if (caseId && String(drawerState.caseId) !== String(caseId)) return;
+        var offcanvasEl = document.getElementById('nhcxCaseDrawerOffcanvas');
+        if (offcanvasEl && offcanvasEl.classList.contains('show')) {
+            switchDrawerTab(drawerState.activeTab, true);
+        }
     };
 })();
 </script>

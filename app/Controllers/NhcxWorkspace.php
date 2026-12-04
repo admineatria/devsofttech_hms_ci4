@@ -1508,6 +1508,7 @@ class NhcxWorkspace extends BaseController
             $decoded = json_decode((string) $response->getBody(), true);
             if (is_array($decoded)) {
                 $enriched = $this->enrichSnapshotWithHmisPatient($decoded);
+                $enriched = $this->attachHmisOrgCaseToSnapshot($enriched, $id);
                 $encoded  = json_encode($enriched, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
                 if ($encoded !== false) {
                     return $this->buildProxyResponse(200, $encoded, $path);
@@ -1516,6 +1517,169 @@ class NhcxWorkspace extends BaseController
         }
 
         return $response;
+    }
+
+    /**
+     * Route: POST nhcx/api/case/(:segment)/post-settlement
+     *
+     * Posts insurer settlement receipt (paid_amount, tds_amount, deduction_amount,
+     * utr_number, payment_date) to HMIS organization_case_master and linked ipd_master,
+     * and closes the organization case (status = 1).
+     */
+    public function postInsurerSettlement(string $id): ResponseInterface
+    {
+        $denied = $this->authorizeAccess(true);
+        if ($denied !== null) {
+            return $denied;
+        }
+
+        $encodedId = $this->encodeCaseId($id);
+        if ($encodedId === null) {
+            return $this->jsonError(400, 'Invalid case ID.');
+        }
+
+        if (! $this->db || ! $this->db->tableExists('organization_case_master')) {
+            return $this->jsonError(500, 'organization_case_master table not found.');
+        }
+
+        $input = $this->readRequestPayload();
+
+        // Fetch fresh Bridge snapshot to verify payment figures & UTR when available
+        $snapData = [];
+        try {
+            $snapResp = $this->proxyJsonRequest('GET', '/api/v3/nhcx/case/' . $encodedId . '/snapshot');
+            if ($snapResp->getStatusCode() === 200) {
+                $decoded = json_decode((string) $snapResp->getBody(), true);
+                if (is_array($decoded)) {
+                    $snapData = $decoded['snapshot'] ?? $decoded['data'] ?? $decoded;
+                }
+            }
+        } catch (\Throwable $e) {
+            // Fall back to posted values if snapshot fetch fails
+        }
+
+        $claimObj   = is_array($snapData['claim'] ?? null) ? $snapData['claim'] : [];
+        $payments   = is_array($snapData['payments'] ?? null) ? $snapData['payments'] : [];
+        $latestPay  = ! empty($payments) && is_array(end($payments)) ? end($payments) : [];
+
+        $paidAmount = (float) ($claimObj['paid_amount'] ?? $snapData['paid_amount'] ?? ($input['paid_amount'] ?? 0));
+        $tdsAmount  = (float) ($claimObj['tds_amount'] ?? $snapData['tds_amount'] ?? ($input['tds_amount'] ?? 0));
+        $dedAmount  = (float) ($claimObj['deduction_amount'] ?? $snapData['deduction_amount'] ?? ($input['deduction_amount'] ?? 0));
+        $apprAmount = (float) ($claimObj['approved_amount'] ?? $snapData['approved_amount'] ?? ($input['approved_amount'] ?? 0));
+        $clmAmount  = (float) ($claimObj['claimed_amount'] ?? $snapData['claimed_amount'] ?? ($input['claimed_amount'] ?? 0));
+        $utrNumber  = trim((string) ($claimObj['utr_number'] ?? $snapData['utr_number'] ?? $latestPay['utr_number'] ?? ($input['utr_number'] ?? '')));
+        $payDateRaw = trim((string) ($claimObj['payment_date'] ?? $snapData['payment_date'] ?? $latestPay['payment_date'] ?? ($input['payment_date'] ?? '')));
+        $payDisp    = trim((string) ($claimObj['payment_disposition'] ?? $snapData['payment_disposition'] ?? $latestPay['disposition'] ?? ($input['payment_disposition'] ?? '')));
+        $claimNo    = trim((string) ($claimObj['claim_no'] ?? $snapData['claim_no'] ?? ''));
+
+        if ($paidAmount <= 0) {
+            return $this->jsonError(422, 'Cannot post settlement: paid amount is ₹0 or payment has not been settled with UTR yet.');
+        }
+
+        $payDate = date('Y-m-d');
+        if ($payDateRaw !== '') {
+            $ts = strtotime($payDateRaw);
+            if ($ts !== false) {
+                $payDate = date('Y-m-d', $ts);
+            }
+        }
+
+        // Locate linked organization_case_master
+        $orgCaseId = (int) ($input['org_case_id'] ?? 0);
+        $fields    = $this->db->getFieldNames('organization_case_master') ?? [];
+        $fieldSet  = array_flip($fields);
+
+        $orgRow = null;
+        if ($orgCaseId > 0) {
+            $orgRow = $this->db->table('organization_case_master')->where('id', $orgCaseId)->get(1)->getRowArray();
+        }
+        if (! is_array($orgRow) && isset($fieldSet['nhcx_claim_id']) && is_numeric($id) && (int) $id > 0) {
+            $orgRow = $this->db->table('organization_case_master')->where('nhcx_claim_id', (int) $id)->orderBy('id', 'DESC')->get(1)->getRowArray();
+        }
+        if (! is_array($orgRow) && isset($fieldSet['nhcx_claim_no']) && $claimNo !== '') {
+            $orgRow = $this->db->table('organization_case_master')->where('nhcx_claim_no', $claimNo)->orderBy('id', 'DESC')->get(1)->getRowArray();
+        }
+
+        if (! is_array($orgRow) || empty($orgRow['id'])) {
+            return $this->jsonError(404, 'No linked HMIS Organization Case found for this NHCX claim.');
+        }
+
+        $orgId = (int) $orgRow['id'];
+        $ipdId = (int) ($orgRow['ipd_id'] ?? 0);
+
+        $user     = function_exists('auth') ? auth()->user() : null;
+        $userId   = $user->id ?? '';
+        $userName = $user->username ?? $user->email ?? 'System';
+        $updateBy = $userName . '[' . $userId . ']' . date('d-m-Y H:i:s');
+
+        $payInfoParts = [];
+        if ($utrNumber !== '') {
+            $payInfoParts[] = 'NHCX UTR: ' . $utrNumber;
+        }
+        if ($claimNo !== '') {
+            $payInfoParts[] = 'Claim: ' . $claimNo;
+        }
+        if ($payDisp !== '') {
+            $payInfoParts[] = $payDisp;
+        }
+        $payInfo = substr(implode(' | ', $payInfoParts), 0, 250);
+
+        $orgUpdate = [];
+        $candidates = [
+            'pay_date_received'    => $payDate,
+            'amount_recived'       => $paidAmount,
+            'amount_tds'           => $tdsAmount,
+            'amount_deduction'     => $dedAmount,
+            'amount_claim'         => $clmAmount > 0 ? $clmAmount : $apprAmount,
+            'final_approve_amount' => $apprAmount > 0 ? $apprAmount : ($paidAmount + $tdsAmount),
+            'org_approved_status'  => 'Settled',
+            'amount_payment_info'  => $payInfo,
+            'amount_update_by'     => $updateBy,
+            'status'               => 1,
+        ];
+        foreach ($candidates as $col => $val) {
+            if (isset($fieldSet[$col])) {
+                $orgUpdate[$col] = $val;
+            }
+        }
+
+        $this->db->table('organization_case_master')->where('id', $orgId)->update($orgUpdate);
+
+        // Update linked IPD billing summary & recalculate safely
+        if ($ipdId > 0 && $this->db->tableExists('ipd_master')) {
+            try {
+                $ipdFields = array_flip($this->db->getFieldNames('ipd_master') ?? []);
+                $ipdUpdate = [];
+                if (isset($ipdFields['org_amount_recived'])) {
+                    $ipdUpdate['org_amount_recived'] = $paidAmount;
+                }
+                if (isset($ipdFields['payable_by_tpa'])) {
+                    $ipdUpdate['payable_by_tpa'] = $apprAmount > 0 ? $apprAmount : ($paidAmount + $tdsAmount);
+                }
+                if ($dedAmount > 0 && isset($ipdFields['discount_for_tpa'])) {
+                    $ipdUpdate['discount_for_tpa'] = $dedAmount;
+                }
+                if ($ipdUpdate !== []) {
+                    $this->db->table('ipd_master')->where('id', $ipdId)->update($ipdUpdate);
+                }
+                $ipdEditModel = new \App\Models\IpdEditModel();
+                $ipdEditModel->calculateIPD($ipdId);
+            } catch (\Throwable $e) {
+                log_message('warning', '[NhcxWorkspace::postInsurerSettlement] IPD recalculate warning for IPD #' . $ipdId . ': ' . $e->getMessage());
+            }
+        }
+
+        $freshOrg = $this->db->table('organization_case_master')->where('id', $orgId)->get(1)->getRowArray() ?? $orgRow;
+
+        return $this->response->setJSON([
+            'status'    => 'ok',
+            'message'   => 'Insurer settlement of ₹' . number_format($paidAmount, 2)
+                . ($tdsAmount > 0 ? ' (TDS ₹' . number_format($tdsAmount, 2) . ')' : '')
+                . ($utrNumber !== '' ? ' [UTR: ' . $utrNumber . ']' : '')
+                . ' posted & Org Case ' . ($freshOrg['case_id_code'] ?? ('#' . $orgId)) . ' closed.',
+            'org_case'  => $this->formatOrgCaseSummary($freshOrg),
+            'csrf_hash' => csrf_hash(),
+        ]);
     }
 
     /**
@@ -2069,6 +2233,10 @@ class NhcxWorkspace extends BaseController
      */
     private function formatOrgCaseSummary(array $row): array
     {
+        $statusVal = (int) ($row['status'] ?? 0);
+        $amtRec    = (float) ($row['amount_recived'] ?? 0);
+        $isSettled = ($statusVal === 1 || $statusVal === 3 || $amtRec > 0);
+
         return [
             'id'                     => (int) ($row['id'] ?? 0),
             'case_id_code'           => trim((string) ($row['case_id_code'] ?? '')),
@@ -2077,7 +2245,56 @@ class NhcxWorkspace extends BaseController
             'insurance_company_name' => trim((string) ($row['insurance_company_name'] ?? '')),
             'nhcx_claim_id'          => isset($row['nhcx_claim_id']) ? (int) $row['nhcx_claim_id'] : null,
             'nhcx_claim_no'          => trim((string) ($row['nhcx_claim_no'] ?? '')),
+            'status'                 => $statusVal,
+            'amount_recived'         => $amtRec,
+            'amount_tds'             => (float) ($row['amount_tds'] ?? 0),
+            'amount_deduction'       => (float) ($row['amount_deduction'] ?? 0),
+            'pay_date_received'      => trim((string) ($row['pay_date_received'] ?? '')),
+            'amount_payment_info'    => trim((string) ($row['amount_payment_info'] ?? '')),
+            'is_settled'             => $isSettled,
         ];
+    }
+
+    /**
+     * Attaches linked HMIS organization_case_master summary to a case snapshot payload.
+     *
+     * @param array<string, mixed> $decoded
+     * @return array<string, mixed>
+     */
+    private function attachHmisOrgCaseToSnapshot(array $decoded, string $caseId): array
+    {
+        try {
+            if (! $this->db || ! $this->db->tableExists('organization_case_master')) {
+                return $decoded;
+            }
+            $fields   = $this->db->getFieldNames('organization_case_master') ?? [];
+            $fieldSet = array_flip($fields);
+            $snap     = is_array($decoded['snapshot'] ?? null) ? $decoded['snapshot'] : (is_array($decoded['data'] ?? null) ? $decoded['data'] : $decoded);
+            $claimNo  = trim((string) ($snap['claim']['claim_no'] ?? $snap['claim_no'] ?? ''));
+
+            $orgRow = null;
+            if (isset($fieldSet['nhcx_claim_id']) && is_numeric($caseId) && (int) $caseId > 0) {
+                $orgRow = $this->db->table('organization_case_master')->where('nhcx_claim_id', (int) $caseId)->orderBy('id', 'DESC')->get(1)->getRowArray();
+            }
+            if (! is_array($orgRow) && isset($fieldSet['nhcx_claim_no']) && $claimNo !== '') {
+                $orgRow = $this->db->table('organization_case_master')->where('nhcx_claim_no', $claimNo)->orderBy('id', 'DESC')->get(1)->getRowArray();
+            }
+
+            if (is_array($orgRow) && ! empty($orgRow['id'])) {
+                $summary = $this->formatOrgCaseSummary($orgRow);
+                if (isset($decoded['snapshot']) && is_array($decoded['snapshot'])) {
+                    $decoded['snapshot']['hmis_org_case'] = $summary;
+                } elseif (isset($decoded['data']) && is_array($decoded['data'])) {
+                    $decoded['data']['hmis_org_case'] = $summary;
+                } else {
+                    $decoded['hmis_org_case'] = $summary;
+                }
+            }
+        } catch (\Throwable $e) {
+            // Non-fatal
+        }
+
+        return $decoded;
     }
 
     /**
@@ -2128,7 +2345,7 @@ class NhcxWorkspace extends BaseController
             }
 
             $selectCols = [];
-            foreach (['id', 'case_id_code', 'ipd_id', 'insurance_id', 'insurance_company_name', 'nhcx_claim_id', 'nhcx_claim_no'] as $col) {
+            foreach (['id', 'case_id_code', 'ipd_id', 'insurance_id', 'insurance_company_name', 'nhcx_claim_id', 'nhcx_claim_no', 'status', 'amount_recived', 'amount_tds', 'amount_deduction', 'pay_date_received', 'amount_payment_info'] as $col) {
                 if (isset($fieldSet[$col])) {
                     $selectCols[] = $col;
                 }

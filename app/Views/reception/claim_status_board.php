@@ -402,7 +402,35 @@ $isConfigured    = $isConfigured ?? true;
         return '';
     }
 
-    function bucketBadge(bucket, status) {
+    function isPaymentInitiated(c) {
+        if (!c) return false;
+        var stage = String(c.stage || '').toLowerCase();
+        var subStage = String(c.sub_stage || '').toLowerCase();
+        var payStatus = String(c.payment_status || '').toLowerCase();
+        var initAmt = Number(c.initiated_amount || 0);
+        var paidAmt = Number(c.paid_amount || 0);
+        if (paidAmt > 0 && c.utr_number) return false;
+        return (stage === 'payment' && (subStage === 'noticed' || subStage === 'initiated'))
+            || payStatus === 'initiated'
+            || (initAmt > 0 && paidAmt <= 0);
+    }
+
+    function isPaymentSettled(c) {
+        if (!c) return false;
+        var payStatus = String(c.payment_status || '').toLowerCase();
+        var bucket = String(c.bucket || '').toLowerCase();
+        var paidAmt = Number(c.paid_amount || 0);
+        return (paidAmt > 0 && (Boolean(c.utr_number) || payStatus === 'cleared' || payStatus === 'settled' || payStatus === 'paid' || bucket === 'settled'));
+    }
+
+    function bucketBadge(bucket, status, c) {
+        if (isPaymentInitiated(c)) {
+            return '<span class="badge bg-warning text-dark"><i class="bi bi-hourglass-split me-1"></i>Payment Initiated</span>';
+        }
+        if (isPaymentSettled(c)) {
+            return '<span class="badge bg-success"><i class="bi bi-check-circle-fill me-1"></i>Settled / Paid</span>';
+        }
+
         var b = String(bucket || '').toLowerCase();
         var label = String(status || bucket || 'pending').replace(/_/g, ' ');
         label = label.charAt(0).toUpperCase() + label.slice(1);
@@ -602,28 +630,67 @@ $isConfigured    = $isConfigured ?? true;
                 '</div>' +
                 '<div class="small text-muted">' + esc(c.payer_name || '—') + '</div>';
 
+            var payInit = isPaymentInitiated(c);
+            var paySettled = isPaymentSettled(c);
+            var claimedAmt = Number(c.claimed_amount || 0);
+            var approvedAmt = Number(c.approved_amount || 0);
+            var initiatedAmt = Number(c.initiated_amount || 0);
+            var paidAmt = Number(c.paid_amount || 0);
+            var tdsAmt = Number(c.tds_amount || 0);
+            var dedAmt = Number(c.deduction_amount || 0);
+            var utrNo = String(c.utr_number || '').trim();
+            var payDate = String(c.payment_date || '').trim();
+            var payDisp = String(c.payment_disposition || '').trim();
+            var computedBal = approvedAmt > 0
+                ? Math.max(0, approvedAmt - paidAmt - tdsAmt - dedAmt)
+                : Number(c.balance_amount || 0);
+
+            var guidanceTitle = c.patient_facing_status || 'Status update in progress.';
+            var guidanceSub = c.action_for_reception || '';
+            if (payInit) {
+                var initDispAmt = initiatedAmt > 0 ? initiatedAmt : Math.max(0, approvedAmt - tdsAmt - dedAmt);
+                guidanceTitle = 'Insurer has initiated ' + fmtMoney(initDispAmt) +
+                    (tdsAmt > 0 ? ' (TDS ' + fmtMoney(tdsAmt) + ')' : '') +
+                    '; waiting for bank UTR confirmation.';
+                if (payDisp) guidanceSub = payDisp;
+            } else if (paySettled) {
+                guidanceTitle = 'Payment of ' + fmtMoney(paidAmt) + ' settled by insurer' +
+                    (utrNo ? ' (UTR: ' + utrNo + ')' : '') +
+                    (payDate ? ' on ' + payDate : '') + '.';
+                if (payDisp) guidanceSub = payDisp;
+            }
+
             var guidanceHtml =
-                '<div class="nhcx-guidance-box bucket-' + esc(b) + '">' +
-                    '<div class="fw-semibold text-dark">' + esc(c.patient_facing_status || 'Status update in progress.') + '</div>' +
-                    (c.action_for_reception
-                        ? '<div class="text-muted mt-1"><i class="bi bi-chat-left-text me-1"></i>' + esc(c.action_for_reception) + '</div>'
+                '<div class="nhcx-guidance-box bucket-' + esc(payInit ? 'under_review' : (paySettled ? 'settled' : b)) + '">' +
+                    '<div class="fw-semibold text-dark">' + esc(guidanceTitle) + '</div>' +
+                    (guidanceSub
+                        ? '<div class="text-muted mt-1"><i class="bi bi-chat-left-text me-1"></i>' + esc(guidanceSub) + '</div>'
                         : '') +
                 '</div>';
 
             var amountsHtml =
                 '<div class="small">' +
-                    '<div>Claimed: <strong>' + fmtMoney(c.claimed_amount) + '</strong></div>' +
-                    '<div class="text-success">Approved: <strong>' + fmtMoney(c.approved_amount) + '</strong></div>' +
-                    '<div class="text-info-emphasis">Paid: <strong>' + fmtMoney(c.paid_amount) + '</strong></div>' +
-                    (Number(c.balance_amount || 0) > 0
-                        ? '<div class="text-danger">Bal: <strong>' + fmtMoney(c.balance_amount) + '</strong></div>'
+                    '<div>Claimed: <strong>' + fmtMoney(claimedAmt) + '</strong></div>' +
+                    (approvedAmt > 0 ? '<div class="text-success">Approved: <strong>' + fmtMoney(approvedAmt) + '</strong></div>' : '') +
+                    (tdsAmt > 0 ? '<div class="text-muted">TDS: <strong>' + fmtMoney(tdsAmt) + '</strong></div>' : '') +
+                    (dedAmt > 0 ? '<div class="text-muted">Deduction: <strong>' + fmtMoney(dedAmt) + '</strong></div>' : '') +
+                    (initiatedAmt > 0 && paidAmt <= 0
+                        ? '<div class="text-warning-emphasis fw-semibold">Initiated: ' + fmtMoney(initiatedAmt) + ' <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle" style="font-size:10px;">Awaiting UTR</span></div>'
+                        : '') +
+                    (paidAmt > 0
+                        ? '<div class="text-success fw-semibold">Paid: ' + fmtMoney(paidAmt) +
+                            (utrNo ? '<div class="text-muted font-monospace" style="font-size:10.5px;">UTR: ' + esc(utrNo) + '</div>' : '') +
+                          '</div>'
+                        : '') +
+                    (computedBal > 0
+                        ? '<div class="text-danger">Bal: <strong>' + fmtMoney(computedBal) + '</strong></div>'
                         : '') +
                 '</div>';
 
             return '<tr data-claim-key="' + esc(rowKey) + '"' + (isHighlighted ? ' class="nhcx-row-highlight"' : '') + '>' +
                 '<td>' + patientHtml + '</td>' +
                 '<td>' + schemeHtml + '</td>' +
-                '<td>' + bucketBadge(c.bucket, c.status) + '</td>' +
+                '<td>' + bucketBadge(c.bucket, c.status, c) + '</td>' +
                 '<td>' + guidanceHtml + '</td>' +
                 '<td class="text-end text-nowrap">' + amountsHtml + '</td>' +
                 '<td class="small text-muted text-nowrap">' + esc(c.updated_at || '—') + '</td>' +

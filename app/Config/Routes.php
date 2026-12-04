@@ -883,6 +883,7 @@ $routes->post('nhcx/api/eligibility/check', 'NhcxWorkspace::eligibilityCheck');
 $routes->get('nhcx/api/case/(:segment)/snapshot', 'NhcxWorkspace::caseSnapshot/$1');
 $routes->get('nhcx/api/case/(:segment)/history', 'NhcxWorkspace::caseHistory/$1');
 $routes->post('nhcx/api/case/(:segment)/create-org-case', 'NhcxWorkspace::createOrgCase/$1');
+$routes->post('nhcx/api/case/(:segment)/post-settlement', 'NhcxWorkspace::postInsurerSettlement/$1');
 $routes->post('nhcx/api/case/(:segment)/discard', 'NhcxWorkspace::caseDiscard/$1');
 $routes->post('nhcx/api/case/(:segment)/kyc/search', 'NhcxWorkspace::kycSearch/$1');
 $routes->post('nhcx/api/case/(:segment)/kyc/otp/generate', 'NhcxWorkspace::kycOtpGenerate/$1');
