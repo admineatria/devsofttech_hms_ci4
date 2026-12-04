@@ -97,9 +97,14 @@ $isNhcxCase = $nhcxClaimId > 0 || $nhcxClaimNo !== '';
 <?php endif; ?>
 
 <div class="card border-0 shadow-sm">
-    <div class="card-header bg-white d-flex justify-content-between align-items-center py-2">
-        <strong class="text-dark"><i class="bi bi-box-seam text-primary me-1"></i>IPD Package</strong>
-        <span class="small text-muted">Applied packages are included in the IPD bill</span>
+    <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2 py-2">
+        <div>
+            <strong class="text-dark"><i class="bi bi-box-seam text-primary me-1"></i>IPD Package</strong>
+            <span class="small text-muted ms-2 d-none d-md-inline">Applied packages are included in the IPD bill</span>
+        </div>
+        <button type="button" class="btn btn-sm <?= $isAyushmanCase ? 'btn-success' : 'btn-outline-success' ?>" data-bs-toggle="modal" data-bs-target="#ipdAyushmanSearchModal">
+            <i class="bi bi-search me-1"></i>Ayushman Bharat Treatment Search
+        </button>
     </div>
     <div class="card-body">
         <div class="table-responsive mb-3">
@@ -220,165 +225,17 @@ $isNhcxCase = $nhcxClaimId > 0 || $nhcxClaimNo !== '';
                     </div>
                 </div>
             </div>
-            <?php if ($isAyushmanCase) : ?>
-            <div class="accordion-item">
-                <h2 class="accordion-header" id="heading_package_checklist">
-                    <button class="accordion-button" type="button" data-bs-toggle="collapse" data-bs-target="#collapse_package_checklist" aria-expanded="true">
-                        Ayushman Preauth Checklist
-                    </button>
-                </h2>
-                <div id="collapse_package_checklist" class="accordion-collapse collapse show" aria-labelledby="heading_package_checklist" data-bs-parent="#accordion_package">
-                    <div class="accordion-body">
-                        <div class="row g-3">
-                            <div class="col-md-3">
-                                <div class="form-check mt-4">
-                                    <input class="form-check-input" type="checkbox" id="ayushman_preauth_send" <?= (int) ($ipd->preauth_send ?? 0) === 1 ? 'checked' : '' ?>>
-                                    <label class="form-check-label" for="ayushman_preauth_send">Preauth Sent</label>
-                                </div>
-                            </div>
-                            <div class="col-md-3">
-                                <div class="form-check mt-4">
-                                    <input class="form-check-input" type="checkbox" id="ayushman_doc_recd" <?= (int) ($ipd->doc_recd ?? 0) === 1 ? 'checked' : '' ?>>
-                                    <label class="form-check-label" for="ayushman_doc_recd">Documents Received</label>
-                                </div>
-                            </div>
-                            <div class="col-md-3">
-                                <div class="form-check mt-4">
-                                    <input class="form-check-input" type="checkbox" id="ayushman_final_bill_send" <?= (int) ($ipd->final_bill_send ?? 0) === 1 ? 'checked' : '' ?>>
-                                    <label class="form-check-label" for="ayushman_final_bill_send">Final Bill Sent</label>
-                                </div>
-                            </div>
-                            <div class="col-md-3">
-                                <label class="form-label">Approval Status</label>
-                                <select class="form-select form-select-sm" id="ayushman_org_status">
-                                    <?php
-                                    $currentOrgStatus = trim((string) ($ipd->org_approved_status ?? 'Under Process'));
-                                    $statusOptions = ['Under Process', 'Pre-Auth Approved', 'Query', 'Approved', 'Deny'];
-                                    if ($currentOrgStatus !== '' && ! in_array($currentOrgStatus, $statusOptions, true)) {
-                                        $statusOptions[] = $currentOrgStatus;
-                                    }
-                                    ?>
-                                    <?php foreach ($statusOptions as $statusLabel) : ?>
-                                        <option value="<?= esc($statusLabel) ?>" <?= $currentOrgStatus === $statusLabel ? 'selected' : '' ?>><?= esc($statusLabel) ?></option>
-                                    <?php endforeach; ?>
-                                </select>
-                            </div>
-                            <div class="col-md-12">
-                                <label class="form-label">Case Remark</label>
-                                <textarea class="form-control form-control-sm" rows="2" id="ayushman_case_remark"><?= esc((string) ($ipd->remark ?? '')) ?></textarea>
-                            </div>
-                        </div>
-
-                        <div class="table-responsive mt-3">
-                            <table class="table table-bordered table-sm align-middle">
-                                <thead class="table-light">
-                                    <tr>
-                                        <th>Selected Procedure</th>
-                                        <th>Speciality</th>
-                                        <th>Preauth</th>
-                                        <th>Pre Investigations</th>
-                                        <th>Post Investigations</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    <?php if (! empty($ayushmanChecklistItems)) : ?>
-                                        <?php foreach ($ayushmanChecklistItems as $item) : ?>
-                                            <tr>
-                                                <td>
-                                                    <div class="fw-semibold"><?= esc(($item['procedure_name'] ?? '') . ' [' . ($item['procedure_code'] ?? '') . ']') ?></div>
-                                                    <div class="small text-muted">Package: <?= esc($item['package_name'] ?? '') ?></div>
-                                                </td>
-                                                <td><?= esc(($item['speciality_name'] ?? '') . ' [' . ($item['speciality_code'] ?? '') . ']') ?></td>
-                                                <td><?= (int) ($item['preauth_required'] ?? 0) === 1 ? '<span class="badge bg-warning text-dark">Required</span>' : '<span class="badge bg-secondary">No</span>' ?></td>
-                                                <td><?= esc((string) ($item['pre_investigations'] ?? '-')) ?></td>
-                                                <td><?= esc((string) ($item['post_investigations'] ?? '-')) ?></td>
-                                            </tr>
-                                        <?php endforeach; ?>
-                                    <?php else : ?>
-                                        <tr>
-                                            <td colspan="5" class="text-center text-muted">No Ayushman procedures have been added to this IPD package list yet.</td>
-                                        </tr>
-                                    <?php endif; ?>
-                                </tbody>
-                            </table>
-                        </div>
-
-                        <div class="mt-3 d-flex flex-wrap gap-2">
-                            <button type="button" class="btn btn-primary btn-sm" onclick="ipdAyushmanSaveChecklist()">Save Checklist</button>
-                            <button type="button" class="btn btn-outline-secondary btn-sm" onclick="ipdAyushmanClaimSheetPreview()">Preview Claim Sheet</button>
-                            <button type="button" class="btn btn-outline-success btn-sm" onclick="ipdAyushmanClaimSheetExport()">Export Claim Sheet</button>
-                        </div>
-                    </div>
-                </div>
-            </div>
-            <div class="accordion-item">
-                <h2 class="accordion-header" id="heading_package_ayushman">
-                    <button class="<?= $ayushmanButtonClass ?>" type="button" data-bs-toggle="collapse" data-bs-target="#collapse_package_ayushman" aria-expanded="<?= $isAyushmanCase ? 'true' : 'false' ?>">
-                        Ayushman Bharat Treatment Search
-                    </button>
-                </h2>
-                <div id="collapse_package_ayushman" class="<?= $ayushmanCollapseClass ?>" aria-labelledby="heading_package_ayushman" data-bs-parent="#accordion_package">
-                    <div class="accordion-body">
-                        <div class="alert <?= $isAyushmanCase ? 'alert-success' : 'alert-secondary' ?> py-2 mb-3">
-                            <div><strong>Insurance:</strong> <?= esc($insuranceLabel !== '' ? $insuranceLabel : 'Not set') ?></div>
-                            <div><strong>Scheme:</strong> <?= esc($schemeLabel !== '' ? $schemeLabel : 'Not set') ?></div>
-                            <div><strong>Preauth Status:</strong> <?= esc((string) ($ipd->org_approved_status ?? 'Under Process')) ?></div>
-                        </div>
-                        <div class="row g-2 mb-3">
-                            <div class="col-md-4">
-                                <label class="form-label">Speciality</label>
-                                <select class="form-select form-select-sm" id="ayushman_speciality_code">
-                                    <option value="">All</option>
-                                    <?php foreach ($ayushman_specialities ?? [] as $speciality) : ?>
-                                        <option value="<?= esc($speciality['speciality_code'] ?? '') ?>">
-                                            <?= esc(($speciality['speciality_name'] ?? '') . ' [' . ($speciality['speciality_code'] ?? '') . ']') ?>
-                                        </option>
-                                    <?php endforeach; ?>
-                                </select>
-                            </div>
-                            <div class="col-md-5">
-                                <label class="form-label">Procedure Search</label>
-                                <input class="form-control form-control-sm" id="ayushman_search_query" type="text" placeholder="Procedure name or code" />
-                            </div>
-                            <div class="col-md-3 d-flex align-items-end gap-2">
-                                <button type="button" class="btn btn-success btn-sm" onclick="ipdAyushmanSearch()">Search</button>
-                                <button type="button" class="btn btn-outline-secondary btn-sm" onclick="ipdAyushmanClear()">Clear</button>
-                            </div>
-                        </div>
-                        <div id="ayushman_search_summary" class="small text-muted mb-2">Search imported Ayushman Bharat treatment list and add the selected treatment as an IPD package entry.</div>
-                        <div class="table-responsive">
-                            <table class="table table-striped table-sm align-middle">
-                                <thead>
-                                    <tr>
-                                        <th>Procedure</th>
-                                        <th>Speciality</th>
-                                        <th>Mapped Package</th>
-                                        <th>Amount</th>
-                                        <th>Preauth</th>
-                                        <th style="width: 170px"></th>
-                                    </tr>
-                                </thead>
-                                <tbody id="ayushman_search_results">
-                                    <tr>
-                                        <td colspan="6" class="text-center text-muted">Run a search to view Ayushman treatments.</td>
-                                    </tr>
-                                </tbody>
-                            </table>
-                        </div>
-                    </div>
-                </div>
-            </div>
-            <?php endif; ?>
         </div>
     </div>
 </div>
 
-<div class="card border-top border-3 border-info mt-3">
-    <div class="card-header d-flex justify-content-between align-items-center">
-        <strong>Pharmacy Bills Package Mapping</strong>
+<?php if (! empty($medical_bills)) : ?>
+<div class="card border-0 shadow-sm mt-3" style="border-top: 3px solid #0ea5e9 !important;">
+    <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2 py-2">
+        <strong class="text-dark"><i class="bi bi-capsule text-info me-1"></i>Pharmacy Bills Package Mapping</strong>
         <span class="small text-muted">Select whether pharmacy bill is covered In Package or billed to IPD</span>
     </div>
-    <div class="card-body">
+    <div class="card-body p-2">
         <div class="table-responsive">
             <table class="table table-striped table-sm align-middle mb-0">
                 <thead>
@@ -391,37 +248,95 @@ $isNhcxCase = $nhcxClaimId > 0 || $nhcxClaimNo !== '';
                     </tr>
                 </thead>
                 <tbody>
-                    <?php if (! empty($medical_bills)) : ?>
-                        <?php $medicalSrNo = 1; ?>
-                        <?php foreach ($medical_bills as $medicalBill) : ?>
-                            <?php $includeInBill = (int) ($medicalBill->ipd_credit_type ?? 1) === 1; ?>
-                            <tr>
-                                <td><?= $medicalSrNo++ ?></td>
-                                <td>
-                                    <?= esc($medicalBill->inv_med_code ?? $medicalBill->id ?? '') ?>
-                                    <?php if ((int) ($medicalBill->payment_status ?? 0) > 0) : ?>
-                                        <span class="badge bg-success ms-1">Paid</span>
-                                    <?php else : ?>
-                                        <span class="badge bg-warning text-dark ms-1">Pending</span>
-                                    <?php endif; ?>
-                                </td>
-                                <td><?= esc((string) ($medicalBill->inv_date ?? '')) ?></td>
-                                <td class="text-end"><?= esc(number_format((float) ($medicalBill->net_amount ?? 0), 2)) ?></td>
-                                <td class="text-center">
-                                    <select class="form-select form-select-sm d-inline-block" style="width: auto; min-width: 210px; font-weight: 600;" onchange="ipdPackageMedicalBillChangeType(this, <?= (int) ($medicalBill->id ?? 0) ?>)">
-                                        <option value="1" <?= $includeInBill ? 'selected' : '' ?>>✓ Include in IPD Bill (Normal)</option>
-                                        <option value="0" <?= ! $includeInBill ? 'selected' : '' ?>>📦 In Package (Covered)</option>
-                                    </select>
-                                </td>
-                            </tr>
-                        <?php endforeach; ?>
-                    <?php else : ?>
+                    <?php $medicalSrNo = 1; ?>
+                    <?php foreach ($medical_bills as $medicalBill) : ?>
+                        <?php $includeInBill = (int) ($medicalBill->ipd_credit_type ?? 1) === 1; ?>
                         <tr>
-                            <td colspan="5" class="text-center text-muted">No pharmacy bills found for this IPD.</td>
+                            <td><?= $medicalSrNo++ ?></td>
+                            <td>
+                                <?= esc($medicalBill->inv_med_code ?? $medicalBill->id ?? '') ?>
+                                <?php if ((int) ($medicalBill->payment_status ?? 0) > 0) : ?>
+                                    <span class="badge bg-success ms-1">Paid</span>
+                                <?php else : ?>
+                                    <span class="badge bg-warning text-dark ms-1">Pending</span>
+                                <?php endif; ?>
+                            </td>
+                            <td><?= esc((string) ($medicalBill->inv_date ?? '')) ?></td>
+                            <td class="text-end"><?= esc(number_format((float) ($medicalBill->net_amount ?? 0), 2)) ?></td>
+                            <td class="text-center">
+                                <select class="form-select form-select-sm d-inline-block" style="width: auto; min-width: 210px; font-weight: 600;" onchange="ipdPackageMedicalBillChangeType(this, <?= (int) ($medicalBill->id ?? 0) ?>)">
+                                    <option value="1" <?= $includeInBill ? 'selected' : '' ?>>✓ Include in IPD Bill (Normal)</option>
+                                    <option value="0" <?= ! $includeInBill ? 'selected' : '' ?>>📦 In Package (Covered)</option>
+                                </select>
+                            </td>
                         </tr>
-                    <?php endif; ?>
+                    <?php endforeach; ?>
                 </tbody>
             </table>
+        </div>
+    </div>
+</div>
+<?php endif; ?>
+
+<!-- Ayushman Bharat Treatment Search Modal -->
+<div class="modal fade" id="ipdAyushmanSearchModal" tabindex="-1" aria-labelledby="ipdAyushmanSearchModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content border-0 shadow">
+            <div class="modal-header bg-light py-2 px-3">
+                <div>
+                    <h5 class="modal-title fw-bold mb-0" id="ipdAyushmanSearchModalLabel">
+                        <i class="bi bi-heart-pulse text-success me-2"></i>Ayushman Bharat Treatment Search (HBP)
+                    </h5>
+                    <small class="text-muted">Search PMJAY / Ayushman Bharat treatment packages and add to this IPD bill</small>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body p-3">
+                <div class="row g-2 mb-3">
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold mb-1">Speciality</label>
+                        <select class="form-select form-select-sm" id="ayushman_speciality_code">
+                            <option value="">All Specialities</option>
+                            <?php foreach ($ayushman_specialities ?? [] as $speciality) : ?>
+                                <option value="<?= esc($speciality['speciality_code'] ?? '') ?>">
+                                    <?= esc(($speciality['speciality_name'] ?? '') . ' [' . ($speciality['speciality_code'] ?? '') . ']') ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div class="col-md-5">
+                        <label class="form-label small fw-semibold mb-1">Procedure Name or Code</label>
+                        <input class="form-control form-control-sm" id="ayushman_search_query" type="text" placeholder="e.g. Appendicectomy, SG017B, Cataract..." />
+                    </div>
+                    <div class="col-md-3 d-flex align-items-end gap-2">
+                        <button type="button" class="btn btn-success btn-sm flex-fill" onclick="ipdAyushmanSearch()"><i class="bi bi-search me-1"></i>Search</button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm" onclick="ipdAyushmanClear()">Clear</button>
+                    </div>
+                </div>
+                <div id="ayushman_search_summary" class="small text-muted mb-2">Search imported Ayushman Bharat treatment list and add the selected treatment as an IPD package entry.</div>
+                <div class="table-responsive">
+                    <table class="table table-hover table-sm align-middle mb-0" style="font-size: 13px;">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Procedure</th>
+                                <th>Speciality</th>
+                                <th>Mapped Package</th>
+                                <th>Amount</th>
+                                <th>Preauth</th>
+                                <th class="text-end" style="width: 170px">Action</th>
+                            </tr>
+                        </thead>
+                        <tbody id="ayushman_search_results">
+                            <tr>
+                                <td colspan="6" class="text-center text-muted py-3">Run a search to view Ayushman treatments.</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="modal-footer bg-light py-2">
+                <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">Close</button>
+            </div>
         </div>
     </div>
 </div>
@@ -809,6 +724,15 @@ $isNhcxCase = $nhcxClaimId > 0 || $nhcxClaimNo !== '';
 
         $.post(ipdPackageBaseUrl + 'billing/ipd/package/add/' + ipdPackageIpdId, payload, function(resp) {
             if (resp && resp.ok) {
+                var srchModal = document.getElementById('ipdAyushmanSearchModal');
+                if (srchModal && window.bootstrap && window.bootstrap.Modal) {
+                    var mInst = window.bootstrap.Modal.getInstance(srchModal);
+                    if (mInst) mInst.hide();
+                }
+                document.querySelectorAll('.modal-backdrop').forEach(function(b) { b.remove(); });
+                document.body.classList.remove('modal-open');
+                document.body.style.removeProperty('padding-right');
+                document.body.style.removeProperty('overflow');
                 ipdPackageReload();
                 return;
             }
@@ -849,9 +773,18 @@ $isNhcxCase = $nhcxClaimId > 0 || $nhcxClaimNo !== '';
         }
     });
 
-    <?php if ($isAyushmanCase) : ?>
-    ipdAyushmanSearch();
-    <?php endif; ?>
+    var ipdAyushmanModalEl = document.getElementById('ipdAyushmanSearchModal');
+    if (ipdAyushmanModalEl) {
+        var ayushmanLoadedOnce = false;
+        ipdAyushmanModalEl.addEventListener('shown.bs.modal', function() {
+            if (!ayushmanLoadedOnce) {
+                ayushmanLoadedOnce = true;
+                ipdAyushmanSearch();
+            }
+            var qEl = document.getElementById('ayushman_search_query');
+            if (qEl) qEl.focus();
+        });
+    }
 
     <?php if ($isNhcxCase) : ?>
     var ipdNhcxClaimId = <?= (int) $nhcxClaimId ?>;

@@ -1606,6 +1606,9 @@ $routes->group('setting', static function($routes) {
     $routes->get('admin/hospital-stock/report/near-expiry', 'Setting\\HospitalStock::reportNearExpiry', ['filter' => $stockPermFilter]);
     $routes->get('template', 'Setting\\Template::index');
     $routes->get('charges', 'Setting\\Charges::index', ['filter' => $settingsChargesFilter]);
+    $routes->get('charges/ayushman-treatments', 'Setting\\Charges::ayushmanTreatments', ['filter' => $settingsChargesFilter]);
+    $routes->get('charges/ayushman-treatments/search', 'Setting\\Charges::ayushmanTreatmentsSearch', ['filter' => $settingsChargesFilter]);
+    $routes->post('charges/ayushman-treatments/update/(:num)', 'Setting\\Charges::ayushmanTreatmentsUpdate/$1', ['filter' => $settingsChargesFilter]);
 });
 
 $routes->group('item', ['filter' => 'permission:billing.items.view,billing.items.manage,billing.access,settings.charges.access,admin.settings'], static function($routes) {

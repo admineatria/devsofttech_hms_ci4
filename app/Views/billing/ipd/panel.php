@@ -356,7 +356,7 @@ $bedHistoryCount = count($bedAssignments);
                 </li>
                 <li class="nav-item" role="presentation">
                     <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab_package" data-url="<?= site_url('billing/ipd/panel/' . (int) ($ipd->id ?? 0) . '/tab/package') ?>" type="button" role="tab">
-                        <i class="bi bi-box-seam"></i><?= $isNhcxLinked ? 'Package &amp; NHCX' : 'Package' ?>
+                        <i class="bi bi-box-seam"></i>Package
                     </button>
                 </li>
                 <li class="nav-item" role="presentation">

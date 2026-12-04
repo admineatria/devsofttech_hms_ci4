@@ -74,6 +74,12 @@
                 <span>Package</span>
             </a>
         </div>
+        <div class="col-6 col-md-4 col-lg-3">
+            <a class="admin-tile" href="javascript:load_form_div('<?= base_url('setting/charges/ayushman-treatments') ?>','maindiv','Ayushman Bharat Treatments');">
+                <i class="bi bi-shield-plus text-success"></i>
+                <span>Ayushman Bharat Treatments</span>
+            </a>
+        </div>
     </div>
 
     <div class="row mt-4">
