@@ -1695,8 +1695,10 @@ $nhcxCsrfHash            = csrf_hash();
             var stage = d.stage || '-';
             var meta = d.uploaded_at || d.created_at || d.source || 'Attached';
             var subFile = (fileName && fileName !== title) ? ('<div class="text-muted" style="font-size:11.5px;">' + esc(fileName) + '</div>') : '';
+            var isFhirDoc = /fhir/i.test(String(title + ' ' + code + ' ' + (d.source || '') + ' ' + (d.mime_type || '')));
+            var fhirPill = isFhirDoc ? ' <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle ms-1" style="font-size:10px;">FHIR R4</span>' : '';
             html += '<tr>'
-                + '<td class="small fw-semibold"><i class="bi bi-file-earmark-medical text-primary me-1"></i>' + esc(title) + subFile + '</td>'
+                + '<td class="small fw-semibold"><i class="bi ' + (isFhirDoc ? 'bi-cloud-check text-info' : 'bi-file-earmark-medical text-primary') + ' me-1"></i>' + esc(title) + fhirPill + subFile + '</td>'
                 + '<td><span class="badge bg-light text-dark border text-wrap text-start">' + esc(code) + '</span></td>'
                 + '<td class="small text-uppercase">' + esc(stage) + '</td>'
                 + '<td class="small text-muted">' + esc(meta) + '</td>'
@@ -3019,7 +3021,7 @@ $nhcxCsrfHash            = csrf_hash();
         try {
             var res = await apiRequest(CASE_API_BASE + '/' + encodeURIComponent(state.caseId) + '/share-fhir-record', {
                 method: 'POST',
-                json: { stage: state.mode || 'preauth' }
+                json: { stage: state.mode || 'preauth', include_bill: true }
             });
             if (Array.isArray(res.documents)) {
                 state.documents = res.documents;
@@ -3027,8 +3029,26 @@ $nhcxCsrfHash            = csrf_hash();
             } else if (res.document) {
                 state.documents.push(res.document);
                 renderDocumentsTable();
+            } else {
+                // Re-fetch case snapshot so newly linked FHIR R4 documents appear immediately in the table
+                try {
+                    var snapRes = await apiRequest(CASE_API_BASE + '/' + encodeURIComponent(state.caseId) + '/snapshot');
+                    var snap = snapRes.snapshot || snapRes.data || snapRes;
+                    if (snap && Array.isArray(snap.documents)) {
+                        state.documents = snap.documents;
+                        renderDocumentsTable();
+                    }
+                } catch (_e) {}
             }
-            setDocFeedback(res.message || 'HMIS FHIR R4 clinical records shared successfully.', 'success');
+            var sharedList = Array.isArray(res.shared_records) ? res.shared_records : (Array.isArray(res.records) ? res.records : []);
+            var msg = res.message || 'HMIS FHIR R4 clinical records shared successfully.';
+            if (sharedList.length) {
+                var names = sharedList.map(function (r) {
+                    return typeof r === 'string' ? r : (r.title || r.label || r.record_type || r.doc_code || 'FHIR Record');
+                });
+                msg += ' Shared: ' + names.join(', ');
+            }
+            setDocFeedback(msg, 'success');
             showToast('FHIR R4 records shared with NHCX.', 'success');
         } catch (err) {
             setDocFeedback(err.message || 'Failed to share HMIS FHIR R4 records.', 'danger');
