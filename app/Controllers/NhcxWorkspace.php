@@ -1015,6 +1015,8 @@ class NhcxWorkspace extends BaseController
     /**
      * Route: POST nhcx/api/eligibility/check
      * Proxies: POST /api/v3/nhcx/eligibility/check
+     *
+     * Server-side Stage 1 NHCX Mandatory Field Validation Guard.
      */
     public function eligibilityCheck(): ResponseInterface
     {
@@ -1024,8 +1026,129 @@ class NhcxWorkspace extends BaseController
         }
 
         $payload = $this->readRequestPayload();
+        $missing = $this->validateEligibilityPayload($payload);
+        if ($missing !== []) {
+            return $this->jsonValidationError('Please complete all required NHCX eligibility fields before checking coverage.', $missing);
+        }
+
+        // Normalize gender to FHIR canonical value (male|female|other) before forwarding
+        $normGender = $this->normalizeFhirGender((string) ($payload['patient_gender'] ?? ''));
+        if ($normGender !== '') {
+            $payload['patient_gender'] = $normGender;
+        }
 
         return $this->proxyJsonRequest('POST', '/api/v3/nhcx/eligibility/check', $payload);
+    }
+
+    /**
+     * Route: GET nhcx/api/requirements
+     * Proxies: GET /api/v3/nhcx/requirements?stage=...&scheme=...&claim_id=...
+     */
+    public function requirements(): ResponseInterface
+    {
+        $denied = $this->authorizeAccess(true);
+        if ($denied !== null) {
+            return $denied;
+        }
+
+        $params = [];
+        foreach (['stage', 'scheme', 'claim_id', 'payer_id'] as $k) {
+            $v = trim((string) ($this->request->getGet($k) ?? ''));
+            if ($v !== '') {
+                $params[$k] = $v;
+            }
+        }
+
+        $query = $params !== [] ? ('?' . http_build_query($params)) : '';
+
+        return $this->proxyJsonRequest('GET', '/api/v3/nhcx/requirements' . $query);
+    }
+
+    /**
+     * Route: POST nhcx/api/patient/sync-master
+     * Saves inline-edited NHCX patient fields (gender, dob, mobile, abha_number)
+     * back to HMIS patient_master (strictly without touching dropped p_lname).
+     */
+    public function syncPatientMaster(): ResponseInterface
+    {
+        $denied = $this->authorizeAccess(true);
+        if ($denied !== null) {
+            return $denied;
+        }
+
+        if (! $this->db || ! $this->db->tableExists('patient_master')) {
+            return $this->jsonError(500, 'patient_master table not found.');
+        }
+
+        $payload   = $this->readRequestPayload();
+        $patientId = (int) ($payload['patient_id'] ?? 0);
+        $uhid      = trim((string) ($payload['hmis_patient_uhid'] ?? $payload['uhid'] ?? ''));
+
+        if ($patientId <= 0 && $uhid === '') {
+            return $this->jsonError(400, 'Patient ID or UHID is required to update HMIS Patient Master.');
+        }
+
+        $fields   = $this->db->getFieldNames('patient_master') ?? [];
+        $fieldSet = array_flip($fields);
+
+        $row = null;
+        if ($patientId > 0) {
+            $row = $this->db->table('patient_master')->where('id', $patientId)->get(1)->getRowArray();
+        }
+        if (! is_array($row) && $uhid !== '' && isset($fieldSet['p_code'])) {
+            $row = $this->db->table('patient_master')->where('p_code', $uhid)->get(1)->getRowArray();
+        }
+        if (! is_array($row) || empty($row['id'])) {
+            return $this->jsonError(404, 'Matching HMIS patient record not found.');
+        }
+
+        $targetId = (int) $row['id'];
+        $update   = [];
+
+        $genderRaw = $this->normalizeFhirGender((string) ($payload['patient_gender'] ?? ''));
+        if ($genderRaw !== '' && isset($fieldSet['gender'])) {
+            $update['gender'] = $genderRaw === 'male' ? 1 : ($genderRaw === 'female' ? 2 : 3);
+        }
+
+        $dobRaw = trim((string) ($payload['patient_dob'] ?? ''));
+        if ($dobRaw !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $dobRaw) && isset($fieldSet['dob'])) {
+            $update['dob'] = $dobRaw;
+            if (isset($fieldSet['estimate_dob'])) {
+                $update['estimate_dob'] = 0;
+            }
+        }
+
+        $mobileDigits = preg_replace('/\D+/', '', (string) ($payload['patient_mobile'] ?? ''));
+        if (strlen((string) $mobileDigits) >= 10) {
+            $mobile10 = substr((string) $mobileDigits, -10);
+            if (isset($fieldSet['mphone1'])) {
+                $update['mphone1'] = $mobile10;
+            }
+        }
+
+        $abhaDigits = preg_replace('/\D+/', '', (string) ($payload['abha_number'] ?? ''));
+        if (strlen((string) $abhaDigits) === 14) {
+            foreach (['abha_no', 'abha_id', 'health_id_no'] as $abhaCol) {
+                if (isset($fieldSet[$abhaCol])) {
+                    $update[$abhaCol] = $abhaDigits;
+                    break;
+                }
+            }
+        }
+
+        if ($update === []) {
+            return $this->jsonError(422, 'No valid patient fields provided to update in HMIS Patient Master.');
+        }
+
+        $this->db->table('patient_master')->where('id', $targetId)->update($update);
+
+        return $this->response->setJSON([
+            'status'         => 'ok',
+            'message'        => 'Updated HMIS Patient Master (' . implode(', ', array_keys($update)) . ').',
+            'updated_fields' => array_keys($update),
+            'patient_id'     => $targetId,
+            'csrf_hash'      => csrf_hash(),
+        ]);
     }
 
     /**
@@ -1858,6 +1981,21 @@ class NhcxWorkspace extends BaseController
             return $this->jsonError(422, 'Invalid document upload: ' . $file->getErrorString());
         }
 
+        // PAYR-1008 Document File Size (<= 2 MB) & MIME Type Guard
+        $maxBytes = 2097152; // 2 MB
+        $fileSize = (int) $file->getSize();
+        if ($fileSize > $maxBytes) {
+            return $this->jsonError(422, 'Document exceeds the 2 MB NHCX limit (PAYR-1008). Uploaded file size: ' . number_format($fileSize / 1048576, 2) . ' MB.');
+        }
+
+        $allowedMimes = ['application/pdf', 'image/jpeg', 'image/jpg', 'image/png', 'image/tiff', 'application/dicom'];
+        $allowedExts  = ['pdf', 'jpg', 'jpeg', 'png', 'tif', 'tiff', 'dcm'];
+        $clientMime   = strtolower(trim((string) $file->getClientMimeType()));
+        $clientExt    = strtolower(pathinfo((string) $file->getClientName(), PATHINFO_EXTENSION));
+        if (! in_array($clientMime, $allowedMimes, true) && ! in_array($clientExt, $allowedExts, true)) {
+            return $this->jsonError(422, 'Unsupported file type (' . ($clientMime ?: $clientExt) . '). Allowed NHCX types: PDF, JPEG, PNG, TIFF, DICOM.');
+        }
+
         $postFields = $this->flattenMultipartFields($this->stripCsrfFields((array) ($this->request->getPost() ?? [])));
         $postFields['doc_code']  = (string) ($this->request->getPost('doc_code') ?? $postFields['doc_code'] ?? '');
         $postFields['doc_title'] = (string) ($this->request->getPost('doc_title') ?? $postFields['doc_title'] ?? '');
@@ -1913,12 +2051,250 @@ class NhcxWorkspace extends BaseController
 
         $payload = $this->readRequestPayload();
         $mode    = strtolower(trim((string) ($payload['mode'] ?? '')));
+        $action  = strtolower(trim((string) ($payload['action'] ?? 'draft')));
 
         if (in_array($mode, ['preauth', 'enhancement'], true)) {
             unset($payload['discharge_date'], $payload['treatment_stage_at_discharge']);
         }
 
+        if ($action === 'submit') {
+            $missing = $this->validateWizardSubmitPayload($payload, $mode);
+            if ($missing !== []) {
+                return $this->jsonValidationError('Please complete all mandatory NHCX fields before submitting.', $missing);
+            }
+        }
+
         return $this->proxyJsonRequest('POST', '/api/v3/nhcx/case/' . $encodedId . '/wizard/save', $payload);
+    }
+
+    private function normalizeFhirGender(string $raw): string
+    {
+        $g = strtolower(trim($raw));
+        if (in_array($g, ['m', 'male', '1'], true)) {
+            return 'male';
+        }
+        if (in_array($g, ['f', 'female', '2'], true)) {
+            return 'female';
+        }
+        if (in_array($g, ['o', 'other', '3'], true)) {
+            return 'other';
+        }
+
+        return '';
+    }
+
+    /**
+     * @param array<int, array<string, string>> $missingFields
+     */
+    private function jsonValidationError(string $message, array $missingFields): ResponseInterface
+    {
+        return $this->response
+            ->setStatusCode(422)
+            ->setJSON([
+                'status'         => 'error',
+                'message'        => $message,
+                'missing_fields' => $missingFields,
+                'csrf_hash'      => csrf_hash(),
+            ]);
+    }
+
+    /**
+     * Stage 1 — Eligibility Check mandatory fields validation.
+     *
+     * @param array<string, mixed> $p
+     * @return array<int, array<string, string>>
+     */
+    private function validateEligibilityPayload(array $p): array
+    {
+        $missing = [];
+        $add = static function (string $key, string $label, string $section, string $reason) use (&$missing): void {
+            $missing[] = ['key' => $key, 'label' => $label, 'section' => $section, 'reason' => $reason];
+        };
+
+        $payerId = trim((string) ($p['payer_id'] ?? ''));
+        if ($payerId === '' || stripos($payerId, '@hcx') === false) {
+            $add('payer_id', 'Payer ID (@hcx)', 'policy', 'Valid NHCX Payer ID ending with @hcx is required');
+        }
+
+        $scheme = strtoupper(trim((string) ($p['scheme_code'] ?? '')));
+        if (! in_array($scheme, ['PMJAY', 'PRIVATE', 'CGHS', 'ECHS', 'STATE'], true)) {
+            $add('scheme_code', 'Scheme Code', 'policy', 'Must be PMJAY, PRIVATE, CGHS, ECHS, or STATE');
+        }
+
+        $memberId = trim((string) ($p['member_id'] ?? ''));
+        $policyNo = trim((string) ($p['policy_number'] ?? $p['policy_code'] ?? ''));
+        if ($memberId === '' && $policyNo === '') {
+            $add('member_id', 'Member ID / Policy Number', 'policy', 'Enter either Member ID or Policy Number');
+        }
+
+        if (trim((string) ($p['beneficiary_name'] ?? '')) === '') {
+            $add('beneficiary_name', 'Beneficiary Name', 'patient', 'Patient full name is required');
+        }
+
+        if ($this->normalizeFhirGender((string) ($p['patient_gender'] ?? '')) === '') {
+            $add('patient_gender', 'Patient Gender', 'patient', 'Must be male, female, or other');
+        }
+
+        $dob = trim((string) ($p['patient_dob'] ?? ''));
+        if (! preg_match('/^\d{4}-\d{2}-\d{2}$/', $dob)) {
+            $add('patient_dob', 'Date of Birth', 'patient', 'Valid YYYY-MM-DD date of birth is required');
+        }
+
+        $mobileDigits = preg_replace('/\D+/', '', (string) ($p['patient_mobile'] ?? ''));
+        if (strlen((string) $mobileDigits) < 10) {
+            $add('patient_mobile', 'Patient Mobile', 'patient', 'Valid 10-digit mobile number is required');
+        }
+
+        if ($scheme === 'PMJAY') {
+            $abhaDigits = preg_replace('/\D+/', '', (string) ($p['abha_number'] ?? ''));
+            if (strlen((string) $abhaDigits) !== 14) {
+                $add('abha_number', 'ABHA Number (14 digits)', 'patient', '14-digit ABHA number is mandatory for PMJAY');
+            }
+        }
+
+        return $missing;
+    }
+
+    /**
+     * Stage 2 (Pre-Auth / Enhancement) & Stage 3 (Final Claim) mandatory fields validation.
+     *
+     * @param array<string, mixed> $p
+     * @return array<int, array<string, string>>
+     */
+    private function validateWizardSubmitPayload(array $p, string $mode): array
+    {
+        if (! in_array($mode, ['preauth', 'enhancement', 'claim'], true)) {
+            return [];
+        }
+
+        $missing = [];
+        $add = static function (string $key, string $label, string $section, string $reason) use (&$missing): void {
+            $missing[] = ['key' => $key, 'label' => $label, 'section' => $section, 'reason' => $reason];
+        };
+
+        $scheme = strtoupper(trim((string) ($p['scheme_code'] ?? '')));
+
+        // Patient mandatory fields
+        if (trim((string) ($p['beneficiary_name'] ?? '')) === '') {
+            $add('beneficiary_name', 'Beneficiary Name', 'patient', 'Beneficiary name is required');
+        }
+        if ($this->normalizeFhirGender((string) ($p['patient_gender'] ?? '')) === '') {
+            $add('patient_gender', 'Patient Gender', 'patient', 'Must be male, female, or other');
+        }
+        $dob = trim((string) ($p['patient_dob'] ?? ''));
+        if (! preg_match('/^\d{4}-\d{2}-\d{2}$/', $dob)) {
+            $add('patient_dob', 'Date of Birth', 'patient', 'Valid YYYY-MM-DD date of birth is required');
+        }
+        $mobileDigits = preg_replace('/\D+/', '', (string) ($p['patient_mobile'] ?? ''));
+        if (strlen((string) $mobileDigits) < 10) {
+            $add('patient_mobile', 'Patient Mobile', 'patient', 'Valid 10-digit mobile number is required');
+        }
+        if ($scheme === 'PMJAY') {
+            $abhaDigits = preg_replace('/\D+/', '', (string) ($p['abha_number'] ?? ''));
+            if (strlen((string) $abhaDigits) !== 14) {
+                $add('abha_number', 'ABHA Number (14 digits)', 'patient', '14-digit ABHA number is mandatory for PMJAY');
+            }
+        }
+
+        // Admission mandatory fields
+        $admDate = trim((string) ($p['admission_date'] ?? ''));
+        if (! preg_match('/^\d{4}-\d{2}-\d{2}$/', $admDate)) {
+            $add('admission_date', 'Admission Date', 'admission', 'Valid admission date (YYYY-MM-DD) is required');
+        }
+        if (trim((string) ($p['admission_type'] ?? '')) === '') {
+            $add('admission_type', 'Admission Type', 'admission', 'Select Planned, Emergency, Day Care, or Maternity');
+        }
+
+        // Clinical: Complaints, Diagnosis, Procedures
+        $complaints = is_array($p['complaints'] ?? null) ? $p['complaints'] : [];
+        $hasComplaint = false;
+        foreach ($complaints as $c) {
+            if (is_array($c) && trim((string) ($c['complaint'] ?? $c['text'] ?? '')) !== '') {
+                $hasComplaint = true;
+                break;
+            }
+        }
+        if (! $hasComplaint && trim((string) ($p['chief_complaint'] ?? '')) === '') {
+            $add('complaints', 'Chief Complaint', 'clinical', 'At least 1 structured Chief Complaint is required');
+        }
+
+        $diagCode = trim((string) ($p['icd10_code'] ?? $p['diagnosis_code'] ?? ''));
+        $diagDesc = trim((string) ($p['provisional_diagnosis'] ?? $p['diagnosis'] ?? $p['diagnosis_description'] ?? ''));
+        if ($diagCode === '' && $diagDesc === '') {
+            $add('icd10_code', 'ICD-10 Diagnosis', 'clinical', 'At least 1 ICD-10 diagnosis is required');
+        }
+
+        $lines = is_array($p['lines'] ?? null) ? $p['lines'] : (is_array($p['procedures'] ?? null) ? $p['procedures'] : []);
+        $hasValidLine = false;
+        foreach ($lines as $ln) {
+            if (is_array($ln)) {
+                $amt = (float) ($ln['amount'] ?? $ln['total_price'] ?? $ln['unit_price'] ?? 0);
+                $nm  = trim((string) ($ln['procedure'] ?? $ln['item_name'] ?? $ln['name'] ?? ''));
+                if ($nm !== '' && $amt > 0) {
+                    $hasValidLine = true;
+                    break;
+                }
+            }
+        }
+        if (! $hasValidLine) {
+            $add('procedures', 'Procedure / Package Line', 'procedures', 'At least 1 procedure/package with amount > ₹0 is required');
+        }
+
+        // Care Team (PAYR-1083)
+        if (trim((string) ($p['doctor_name'] ?? '')) === '') {
+            $add('doctor_name', 'Treating Doctor Name', 'care_team', 'Required by NHCX PAYR-1083');
+        }
+        if (trim((string) ($p['doctor_hpr_id'] ?? '')) === '') {
+            $add('doctor_hpr_id', 'Treating Doctor HPR ID', 'care_team', 'Required by NHCX PAYR-1083');
+        }
+        if (trim((string) ($p['doctor_reg_no'] ?? '')) === '') {
+            $add('doctor_reg_no', 'Doctor Registration No.', 'care_team', 'Required by NHCX PAYR-1083');
+        }
+        if (trim((string) ($p['doctor_qual'] ?? $p['doctor_qualification'] ?? '')) === '') {
+            $add('doctor_qual', 'Doctor Qualification', 'care_team', 'Required by NHCX PAYR-1083');
+        }
+
+        // Stage 3 — Final Claim specific checks
+        if ($mode === 'claim') {
+            $disDate = trim((string) ($p['discharge_date'] ?? ''));
+            $today   = date('Y-m-d');
+            if (! preg_match('/^\d{4}-\d{2}-\d{2}$/', $disDate)) {
+                $add('discharge_date', 'Discharge Date', 'discharge', 'Valid discharge date (YYYY-MM-DD) is required');
+            } else {
+                if ($admDate !== '' && $disDate < $admDate) {
+                    $add('discharge_date', 'Discharge Date', 'discharge', 'Discharge date must be on or after admission date');
+                }
+                if ($disDate > $today) {
+                    $add('discharge_date', 'Discharge Date', 'discharge', 'Discharge date cannot be in the future');
+                }
+            }
+
+            $disMode = strtolower(trim((string) ($p['discharge_mode'] ?? $p['discharge_type'] ?? '')));
+            if ($disMode === '') {
+                $add('discharge_mode', 'Discharge Mode', 'discharge', 'Select Normal, LAMA, DAMA, or Death');
+            }
+            if ($disMode === 'death' || $disMode === 'expired') {
+                if (trim((string) ($p['death_date'] ?? '')) === '') {
+                    $add('death_date', 'Date & Time of Death', 'discharge', 'Required when discharge mode is Death');
+                }
+            }
+
+            $disStage = trim((string) ($p['discharge_stage'] ?? $p['treatment_stage_at_discharge'] ?? ''));
+            if ($disStage === '') {
+                $add('discharge_stage', 'Treatment Stage at Discharge', 'discharge', 'Select treatment stage at discharge');
+            }
+
+            $billNo  = trim((string) ($p['bill_number'] ?? ''));
+            $billAmt = (float) ($p['bill_amount'] ?? 0);
+            if ($billNo === '') {
+                $add('bill_number', 'Final Bill Number', 'billing', 'IPD Final Bill Number is required');
+            }
+            if ($billAmt <= 0) {
+                $add('bill_amount', 'Final Bill Amount', 'billing', 'Final Bill Amount must be greater than ₹0');
+            }
+        }
+
+        return $missing;
     }
 
     /**

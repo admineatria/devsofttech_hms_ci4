@@ -880,6 +880,8 @@ $routes->post('nhcx/api/insurance-masters/import', 'NhcxWorkspace::importInsuran
 $routes->get('nhcx/api/payers', 'NhcxWorkspace::payersList');
 $routes->post('nhcx/api/policy/search', 'NhcxWorkspace::policySearch');
 $routes->post('nhcx/api/eligibility/check', 'NhcxWorkspace::eligibilityCheck');
+$routes->get('nhcx/api/requirements', 'NhcxWorkspace::requirements');
+$routes->post('nhcx/api/patient/sync-master', 'NhcxWorkspace::syncPatientMaster');
 $routes->get('nhcx/api/case/(:segment)/snapshot', 'NhcxWorkspace::caseSnapshot/$1');
 $routes->get('nhcx/api/case/(:segment)/history', 'NhcxWorkspace::caseHistory/$1');
 $routes->post('nhcx/api/case/(:segment)/create-org-case', 'NhcxWorkspace::createOrgCase/$1');

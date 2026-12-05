@@ -2,6 +2,7 @@
 $nhcxEligPatientSearchUrl = base_url('nhcx/api/patient-search');
 $nhcxEligPolicySearchUrl  = base_url('nhcx/api/policy/search');
 $nhcxEligCheckUrl         = base_url('nhcx/api/eligibility/check');
+$nhcxEligPatientSyncUrl   = base_url('nhcx/api/patient/sync-master');
 $nhcxEligCaseApiBase      = rtrim(base_url('nhcx/api/case'), '/');
 $nhcxEligCsrfName         = csrf_token();
 $nhcxEligCsrfHash         = csrf_hash();
@@ -157,9 +158,44 @@ $nhcxEligCsrfHash         = csrf_hash();
                                     <span class="text-muted"><i class="bi bi-telephone me-1"></i><span id="nhcxEligPtMobile">-</span></span>
                                     <span class="text-muted"><i class="bi bi-person me-1"></i><span id="nhcxEligPtGenderDob">-</span></span>
                                 </div>
-                                <button type="button" class="btn btn-xs btn-sm btn-outline-secondary py-0 px-2" id="nhcxEligPtChangeBtn">Change</button>
+                                <div class="d-flex gap-1">
+                                    <button type="button" class="btn btn-xs btn-sm btn-outline-primary py-0 px-2" id="nhcxEligBtnSaveMaster" title="Save updated gender, DOB, mobile, ABHA back to HMIS Patient Master">
+                                        <i class="bi bi-save me-1"></i>Save to HMIS Master
+                                    </button>
+                                    <button type="button" class="btn btn-xs btn-sm btn-outline-secondary py-0 px-2" id="nhcxEligPtChangeBtn">Change</button>
+                                </div>
                             </div>
                         </div>
+
+                        <!-- Inline Editable NHCX Required Patient Fields (auto-prefilled from HMIS Master) -->
+                        <div class="row g-2 mt-2" id="nhcxEligPtFieldsRow">
+                            <div class="col-md-3">
+                                <label class="form-label small fw-semibold mb-1" for="nhcxEligBeneficiaryName">Beneficiary Name <span class="text-danger">*</span></label>
+                                <input type="text" class="form-control form-control-sm" id="nhcxEligBeneficiaryName" placeholder="Full patient name">
+                            </div>
+                            <div class="col-md-2">
+                                <label class="form-label small fw-semibold mb-1" for="nhcxEligPatientGender">Gender <span class="text-danger">*</span></label>
+                                <select class="form-select form-select-sm" id="nhcxEligPatientGender">
+                                    <option value="">-- Select --</option>
+                                    <option value="male">Male</option>
+                                    <option value="female">Female</option>
+                                    <option value="other">Other</option>
+                                </select>
+                            </div>
+                            <div class="col-md-2">
+                                <label class="form-label small fw-semibold mb-1" for="nhcxEligPatientDob">DOB <span class="text-danger">*</span></label>
+                                <input type="date" class="form-control form-control-sm" id="nhcxEligPatientDob">
+                            </div>
+                            <div class="col-md-2">
+                                <label class="form-label small fw-semibold mb-1" for="nhcxEligPatientMobile">Mobile (10d) <span class="text-danger">*</span></label>
+                                <input type="text" class="form-control form-control-sm" id="nhcxEligPatientMobile" placeholder="10-digit mobile" maxlength="15">
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label small fw-semibold mb-1" for="nhcxEligPatientAbha">ABHA (14d for PMJAY)</label>
+                                <input type="text" class="form-control form-control-sm" id="nhcxEligPatientAbha" placeholder="14-digit ABHA" maxlength="17">
+                            </div>
+                        </div>
+                        <div id="nhcxEligMasterSyncMsg" class="small mt-1 d-none"></div>
                     </div>
                 </div>
 
@@ -188,6 +224,9 @@ $nhcxEligCsrfHash         = csrf_hash();
                                 <select class="form-select form-select-sm" id="nhcxEligScheme">
                                     <option value="PRIVATE">PRIVATE / TPA</option>
                                     <option value="PMJAY">PMJAY</option>
+                                    <option value="CGHS">CGHS</option>
+                                    <option value="ECHS">ECHS</option>
+                                    <option value="STATE">STATE</option>
                                 </select>
                             </div>
                             <div class="col-md-3">
@@ -322,6 +361,7 @@ $nhcxEligCsrfHash         = csrf_hash();
     var PATIENT_SEARCH_URL = <?= json_encode($nhcxEligPatientSearchUrl) ?>;
     var POLICY_SEARCH_URL  = <?= json_encode($nhcxEligPolicySearchUrl) ?>;
     var ELIG_CHECK_URL     = <?= json_encode($nhcxEligCheckUrl) ?>;
+    var PATIENT_SYNC_URL   = <?= json_encode($nhcxEligPatientSyncUrl) ?>;
     var CASE_API_BASE      = <?= json_encode($nhcxEligCaseApiBase) ?>;
     var CSRF_TOKEN_NAME    = <?= json_encode($nhcxEligCsrfName) ?>;
 
@@ -473,6 +513,107 @@ $nhcxEligCsrfHash         = csrf_hash();
         btn.disabled = !(hasSelectedPolicy || manualMember || (idType === 'MemberId' && idVal));
     }
 
+    function normEligGender(raw) {
+        var g = String(raw || '').trim().toLowerCase();
+        if (g === 'm' || g === 'male' || g === '1') return 'male';
+        if (g === 'f' || g === 'female' || g === '2') return 'female';
+        if (g === 'o' || g === 'other' || g === '3') return 'other';
+        return '';
+    }
+
+    function renderEligMissingFieldsAlert(message, missingList) {
+        var el = document.getElementById('nhcxEligGlobalAlert');
+        if (!el) return;
+        var itemsHtml = '';
+        if (Array.isArray(missingList) && missingList.length) {
+            itemsHtml = '<ul class="mb-0 mt-1 ps-3">' + missingList.map(function (m) {
+                return '<li><strong>' + esc(m.label || m.key) + ':</strong> ' + esc(m.reason || 'Required') + '</li>';
+            }).join('') + '</ul>';
+        }
+        el.className = 'alert alert-danger py-2 px-3 small mb-3';
+        el.innerHTML = '<div class="fw-semibold"><i class="bi bi-exclamation-octagon-fill me-1"></i>' + esc(message || 'Please complete required NHCX fields:') + '</div>' + itemsHtml;
+        el.classList.remove('d-none');
+    }
+
+    function validateEligPayloadClient(p) {
+        var missing = [];
+        var add = function (key, label, reason) { missing.push({ key: key, label: label, reason: reason }); };
+        if (!p.payer_id || String(p.payer_id).toLowerCase().indexOf('@hcx') === -1) {
+            add('payer_id', 'Payer ID (@hcx)', 'Select a policy or enter a valid Payer ID ending with @hcx');
+        }
+        if (['PMJAY', 'PRIVATE', 'CGHS', 'ECHS', 'STATE'].indexOf(String(p.scheme_code || '').toUpperCase()) === -1) {
+            add('scheme_code', 'Scheme Code', 'Select PMJAY, PRIVATE, CGHS, ECHS, or STATE');
+        }
+        if (!p.member_id && !p.policy_number) {
+            add('member_id', 'Member ID / Policy Number', 'Select a policy or enter Member ID / Policy Number');
+        }
+        if (!String(p.beneficiary_name || '').trim()) {
+            add('beneficiary_name', 'Beneficiary Name', 'Enter patient full name');
+        }
+        if (!normEligGender(p.patient_gender)) {
+            add('patient_gender', 'Patient Gender', 'Select Male, Female, or Other');
+        }
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(String(p.patient_dob || '').trim())) {
+            add('patient_dob', 'Date of Birth', 'Enter valid YYYY-MM-DD date of birth');
+        }
+        var mobDigits = String(p.patient_mobile || '').replace(/\D+/g, '');
+        if (mobDigits.length < 10) {
+            add('patient_mobile', 'Patient Mobile', 'Enter a valid 10-digit mobile number');
+        }
+        if (String(p.scheme_code || '').toUpperCase() === 'PMJAY') {
+            var abhaDigits = String(p.abha_number || '').replace(/\D+/g, '');
+            if (abhaDigits.length !== 14) {
+                add('abha_number', 'ABHA Number (14 digits)', '14-digit ABHA number is mandatory for PMJAY');
+            }
+        }
+        return missing;
+    }
+
+    async function handleSaveEligPatientMaster() {
+        var pt = state.selectedPatient || {};
+        var msgEl = document.getElementById('nhcxEligMasterSyncMsg');
+        if (!pt.id && !pt.uhid) {
+            if (msgEl) {
+                msgEl.className = 'small mt-1 text-warning-emphasis';
+                msgEl.textContent = 'Select a registered HMIS patient first to save back to Patient Master.';
+                msgEl.classList.remove('d-none');
+            }
+            return;
+        }
+        var btn = document.getElementById('nhcxEligBtnSaveMaster');
+        if (btn) btn.disabled = true;
+        try {
+            var res = await apiRequest(PATIENT_SYNC_URL, {
+                method: 'POST',
+                json: {
+                    patient_id: pt.id || 0,
+                    hmis_patient_uhid: pt.uhid || '',
+                    patient_gender: document.getElementById('nhcxEligPatientGender').value,
+                    patient_dob: document.getElementById('nhcxEligPatientDob').value,
+                    patient_mobile: document.getElementById('nhcxEligPatientMobile').value.trim(),
+                    abha_number: document.getElementById('nhcxEligPatientAbha').value.trim()
+                }
+            });
+            pt.gender = document.getElementById('nhcxEligPatientGender').value;
+            pt.dob = document.getElementById('nhcxEligPatientDob').value;
+            pt.mobile = document.getElementById('nhcxEligPatientMobile').value.trim();
+            pt.abha_number = document.getElementById('nhcxEligPatientAbha').value.trim();
+            if (msgEl) {
+                msgEl.className = 'small mt-1 text-success fw-semibold';
+                msgEl.innerHTML = '<i class="bi bi-check-circle-fill me-1"></i>' + esc(res.message || 'Saved to HMIS Patient Master.');
+                msgEl.classList.remove('d-none');
+            }
+        } catch (err) {
+            if (msgEl) {
+                msgEl.className = 'small mt-1 text-danger';
+                msgEl.textContent = err.message || 'Unable to update HMIS Patient Master.';
+                msgEl.classList.remove('d-none');
+            }
+        } finally {
+            if (btn) btn.disabled = false;
+        }
+    }
+
     // ---- Section 1: HMIS Patient Search ----
     function selectPatient(pt) {
         state.selectedPatient = pt || null;
@@ -497,6 +638,15 @@ $nhcxEligCsrfHash         = csrf_hash();
         document.getElementById('nhcxEligPtUhid').textContent = 'UHID: ' + (pt.uhid || pt.id || '-');
         document.getElementById('nhcxEligPtMobile').textContent = pt.mobile || '-';
         document.getElementById('nhcxEligPtGenderDob').textContent = (pt.gender || '-') + (pt.dob ? (' / ' + pt.dob) : '');
+
+        // Auto-prefill inline editable patient fields from HMIS Patient Master
+        document.getElementById('nhcxEligBeneficiaryName').value = pt.name || '';
+        document.getElementById('nhcxEligPatientGender').value = normEligGender(pt.gender);
+        document.getElementById('nhcxEligPatientDob').value = (pt.dob && /^\d{4}-\d{2}-\d{2}/.test(String(pt.dob))) ? String(pt.dob).slice(0, 10) : '';
+        document.getElementById('nhcxEligPatientMobile').value = pt.mobile || '';
+        document.getElementById('nhcxEligPatientAbha').value = pt.abha_number || '';
+        var syncMsg = document.getElementById('nhcxEligMasterSyncMsg');
+        if (syncMsg) syncMsg.classList.add('d-none');
 
         var abhaBadge = document.getElementById('nhcxEligPtAbhaBadge');
         if (pt.abha_number) {
@@ -843,15 +993,21 @@ $nhcxEligCsrfHash         = csrf_hash();
             product_id: pol.product_id || '',
             scheme_code: document.getElementById('nhcxEligScheme').value || 'PRIVATE',
             purpose: purpose || 'validation',
-            beneficiary_name: pt.name || pol.name || '',
-            patient_gender: pt.gender || '',
-            patient_dob: pt.dob || '',
-            abha_number: pt.abha_number || pol.abha_number || (idType === 'AbhaNumber' ? idVal : ''),
-            patient_mobile: pt.mobile || pol.mobile_number || (idType === 'MobileNo' ? idVal : ''),
+            beneficiary_name: document.getElementById('nhcxEligBeneficiaryName').value.trim() || pt.name || pol.name || '',
+            patient_gender: document.getElementById('nhcxEligPatientGender').value || normEligGender(pt.gender),
+            patient_dob: document.getElementById('nhcxEligPatientDob').value || pt.dob || '',
+            abha_number: document.getElementById('nhcxEligPatientAbha').value.trim() || pt.abha_number || pol.abha_number || (idType === 'AbhaNumber' ? idVal : ''),
+            patient_mobile: document.getElementById('nhcxEligPatientMobile').value.trim() || pt.mobile || pol.mobile_number || (idType === 'MobileNo' ? idVal : ''),
             patient_address: pt.address || '',
             hmis_patient_uhid: pt.uhid || '',
             patient_id: pt.id || ''
         };
+
+        var clientMissing = validateEligPayloadClient(payload);
+        if (clientMissing.length) {
+            renderEligMissingFieldsAlert('Complete all mandatory Stage 1 NHCX fields before checking eligibility:', clientMissing);
+            return;
+        }
 
         showEligibilityState('polling');
         document.getElementById('nhcxEligPollingText').textContent = 'Checking coverage eligibility with payer via NHCX...';
@@ -880,7 +1036,12 @@ $nhcxEligCsrfHash         = csrf_hash();
                 }, POLL_INTERVAL_MS);
             }
         } catch (err) {
-            setGlobalAlert(err.message || 'Coverage eligibility check failed.', 'danger');
+            var serverMissing = err && err.payload && Array.isArray(err.payload.missing_fields) ? err.payload.missing_fields : null;
+            if (serverMissing && serverMissing.length) {
+                renderEligMissingFieldsAlert(err.message || 'NHCX validation failed:', serverMissing);
+            } else {
+                setGlobalAlert(err.message || 'Coverage eligibility check failed.', 'danger');
+            }
             showEligibilityState('idle');
         }
     }
@@ -951,6 +1112,11 @@ $nhcxEligCsrfHash         = csrf_hash();
             renderPolicies();
         }
     });
+
+    var saveMasterBtn = document.getElementById('nhcxEligBtnSaveMaster');
+    if (saveMasterBtn) {
+        saveMasterBtn.addEventListener('click', handleSaveEligPatientMaster);
+    }
 
     document.getElementById('nhcxEligBtnCheckValidation').addEventListener('click', function () {
         handleEligibilityCheck('validation');

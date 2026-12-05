@@ -261,6 +261,15 @@ $nhcxCsrfHash            = csrf_hash();
                 <!-- Global Alert Banner inside Modal -->
                 <div id="nhcxWizardAlert" class="alert d-none py-2 px-3 mb-3 small" role="alert"></div>
 
+                <!-- Dynamic NHCX Readiness Checklist Bar -->
+                <div id="nhcxReadinessBar" class="border rounded-3 px-3 py-2 mb-3 small d-none">
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+                        <div id="nhcxReadinessTitle" class="fw-semibold"></div>
+                        <span id="nhcxReadinessBadge" class="badge"></span>
+                    </div>
+                    <div id="nhcxReadinessChips" class="d-flex flex-wrap gap-1 mt-2 d-none"></div>
+                </div>
+
                 <!-- Wizard Form Body -->
                 <div id="nhcxWizardContent" class="d-none">
 
@@ -475,6 +484,12 @@ $nhcxCsrfHash            = csrf_hash();
                                         <label class="form-label small fw-semibold mb-1" for="nhcxPatientAddress">Address</label>
                                         <input type="text" class="form-control form-control-sm" id="nhcxPatientAddress" placeholder="Complete residential address">
                                     </div>
+                                    <div class="col-12 d-flex flex-wrap align-items-center justify-content-between gap-2 pt-1">
+                                        <span id="nhcxWizardPatientSyncMsg" class="small text-muted"></span>
+                                        <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" id="nhcxBtnSyncPatientMaster" title="Save Gender, DOB, Mobile & ABHA back to HMIS Patient Master">
+                                            <i class="bi bi-save me-1"></i>Save Patient Details to HMIS Master
+                                        </button>
+                                    </div>
                                 </div>
                             </div>
                         </div>
@@ -510,7 +525,7 @@ $nhcxCsrfHash            = csrf_hash();
                                     </div>
                                 </div>
 
-                                <!-- Claim-ONLY Discharge Fields (hidden completely unless mode === 'claim') -->
+                                <!-- Claim-ONLY Discharge & Billing Fields (hidden completely unless mode === 'claim') -->
                                 <div class="row g-2 mt-2 pt-2 border-top d-none" id="nhcxClaimDischargeRow">
                                     <div class="col-md-3">
                                         <label class="form-label small fw-semibold mb-1" for="nhcxDischargeDate">Discharge Date <span class="text-danger">*</span></label>
@@ -521,19 +536,40 @@ $nhcxCsrfHash            = csrf_hash();
                                         <input type="text" class="form-control form-control-sm" id="nhcxDischargeTime" placeholder="e.g. 14:30">
                                     </div>
                                     <div class="col-md-3">
-                                        <label class="form-label small fw-semibold mb-1" for="nhcxDischargeType">Discharge Type</label>
-                                        <input type="text" class="form-control form-control-sm" id="nhcxDischargeType" placeholder="e.g. Normal / LAMA">
+                                        <label class="form-label small fw-semibold mb-1" for="nhcxDischargeType">Discharge Mode <span class="text-danger">*</span></label>
+                                        <select class="form-select form-select-sm" id="nhcxDischargeType">
+                                            <option value="">-- Select --</option>
+                                            <option value="normal">Normal</option>
+                                            <option value="lama">LAMA</option>
+                                            <option value="dama">DAMA</option>
+                                            <option value="death">Death</option>
+                                        </select>
                                     </div>
                                     <div class="col-md-3">
-                                        <label class="form-label small fw-semibold mb-1" for="nhcxTreatmentStageAtDischarge">Treatment Stage at Discharge</label>
+                                        <label class="form-label small fw-semibold mb-1" for="nhcxTreatmentStageAtDischarge">Discharge Stage <span class="text-danger">*</span></label>
                                         <select class="form-select form-select-sm" id="nhcxTreatmentStageAtDischarge">
                                             <option value="">-- Select --</option>
+                                            <option value="Before Surgery">Before Surgery</option>
+                                            <option value="During Surgery">During Surgery</option>
+                                            <option value="After Surgery">After Surgery</option>
                                             <option value="Recovered">Recovered / Improved</option>
                                             <option value="Stable">Stable</option>
                                             <option value="Referred">Referred to Higher Center</option>
-                                            <option value="LAMA">LAMA (Left Against Medical Advice)</option>
+                                            <option value="LAMA">LAMA</option>
                                             <option value="Expired">Expired</option>
                                         </select>
+                                    </div>
+                                    <div class="col-md-4 d-none" id="nhcxDeathDateWrap">
+                                        <label class="form-label small fw-semibold mb-1 text-danger" for="nhcxDeathDate">Date &amp; Time of Death <span class="text-danger">*</span></label>
+                                        <input type="datetime-local" class="form-control form-control-sm" id="nhcxDeathDate">
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label class="form-label small fw-semibold mb-1" for="nhcxBillNumber">Final Bill Number <span class="text-danger">*</span></label>
+                                        <input type="text" class="form-control form-control-sm" id="nhcxBillNumber" placeholder="e.g. INV-2026-001">
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label class="form-label small fw-semibold mb-1" for="nhcxBillAmount">Final Bill Amount (₹) <span class="text-danger">*</span></label>
+                                        <input type="number" step="0.01" min="0" class="form-control form-control-sm" id="nhcxBillAmount" placeholder="0.00">
                                     </div>
                                 </div>
                             </div>
@@ -878,8 +914,8 @@ $nhcxCsrfHash            = csrf_hash();
                                         <input type="text" class="form-control form-control-sm" id="nhcxDocTitle" placeholder="e.g. CBC Report / USG Abdomen">
                                     </div>
                                     <div class="col-md-4">
-                                        <label class="form-label small fw-semibold mb-1" for="nhcxDocFile">Select File (PDF / Image)</label>
-                                        <input type="file" class="form-control form-control-sm" id="nhcxDocFile" accept=".pdf,.jpg,.jpeg,.png">
+                                        <label class="form-label small fw-semibold mb-1" for="nhcxDocFile">Select File (PDF / Image / TIFF / DICOM, max 2 MB)</label>
+                                        <input type="file" class="form-control form-control-sm" id="nhcxDocFile" accept=".pdf,.jpg,.jpeg,.png,.tif,.tiff,.dcm">
                                     </div>
                                     <div class="col-md-2">
                                         <button type="button" class="btn btn-sm btn-primary w-100" id="nhcxBtnUploadDoc">
@@ -2642,21 +2678,54 @@ $nhcxCsrfHash            = csrf_hash();
         document.getElementById('nhcxAdmissionDate').value = normalizeDate(pickFrom(sources, ['claim.admission_date', 'admission_date', 'expected_admission_date', 'admission_state_date', 'admission.admission_date'], ''));
         document.getElementById('nhcxExpectedTime').value = pickFrom(sources, ['clinical_flags.expected_time', 'expected_time', 'expected_los', 'admission.expected_time'], '');
 
-        // Discharge (only populated if claim mode, always cleared otherwise)
+        // Discharge & Billing (only populated if claim mode, always cleared otherwise)
         if (state.mode === 'claim') {
             document.getElementById('nhcxDischargeDate').value = normalizeDate(pickFrom(sources, ['claim.discharge_date', 'discharge_date', 'admission.discharge_date'], ''));
             document.getElementById('nhcxDischargeTime').value = pickFrom(sources, ['clinical_flags.discharge_time', 'discharge_time', 'admission.discharge_time'], '');
-            document.getElementById('nhcxDischargeType').value = pickFrom(sources, ['clinical_flags.discharge_type', 'discharge_type', 'admission.discharge_type'], '');
+            setSelectValueCaseInsensitive(
+                document.getElementById('nhcxDischargeType'),
+                pickFrom(sources, ['clinical_flags.discharge_mode', 'discharge_mode', 'clinical_flags.discharge_type', 'discharge_type', 'admission.discharge_type'], '')
+            );
             setSelectValueCaseInsensitive(
                 document.getElementById('nhcxTreatmentStageAtDischarge'),
-                pickFrom(sources, ['claim.treatment_stage_at_discharge', 'treatment_stage_at_discharge', 'admission.treatment_stage_at_discharge'], '')
+                pickFrom(sources, ['claim.discharge_stage', 'discharge_stage', 'claim.treatment_stage_at_discharge', 'treatment_stage_at_discharge', 'admission.treatment_stage_at_discharge'], '')
             );
+            var deathEl = document.getElementById('nhcxDeathDate');
+            if (deathEl) {
+                deathEl.value = pickFrom(sources, ['clinical_flags.death_date', 'death_date', 'claim.death_date'], '');
+            }
+            var billNoEl = document.getElementById('nhcxBillNumber');
+            if (billNoEl) {
+                billNoEl.value = pickFrom(sources, ['claim.bill_number', 'bill_number', 'ipd_no', 'claim.ipd_admission_number'], '');
+            }
+            var billAmtEl = document.getElementById('nhcxBillAmount');
+            if (billAmtEl) {
+                var bAmt = pickFrom(sources, ['claim.bill_amount', 'bill_amount', 'claimed_amount', 'approved_amount'], '');
+                billAmtEl.value = bAmt !== '' ? bAmt : '';
+            }
+            toggleDeathDateVisibility();
         } else {
             document.getElementById('nhcxDischargeDate').value = '';
             document.getElementById('nhcxDischargeTime').value = '';
             document.getElementById('nhcxDischargeType').value = '';
             document.getElementById('nhcxTreatmentStageAtDischarge').value = '';
+            if (document.getElementById('nhcxDeathDate')) document.getElementById('nhcxDeathDate').value = '';
+            if (document.getElementById('nhcxBillNumber')) document.getElementById('nhcxBillNumber').value = '';
+            if (document.getElementById('nhcxBillAmount')) document.getElementById('nhcxBillAmount').value = '';
+            toggleDeathDateVisibility();
         }
+
+        // Capture dynamic validation metadata from Bridge snapshot
+        state.validation = (snap.validation && typeof snap.validation === 'object') ? snap.validation : null;
+        state.fileRules = (state.validation && state.validation.file_rules && typeof state.validation.file_rules === 'object')
+            ? state.validation.file_rules
+            : { max_bytes: 2097152, allowed_mimes: ['application/pdf', 'image/jpeg', 'image/png', 'image/tiff', 'application/dicom'] };
+        state.schemeCode = String(pickFrom(sources, ['scheme_code', 'scheme', 'policy.scheme_code'], '')).toUpperCase();
+        state.hmisPatientId = pickFrom(sources, ['hmis_patient_id', 'patient_id', 'patient.id'], '');
+        state.hmisPatientUhid = pickFrom(sources, ['hmis_patient_uhid', 'uhid', 'p_code', 'patient.uhid'], '');
+        state.ipdNo = pickFrom(sources, ['ipd_admission_number', 'ipd_no', 'claim.ipd_no'], '');
+        state.preauthRef = pickFrom(sources, ['preauth_ref', 'payer_ref', 'claim.preauth_ref', 'claim.payer_ref'], '');
+        setTimeout(refreshNhcxReadinessBar, 50);
 
         // Clinical — Treating Doctor (strictly HMIS Doctor Master dropdown + care_team primary inputs)
         renderDoctorsMaster();
@@ -2978,6 +3047,20 @@ $nhcxCsrfHash            = csrf_hash();
             setDocFeedback('Please choose a PDF or image file to upload.', 'warning');
             return;
         }
+        var maxBytes = (state.fileRules && Number(state.fileRules.max_bytes)) ? Number(state.fileRules.max_bytes) : 2097152;
+        if (file.size > maxBytes) {
+            setDocFeedback('File exceeds the NHCX ' + (maxBytes / 1048576).toFixed(1) + ' MB limit (PAYR-1008). Selected: ' + (file.size / 1048576).toFixed(2) + ' MB.', 'danger');
+            return;
+        }
+        var allowedMimes = (state.fileRules && Array.isArray(state.fileRules.allowed_mimes))
+            ? state.fileRules.allowed_mimes
+            : ['application/pdf', 'image/jpeg', 'image/png', 'image/tiff', 'application/dicom'];
+        var ext = String(file.name || '').split('.').pop().toLowerCase();
+        var allowedExts = ['pdf', 'jpg', 'jpeg', 'png', 'tif', 'tiff', 'dcm'];
+        if (file.type && allowedMimes.indexOf(file.type.toLowerCase()) === -1 && allowedExts.indexOf(ext) === -1) {
+            setDocFeedback('Unsupported file type (' + file.type + '). Allowed: PDF, JPEG, PNG, TIFF, DICOM.', 'danger');
+            return;
+        }
         if (!docTitle) {
             docTitle = file.name;
         }
@@ -3004,6 +3087,7 @@ $nhcxCsrfHash            = csrf_hash();
             };
             state.documents.push(uploaded);
             renderDocumentsTable();
+            refreshNhcxReadinessBar();
             fileInput.value = '';
             document.getElementById('nhcxDocTitle').value = '';
             setDocFeedback(res.message || 'Document uploaded successfully.', 'success');
@@ -3050,6 +3134,7 @@ $nhcxCsrfHash            = csrf_hash();
             }
             setDocFeedback(msg, 'success');
             showToast('FHIR R4 records shared with NHCX.', 'success');
+            refreshNhcxReadinessBar();
         } catch (err) {
             setDocFeedback(err.message || 'Failed to share HMIS FHIR R4 records.', 'danger');
         } finally {
@@ -3061,6 +3146,8 @@ $nhcxCsrfHash            = csrf_hash();
         var payload = {
             mode: state.mode,
             action: action,
+            scheme_code: state.schemeCode || '',
+            hmis_patient_uhid: state.hmisPatientUhid || '',
             beneficiary_name: document.getElementById('nhcxBeneficiaryName').value.trim(),
             patient_gender: document.getElementById('nhcxPatientGender').value,
             patient_dob: document.getElementById('nhcxPatientDob').value,
@@ -3096,17 +3183,256 @@ $nhcxCsrfHash            = csrf_hash();
             doctor_declaration_signed: document.getElementById('nhcxDoctorDeclaration').checked
         };
 
-        // STRICT GUARDRAIL: ONLY include discharge fields when mode === 'claim'
+        // STRICT GUARDRAIL: ONLY include discharge & final bill fields when mode === 'claim'
         if (state.mode === 'claim') {
             payload.discharge_date = document.getElementById('nhcxDischargeDate').value;
-            payload.treatment_stage_at_discharge = document.getElementById('nhcxTreatmentStageAtDischarge').value;
+            payload.discharge_stage = document.getElementById('nhcxTreatmentStageAtDischarge').value;
+            payload.treatment_stage_at_discharge = payload.discharge_stage;
             var dTime = document.getElementById('nhcxDischargeTime').value.trim();
-            var dType = document.getElementById('nhcxDischargeType').value.trim();
+            var dMode = document.getElementById('nhcxDischargeType').value.trim();
+            var deathDt = document.getElementById('nhcxDeathDate') ? document.getElementById('nhcxDeathDate').value : '';
+            var billNo = document.getElementById('nhcxBillNumber') ? document.getElementById('nhcxBillNumber').value.trim() : '';
+            var billAmt = document.getElementById('nhcxBillAmount') ? parseFloat(document.getElementById('nhcxBillAmount').value || '0') : 0;
             if (dTime) payload.discharge_time = dTime;
-            if (dType) payload.discharge_type = dType;
+            if (dMode) {
+                payload.discharge_mode = dMode;
+                payload.discharge_type = dMode;
+            }
+            if (deathDt) payload.death_date = deathDt;
+            payload.bill_number = billNo;
+            payload.bill_amount = isNaN(billAmt) ? 0 : billAmt;
         }
 
         return payload;
+    }
+
+    function toggleDeathDateVisibility() {
+        var modeEl = document.getElementById('nhcxDischargeType');
+        var wrapEl = document.getElementById('nhcxDeathDateWrap');
+        if (!modeEl || !wrapEl) return;
+        var v = String(modeEl.value || '').toLowerCase();
+        wrapEl.classList.toggle('d-none', v !== 'death' && v !== 'expired');
+    }
+
+    var NHCX_FIELD_TARGETS = {
+        beneficiary_name: { step: 1, elId: 'nhcxBeneficiaryName' },
+        patient_gender: { step: 1, elId: 'nhcxPatientGender' },
+        patient_dob: { step: 1, elId: 'nhcxPatientDob' },
+        patient_mobile: { step: 1, elId: 'nhcxPatientMobile' },
+        abha_number: { step: 1, elId: 'nhcxAbhaNumber' },
+        admission_date: { step: 1, elId: 'nhcxAdmissionDate' },
+        admission_type: { step: 1, elId: 'nhcxAdmissionType' },
+        discharge_date: { step: 1, elId: 'nhcxDischargeDate' },
+        discharge_mode: { step: 1, elId: 'nhcxDischargeType' },
+        discharge_stage: { step: 1, elId: 'nhcxTreatmentStageAtDischarge' },
+        death_date: { step: 1, elId: 'nhcxDeathDate' },
+        bill_number: { step: 1, elId: 'nhcxBillNumber' },
+        bill_amount: { step: 1, elId: 'nhcxBillAmount' },
+        doctor_name: { step: 1, elId: 'nhcxDoctorName' },
+        doctor_hpr_id: { step: 1, elId: 'nhcxDoctorHprId' },
+        doctor_reg_no: { step: 1, elId: 'nhcxDoctorRegNo' },
+        doctor_qual: { step: 1, elId: 'nhcxDoctorQual' },
+        complaints: { step: 1, elId: 'nhcxComplaintSearchInput' },
+        icd10_code: { step: 2, elId: 'nhcxDiagSearchInput' },
+        procedures: { step: 2, elId: 'nhcxPkgComboInput' },
+        documents: { step: 2, elId: 'nhcxDocFile' }
+    };
+
+    function focusNhcxField(key) {
+        var meta = NHCX_FIELD_TARGETS[key] || { step: 1, elId: '' };
+        if (meta.step) goToStep(meta.step);
+        setTimeout(function () {
+            var el = meta.elId ? document.getElementById(meta.elId) : null;
+            if (el) {
+                el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                el.focus();
+                el.classList.add('is-invalid');
+                setTimeout(function () { el.classList.remove('is-invalid'); }, 3000);
+            }
+        }, 80);
+    }
+
+    function hasDocMatching(codePattern, titlePattern) {
+        return (state.documents || []).some(function (d) {
+            var blob = String((d.doc_code || d.code || '') + ' ' + (d.doc_title || d.title || '') + ' ' + (d.document_type || '') + ' ' + (d.file_name || '')).toUpperCase();
+            if (codePattern && blob.indexOf(codePattern.toUpperCase()) !== -1) return true;
+            if (titlePattern && titlePattern.test(blob)) return true;
+            return false;
+        });
+    }
+
+    function evaluateNhcxReadiness() {
+        var missing = [];
+        if (['preauth', 'enhancement', 'claim'].indexOf(state.mode) === -1) return missing;
+
+        var add = function (key, label, reason) {
+            missing.push({ key: key, label: label, reason: reason });
+        };
+
+        var benName = (document.getElementById('nhcxBeneficiaryName').value || '').trim();
+        var gender = (document.getElementById('nhcxPatientGender').value || '').trim();
+        var dob = (document.getElementById('nhcxPatientDob').value || '').trim();
+        var mobileDigits = (document.getElementById('nhcxPatientMobile').value || '').replace(/\D+/g, '');
+        var abhaDigits = (document.getElementById('nhcxAbhaNumber').value || '').replace(/\D+/g, '');
+
+        if (!benName) add('beneficiary_name', 'Beneficiary Name', 'Required');
+        if (!gender) add('patient_gender', 'Patient Gender', 'Select Male, Female, or Other');
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(dob)) add('patient_dob', 'Date of Birth', 'YYYY-MM-DD required');
+        if (mobileDigits.length < 10) add('patient_mobile', 'Mobile (10 digits)', '10-digit mobile required');
+        if (state.schemeCode === 'PMJAY' && abhaDigits.length !== 14) {
+            add('abha_number', 'ABHA (14 digits)', 'Mandatory for PMJAY');
+        }
+
+        var admDate = (document.getElementById('nhcxAdmissionDate').value || '').trim();
+        var admType = (document.getElementById('nhcxAdmissionType').value || '').trim();
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(admDate)) add('admission_date', 'Admission Date', 'Required');
+        if (!admType) add('admission_type', 'Admission Type', 'Required');
+
+        // Care Team (PAYR-1083)
+        if (!(document.getElementById('nhcxDoctorName').value || '').trim()) add('doctor_name', 'Doctor Name', 'PAYR-1083');
+        if (!(document.getElementById('nhcxDoctorHprId').value || '').trim()) add('doctor_hpr_id', 'Doctor HPR ID', 'PAYR-1083');
+        if (!(document.getElementById('nhcxDoctorRegNo').value || '').trim()) add('doctor_reg_no', 'Doctor Reg. No.', 'PAYR-1083');
+        if (!(document.getElementById('nhcxDoctorQual').value || '').trim()) add('doctor_qual', 'Doctor Qualification', 'PAYR-1083');
+
+        // Complaints
+        var effComplaints = getEffectiveComplaints();
+        if (!effComplaints.length) add('complaints', 'Chief Complaint', 'At least 1 structured complaint required');
+
+        // Procedures
+        var validProcs = (state.procedures || []).filter(function (p) {
+            return String(p.procedure || '').trim() !== '' && (parseFloat(p.amount) || 0) > 0;
+        });
+        if (!validProcs.length) add('procedures', 'Procedure / Package (> ₹0)', 'At least 1 procedure required');
+
+        // Stage 2 Pre-Auth clinical doc (MAND0003)
+        if (state.mode === 'preauth') {
+            if (!hasDocMatching('MAND0003', /PRESCRIPTION|OPD|CLINICAL|CONSULT|NOTE/)) {
+                add('documents', 'Clinical / Prescription Doc (MAND0003)', 'Attach at least 1 clinical/OPD doc');
+            }
+        }
+
+        // Stage 3 Final Claim checks
+        if (state.mode === 'claim') {
+            var disDate = (document.getElementById('nhcxDischargeDate').value || '').trim();
+            var disMode = (document.getElementById('nhcxDischargeType').value || '').trim().toLowerCase();
+            var disStage = (document.getElementById('nhcxTreatmentStageAtDischarge').value || '').trim();
+            var todayIso = new Date().toISOString().slice(0, 10);
+
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(disDate)) {
+                add('discharge_date', 'Discharge Date', 'Required');
+            } else if (admDate && disDate < admDate) {
+                add('discharge_date', 'Discharge Date', 'Must be >= Admission Date');
+            } else if (disDate > todayIso) {
+                add('discharge_date', 'Discharge Date', 'Cannot be in future');
+            }
+            if (!disMode) add('discharge_mode', 'Discharge Mode', 'Select Normal / LAMA / DAMA / Death');
+            if ((disMode === 'death' || disMode === 'expired') && !(document.getElementById('nhcxDeathDate').value || '').trim()) {
+                add('death_date', 'Date & Time of Death', 'Required when Discharge Mode is Death');
+            }
+            if (!disStage) add('discharge_stage', 'Discharge Stage', 'Required');
+
+            var billNo = (document.getElementById('nhcxBillNumber').value || '').trim();
+            var billAmt = parseFloat(document.getElementById('nhcxBillAmount').value || '0') || 0;
+            if (!billNo) add('bill_number', 'Final Bill Number', 'Required');
+            if (billAmt <= 0) add('bill_amount', 'Final Bill Amount (> ₹0)', 'Required');
+
+            if (!hasDocMatching('MAND0006', /DISCHARGE/)) {
+                add('documents', 'Discharge Summary (MAND0006)', 'Upload PDF or share FHIR R4 Discharge Summary');
+            }
+            if (!hasDocMatching('MAND0005', /BILL|INVOICE/)) {
+                add('documents', 'IPD Final Bill (MAND0005)', 'Upload PDF or share FHIR R4 Final Bill');
+            }
+        }
+
+        // Dynamic Bridge validation required_documents (if returned)
+        if (state.validation && Array.isArray(state.validation.required_documents)) {
+            state.validation.required_documents.forEach(function (rd) {
+                if (rd && rd.uploaded === false && rd.doc_code && !hasDocMatching(rd.doc_code, null)) {
+                    var already = missing.some(function (m) { return m.label.indexOf(rd.doc_code) !== -1; });
+                    if (!already) {
+                        add('documents', (rd.label || 'Document') + ' (' + rd.doc_code + ')', 'Required by payer');
+                    }
+                }
+            });
+        }
+
+        return missing;
+    }
+
+    function renderReadinessChecklist(items, isServerError) {
+        var bar = document.getElementById('nhcxReadinessBar');
+        var titleEl = document.getElementById('nhcxReadinessTitle');
+        var badgeEl = document.getElementById('nhcxReadinessBadge');
+        var chipsEl = document.getElementById('nhcxReadinessChips');
+        if (!bar || !titleEl || !badgeEl || !chipsEl) return;
+
+        if (['preauth', 'enhancement', 'claim'].indexOf(state.mode) === -1) {
+            bar.classList.add('d-none');
+            return;
+        }
+        bar.classList.remove('d-none');
+
+        if (!items || !items.length) {
+            bar.className = 'border border-success-subtle bg-success-subtle text-success-emphasis rounded-3 px-3 py-2 mb-3 small';
+            titleEl.innerHTML = '<i class="bi bi-check-circle-fill me-1"></i>All required NHCX fields complete — Ready to Submit';
+            badgeEl.className = 'badge bg-success';
+            badgeEl.textContent = 'Ready';
+            chipsEl.classList.add('d-none');
+            chipsEl.innerHTML = '';
+            return;
+        }
+
+        bar.className = 'border ' + (isServerError ? 'border-danger-subtle bg-danger-subtle text-danger-emphasis' : 'border-warning-subtle bg-warning-subtle text-warning-emphasis') + ' rounded-3 px-3 py-2 mb-3 small';
+        titleEl.innerHTML = '<i class="bi bi-exclamation-triangle-fill me-1"></i>NHCX Readiness Checklist: ' + items.length + ' required item' + (items.length === 1 ? '' : 's') + ' pending (click to jump)';
+        badgeEl.className = 'badge ' + (isServerError ? 'bg-danger' : 'bg-warning text-dark');
+        badgeEl.textContent = items.length + ' Missing';
+        chipsEl.innerHTML = items.map(function (it) {
+            return '<button type="button" class="btn btn-sm py-0 px-2 ' + (isServerError ? 'btn-outline-danger' : 'btn-outline-dark') + ' nhcx-readiness-chip" data-field-key="' + esc(it.key || '') + '" title="' + esc(it.reason || '') + '" style="font-size:11.5px;">'
+                + esc(it.label || it.key) + '</button>';
+        }).join('');
+        chipsEl.classList.remove('d-none');
+    }
+
+    function refreshNhcxReadinessBar() {
+        var missing = evaluateNhcxReadiness();
+        renderReadinessChecklist(missing, false);
+    }
+
+    async function handleSyncWizardPatientMaster() {
+        var msgEl = document.getElementById('nhcxWizardPatientSyncMsg');
+        var btn = document.getElementById('nhcxBtnSyncPatientMaster');
+        if (!state.hmisPatientId && !state.hmisPatientUhid) {
+            if (msgEl) {
+                msgEl.className = 'small text-warning-emphasis';
+                msgEl.textContent = 'No linked HMIS patient UHID found on this case.';
+            }
+            return;
+        }
+        if (btn) btn.disabled = true;
+        try {
+            var res = await apiRequest('<?= esc(base_url('nhcx/api/patient/sync-master'), 'js') ?>', {
+                method: 'POST',
+                json: {
+                    patient_id: state.hmisPatientId || 0,
+                    hmis_patient_uhid: state.hmisPatientUhid || '',
+                    patient_gender: document.getElementById('nhcxPatientGender').value,
+                    patient_dob: document.getElementById('nhcxPatientDob').value,
+                    patient_mobile: document.getElementById('nhcxPatientMobile').value.trim(),
+                    abha_number: document.getElementById('nhcxAbhaNumber').value.trim()
+                }
+            });
+            if (msgEl) {
+                msgEl.className = 'small text-success fw-semibold';
+                msgEl.innerHTML = '<i class="bi bi-check-circle-fill me-1"></i>' + esc(res.message || 'Saved to HMIS Patient Master.');
+            }
+        } catch (err) {
+            if (msgEl) {
+                msgEl.className = 'small text-danger';
+                msgEl.textContent = err.message || 'Unable to save to HMIS Patient Master.';
+            }
+        } finally {
+            if (btn) btn.disabled = false;
+        }
     }
 
     async function handleSaveOrSubmit(action) {
@@ -3115,6 +3441,12 @@ $nhcxCsrfHash            = csrf_hash();
         if (action === 'submit') {
             if (state.mode === 'preauth' && state.preauthVerified !== true) {
                 setModalAlert('Cannot submit Pre-Authorization before completing ABDM M1 KYC verification.', 'danger');
+                return;
+            }
+            var preMissing = evaluateNhcxReadiness();
+            if (preMissing.length) {
+                renderReadinessChecklist(preMissing, true);
+                setModalAlert('Cannot submit yet — please complete the ' + preMissing.length + ' required NHCX item(s) highlighted in the Readiness Checklist above.', 'danger');
                 return;
             }
             if (!document.getElementById('nhcxPatientDeclaration').checked || !document.getElementById('nhcxDoctorDeclaration').checked) {
@@ -3152,7 +3484,13 @@ $nhcxCsrfHash            = csrf_hash();
                 }
             }
         } catch (err) {
-            setModalAlert(err.message || ('Failed to ' + action + ' wizard data.'), 'danger');
+            var serverMissing = err && err.payload && Array.isArray(err.payload.missing_fields) ? err.payload.missing_fields : null;
+            if (serverMissing && serverMissing.length) {
+                renderReadinessChecklist(serverMissing, true);
+                setModalAlert((err.message || 'Validation failed') + ' — click any red item above to jump to the field.', 'danger');
+            } else {
+                setModalAlert(err.message || ('Failed to ' + action + ' wizard data.'), 'danger');
+            }
         } finally {
             state.busy = false;
             draftBtn.disabled = false;
@@ -3182,6 +3520,37 @@ $nhcxCsrfHash            = csrf_hash();
     document.getElementById('nhcxBtnSubmitWizard').addEventListener('click', function () {
         handleSaveOrSubmit('submit');
     });
+
+    var readinessChipsEl = document.getElementById('nhcxReadinessChips');
+    if (readinessChipsEl) {
+        readinessChipsEl.addEventListener('click', function (e) {
+            var chip = e.target.closest('.nhcx-readiness-chip');
+            if (!chip) return;
+            focusNhcxField(chip.getAttribute('data-field-key') || '');
+        });
+    }
+
+    var syncMasterBtn = document.getElementById('nhcxBtnSyncPatientMaster');
+    if (syncMasterBtn) {
+        syncMasterBtn.addEventListener('click', handleSyncWizardPatientMaster);
+    }
+
+    var disModeSel = document.getElementById('nhcxDischargeType');
+    if (disModeSel) {
+        disModeSel.addEventListener('change', function () {
+            toggleDeathDateVisibility();
+            refreshNhcxReadinessBar();
+        });
+    }
+
+    var wizContentEl = document.getElementById('nhcxWizardContent');
+    if (wizContentEl) {
+        wizContentEl.addEventListener('change', refreshNhcxReadinessBar);
+        wizContentEl.addEventListener('input', function () {
+            if (window.__nhcxReadyDebounce) clearTimeout(window.__nhcxReadyDebounce);
+            window.__nhcxReadyDebounce = setTimeout(refreshNhcxReadinessBar, 250);
+        });
+    }
 
     document.getElementById('nhcxBtnOpenVerifyAbha').addEventListener('click', function () {
         openKycPanel('search', 'verify');
