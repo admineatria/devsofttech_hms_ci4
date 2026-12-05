@@ -3473,13 +3473,22 @@ class NhcxWorkspace extends BaseController
                 ->setJSON($decoded);
         }
 
+        $freshCsrf = csrf_hash();
         $response = $this->response
             ->setStatusCode($httpCode)
-            ->setHeader(csrf_header(), csrf_hash())
+            ->setHeader(csrf_header(), $freshCsrf)
             ->setContentType('application/json');
 
         if ($trimmed === '') {
-            return $response->setBody(json_encode(['status' => 'ok']));
+            return $response->setBody(json_encode(['status' => 'ok', 'csrf_hash' => $freshCsrf]));
+        }
+
+        if ($isJson) {
+            $decoded['csrf_hash'] = $freshCsrf;
+            $reEncoded = json_encode($decoded, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            if ($reEncoded !== false) {
+                return $response->setBody($reEncoded);
+            }
         }
 
         return $response->setBody($body);

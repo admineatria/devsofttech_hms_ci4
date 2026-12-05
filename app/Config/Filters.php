@@ -85,6 +85,7 @@ class Filters extends BaseFilters
             'csrf' => [
                 'except' => [
                     'api/*',
+                    'nhcx/api/*',
                     'AbdmGateway/*',
                     'AbdmHiu/*',
                     'records',

@@ -1,7 +1,8 @@
 <?php
-$nhcxQrCaseApiBase = rtrim(base_url('nhcx/api/case'), '/');
-$nhcxQrCsrfName    = csrf_token();
-$nhcxQrCsrfHash    = csrf_hash();
+$nhcxQrCaseApiBase   = rtrim(base_url('nhcx/api/case'), '/');
+$nhcxQrCsrfName      = csrf_token();
+$nhcxQrCsrfHash      = csrf_hash();
+$nhcxQrCsrfCookie    = config('Security')->cookieName ?? 'csrf_cookie_name';
 ?>
 
 <style>
@@ -146,6 +147,7 @@ $nhcxQrCsrfHash    = csrf_hash();
 
     var CASE_API_BASE = <?= json_encode($nhcxQrCaseApiBase) ?>;
     var CSRF_TOKEN_NAME = <?= json_encode($nhcxQrCsrfName) ?>;
+    var CSRF_COOKIE_NAME = <?= json_encode($nhcxQrCsrfCookie) ?>;
     var MAX_BYTES = 2097152; // 2 MB PAYR-1008
     var ALLOWED_MIMES = ['application/pdf', 'image/jpeg', 'image/jpg', 'image/png', 'image/tiff', 'application/dicom'];
     var ALLOWED_EXTS = ['pdf', 'jpg', 'jpeg', 'png', 'tif', 'tiff', 'dcm'];
@@ -175,7 +177,21 @@ $nhcxQrCsrfHash    = csrf_hash();
         return String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
 
+    function getCsrfCookieValue() {
+        if (!CSRF_COOKIE_NAME || !document.cookie) return '';
+        var parts = document.cookie.split(';');
+        for (var i = 0; i < parts.length; i++) {
+            var p = parts[i].trim();
+            if (p.indexOf(CSRF_COOKIE_NAME + '=') === 0) {
+                return decodeURIComponent(p.substring(CSRF_COOKIE_NAME.length + 1));
+            }
+        }
+        return '';
+    }
+
     function getCsrfToken() {
+        var fromCookie = getCsrfCookieValue();
+        if (fromCookie) return fromCookie;
         var el = document.querySelector('input[name="' + CSRF_TOKEN_NAME + '"]');
         if (el && el.value) return el.value;
         var fb = document.getElementById('nhcxQrCsrfFallback');
@@ -183,12 +199,15 @@ $nhcxQrCsrfHash    = csrf_hash();
     }
 
     function syncCsrfToken(newHash) {
-        if (!newHash) return;
+        var fresh = newHash || getCsrfCookieValue();
+        if (!fresh) return;
         document.querySelectorAll('input[name="' + CSRF_TOKEN_NAME + '"]').forEach(function (inp) {
-            inp.value = newHash;
+            inp.value = fresh;
         });
+        var fb = document.getElementById('nhcxQrCsrfFallback');
+        if (fb) fb.value = fresh;
         if (typeof window.updateCsrfToken === 'function') {
-            window.updateCsrfToken(newHash);
+            window.updateCsrfToken(fresh);
         }
     }
 
@@ -229,6 +248,7 @@ $nhcxQrCsrfHash    = csrf_hash();
         try { data = text ? JSON.parse(text) : {}; } catch (e) { data = { error: text || ('HTTP ' + resp.status) }; }
         if (data && data.csrfHash) syncCsrfToken(data.csrfHash);
         if (data && data.csrf_hash) syncCsrfToken(data.csrf_hash);
+        syncCsrfToken(getCsrfCookieValue());
 
         if (!resp.ok || data.status === 'error' || data.ok === false || data.success === false) {
             var err = new Error(data.message || data.error || data.detail || ('Request failed (HTTP ' + resp.status + ')'));
