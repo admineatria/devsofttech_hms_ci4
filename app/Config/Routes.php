@@ -884,6 +884,8 @@ $routes->get('nhcx/api/requirements', 'NhcxWorkspace::requirements');
 $routes->post('nhcx/api/patient/sync-master', 'NhcxWorkspace::syncPatientMaster');
 $routes->get('nhcx/api/case/(:segment)/snapshot', 'NhcxWorkspace::caseSnapshot/$1');
 $routes->get('nhcx/api/case/(:segment)/history', 'NhcxWorkspace::caseHistory/$1');
+$routes->get('nhcx/api/case/(:segment)/queries', 'NhcxWorkspace::caseQueries/$1');
+$routes->post('nhcx/api/case/(:segment)/queries/(:segment)/reply', 'NhcxWorkspace::replyQuery/$1/$2');
 $routes->post('nhcx/api/case/(:segment)/create-org-case', 'NhcxWorkspace::createOrgCase/$1');
 $routes->post('nhcx/api/case/(:segment)/post-settlement', 'NhcxWorkspace::postInsurerSettlement/$1');
 $routes->post('nhcx/api/case/(:segment)/discard', 'NhcxWorkspace::caseDiscard/$1');

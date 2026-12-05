@@ -1358,6 +1358,8 @@ $csrfTokenName       = csrf_token();
                     if (typeof window.openNhcxCaseDrawer === 'function') {
                         window.openNhcxCaseDrawer(cid, mode || 'details', rowObj);
                     }
+                } else if (mode === 'query_reply' && typeof window.openNhcxQueryModal === 'function') {
+                    window.openNhcxQueryModal(cid, rowObj);
                 } else {
                     if (typeof window.openNhcxWizard === 'function') {
                         window.openNhcxWizard(cid, mode || 'preauth', rowObj);
@@ -1748,6 +1750,7 @@ $csrfTokenName       = csrf_token();
         fetchWorkspace();
     };
     window.NhcxWorkspaceToast = showToast;
+    window.showNhcxToast = showToast;
 
     // Initial load
     fetchWorkspace();
@@ -1757,3 +1760,4 @@ $csrfTokenName       = csrf_token();
 <?= view('nhcx/partials/case_drawer') ?>
 <?= view('nhcx/partials/wizard_modal') ?>
 <?= view('nhcx/partials/eligibility_modal') ?>
+<?= view('nhcx/partials/query_reply_modal') ?>

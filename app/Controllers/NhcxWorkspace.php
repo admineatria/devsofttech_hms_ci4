@@ -1825,6 +1825,47 @@ class NhcxWorkspace extends BaseController
     }
 
     /**
+     * Route: GET nhcx/api/case/(:segment)/queries
+     * Proxies: GET /api/v3/nhcx/case/{id}/queries
+     */
+    public function caseQueries(string $id): ResponseInterface
+    {
+        $denied = $this->authorizeAccess(true);
+        if ($denied !== null) {
+            return $denied;
+        }
+
+        $encodedId = $this->encodeCaseId($id);
+        if ($encodedId === null) {
+            return $this->jsonError(400, 'Invalid case ID.');
+        }
+
+        return $this->proxyJsonRequest('GET', '/api/v3/nhcx/case/' . $encodedId . '/queries');
+    }
+
+    /**
+     * Route: POST nhcx/api/case/(:segment)/queries/(:segment)/reply
+     * Proxies: POST /api/v3/nhcx/case/{id}/queries/{queryId}/reply
+     */
+    public function replyQuery(string $id, string $queryId): ResponseInterface
+    {
+        $denied = $this->authorizeAccess(true);
+        if ($denied !== null) {
+            return $denied;
+        }
+
+        $encodedId = $this->encodeCaseId($id);
+        $encodedQid = $this->encodeCaseId($queryId);
+        if ($encodedId === null || $encodedQid === null) {
+            return $this->jsonError(400, 'Invalid case ID or query ID.');
+        }
+
+        $payload = $this->readRequestPayload();
+
+        return $this->proxyJsonRequest('POST', '/api/v3/nhcx/case/' . $encodedId . '/queries/' . $encodedQid . '/reply', $payload);
+    }
+
+    /**
      * Route: POST nhcx/api/case/(:segment)/discard
      * Proxies: POST /api/v3/nhcx/case/{id}/discard
      */
@@ -1998,7 +2039,8 @@ class NhcxWorkspace extends BaseController
 
         $postFields = $this->flattenMultipartFields($this->stripCsrfFields((array) ($this->request->getPost() ?? [])));
         $postFields['doc_code']  = (string) ($this->request->getPost('doc_code') ?? $postFields['doc_code'] ?? '');
-        $postFields['doc_title'] = (string) ($this->request->getPost('doc_title') ?? $postFields['doc_title'] ?? '');
+        $postFields['doc_label'] = (string) ($this->request->getPost('doc_label') ?? $this->request->getPost('doc_title') ?? $postFields['doc_label'] ?? '');
+        $postFields['doc_title'] = (string) ($this->request->getPost('doc_title') ?? $postFields['doc_label'] ?? '');
         $postFields['stage']     = (string) ($this->request->getPost('stage') ?? $postFields['stage'] ?? '');
         $postFields['file']      = new \CURLFile(
             $file->getTempName(),
