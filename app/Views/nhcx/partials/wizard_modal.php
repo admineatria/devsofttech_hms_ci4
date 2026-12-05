@@ -581,35 +581,71 @@ $nhcxCsrfHash            = csrf_hash();
                                 <i class="bi bi-heart-pulse text-primary me-2"></i>Clinical Information
                             </div>
                             <div class="card-body">
-                                <!-- Treating Doctor Row -->
+                                <!-- Treating Doctor & Care Team Row -->
                                 <div class="nhcx-clinical-row">
-                                    <div class="small fw-bold text-primary text-uppercase mb-2">
-                                        <i class="bi bi-person-badge me-1"></i>Treating Doctor
+                                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                                        <div class="small fw-bold text-primary text-uppercase">
+                                            <i class="bi bi-person-badge me-1"></i>Treating Doctors (Care Team)
+                                        </div>
+                                        <span class="badge bg-primary-subtle text-primary-emphasis border border-primary-subtle" style="font-size:11px;">
+                                            1 Primary Doctor mandatory · Additional Assist / Supervisor / Consulting doctors supported
+                                        </span>
                                     </div>
-                                    <div class="mb-2">
-                                        <label class="form-label small fw-semibold mb-1" for="nhcxDoctorMasterSelect">Select Treating Doctor (HMIS Doctor Master)</label>
-                                        <select class="form-select form-select-sm" id="nhcxDoctorMasterSelect">
-                                            <option value="">-- Select from HMIS Doctor Master (or type manually below) --</option>
-                                        </select>
+                                    <div class="p-2 border rounded-3 bg-light-subtle mb-2">
+                                        <div class="small fw-semibold text-dark mb-1">
+                                            <span class="badge bg-primary me-1">PRIMARY</span>Lead Treating Physician / Operating Surgeon <span class="text-danger">*</span>
+                                        </div>
+                                        <div class="mb-2">
+                                            <select class="form-select form-select-sm" id="nhcxDoctorMasterSelect">
+                                                <option value="">-- Select Primary Doctor from HMIS Doctor Master (or type manually below) --</option>
+                                            </select>
+                                        </div>
+                                        <div class="row g-2">
+                                            <div class="col-md-3">
+                                                <label class="form-label small fw-semibold mb-1" for="nhcxDoctorName">Doctor Name <span class="text-danger">*</span></label>
+                                                <input type="text" class="form-control form-control-sm" id="nhcxDoctorName" list="nhcxDoctorsMasterList" placeholder="Dr. Full Name" autocomplete="off">
+                                                <datalist id="nhcxDoctorsMasterList"></datalist>
+                                            </div>
+                                            <div class="col-md-3">
+                                                <label class="form-label small fw-semibold mb-1" for="nhcxDoctorHprId">Doctor HPR ID <span class="text-danger">*</span></label>
+                                                <input type="text" class="form-control form-control-sm" id="nhcxDoctorHprId" placeholder="HPR ID">
+                                            </div>
+                                            <div class="col-md-3">
+                                                <label class="form-label small fw-semibold mb-1" for="nhcxDoctorRegNo">Registration No. <span class="text-danger">*</span></label>
+                                                <input type="text" class="form-control form-control-sm" id="nhcxDoctorRegNo" placeholder="SMC / MCI Reg No.">
+                                            </div>
+                                            <div class="col-md-3">
+                                                <label class="form-label small fw-semibold mb-1" for="nhcxDoctorQual">Qualification <span class="text-danger">*</span></label>
+                                                <input type="text" class="form-control form-control-sm" id="nhcxDoctorQual" placeholder="e.g. MBBS, MS">
+                                            </div>
+                                        </div>
                                     </div>
-                                    <div class="row g-2">
-                                        <div class="col-md-3">
-                                            <label class="form-label small fw-semibold mb-1" for="nhcxDoctorName">Doctor Name</label>
-                                            <input type="text" class="form-control form-control-sm" id="nhcxDoctorName" list="nhcxDoctorsMasterList" placeholder="Dr. Full Name" autocomplete="off">
-                                            <datalist id="nhcxDoctorsMasterList"></datalist>
+
+                                    <!-- Additional Care Team Doctors (assist / supervisor / other) -->
+                                    <div class="border rounded-3 p-2 bg-white">
+                                        <div class="small fw-semibold text-muted mb-2">
+                                            <i class="bi bi-people me-1 text-primary"></i>Additional Care Team Doctors <span class="fw-normal">(Anaesthetist, Co-Surgeon, Consulting Specialist — optional)</span>
                                         </div>
-                                        <div class="col-md-3">
-                                            <label class="form-label small fw-semibold mb-1" for="nhcxDoctorHprId">Doctor HPR ID</label>
-                                            <input type="text" class="form-control form-control-sm" id="nhcxDoctorHprId" placeholder="HPR ID">
+                                        <div class="row g-2 align-items-end mb-2">
+                                            <div class="col-md-6">
+                                                <select class="form-select form-select-sm" id="nhcxExtraDoctorSelect">
+                                                    <option value="">-- Pick additional doctor from HMIS Doctor Master --</option>
+                                                </select>
+                                            </div>
+                                            <div class="col-md-4">
+                                                <select class="form-select form-select-sm" id="nhcxExtraDoctorRole">
+                                                    <option value="assist">Assist (Co-Surgeon / Anaesthetist)</option>
+                                                    <option value="supervisor">Supervisor (Senior Consultant)</option>
+                                                    <option value="other">Other (Consulting Specialist)</option>
+                                                </select>
+                                            </div>
+                                            <div class="col-md-2">
+                                                <button type="button" class="btn btn-sm btn-outline-primary w-100" id="nhcxBtnAddCareTeamDoc">
+                                                    <i class="bi bi-plus-circle me-1"></i>Add
+                                                </button>
+                                            </div>
                                         </div>
-                                        <div class="col-md-3">
-                                            <label class="form-label small fw-semibold mb-1" for="nhcxDoctorRegNo">Registration No.</label>
-                                            <input type="text" class="form-control form-control-sm" id="nhcxDoctorRegNo" placeholder="SMC / MCI Reg No.">
-                                        </div>
-                                        <div class="col-md-3">
-                                            <label class="form-label small fw-semibold mb-1" for="nhcxDoctorQual">Qualification</label>
-                                            <input type="text" class="form-control form-control-sm" id="nhcxDoctorQual" placeholder="e.g. MBBS, MS">
-                                        </div>
+                                        <div id="nhcxAdditionalDoctorsList" class="d-flex flex-column gap-2"></div>
                                     </div>
                                 </div>
 
@@ -1620,6 +1656,74 @@ $nhcxCsrfHash            = csrf_hash();
 
         if (dl) dl.innerHTML = dlHtml;
         if (sel) sel.innerHTML = selHtml;
+        var extraSel = document.getElementById('nhcxExtraDoctorSelect');
+        if (extraSel) {
+            extraSel.innerHTML = '<option value="">-- Pick additional doctor from HMIS Doctor Master --</option>' + selHtml.replace(/^<option value="">[^<]*<\/option>/, '');
+        }
+    }
+
+    function renderAdditionalDoctorsList() {
+        var wrap = document.getElementById('nhcxAdditionalDoctorsList');
+        if (!wrap) return;
+        var list = Array.isArray(state.additionalDoctors) ? state.additionalDoctors : [];
+        if (!list.length) {
+            wrap.innerHTML = '<div class="small text-muted fst-italic">No additional doctors added. Only the primary doctor will be included in FHIR Claim.careTeam[].</div>';
+            return;
+        }
+        var roleLabelMap = { assist: 'ASSIST', supervisor: 'SUPERVISOR', other: 'OTHER' };
+        wrap.innerHTML = list.map(function (doc, idx) {
+            var rKey = String(doc.role || 'assist').toLowerCase();
+            if (['assist', 'supervisor', 'other'].indexOf(rKey) === -1) rKey = 'assist';
+            return '<div class="border rounded p-2 bg-light-subtle" data-extra-doc-idx="' + idx + '">'
+                + '<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-1">'
+                + '<div class="d-flex align-items-center gap-2">'
+                + '<span class="badge bg-info-subtle text-info-emphasis border border-info-subtle">' + esc(roleLabelMap[rKey]) + '</span>'
+                + '<strong class="small text-dark">' + esc(doc.doctor_name || 'Doctor') + '</strong>'
+                + '</div>'
+                + '<button type="button" class="btn btn-sm btn-outline-danger py-0 px-2 nhcx-remove-extra-doc" data-idx="' + idx + '" title="Remove doctor"><i class="bi bi-x-lg"></i></button>'
+                + '</div>'
+                + '<div class="row g-1">'
+                + '<div class="col-md-3"><select class="form-select form-select-sm nhcx-extra-doc-field" data-idx="' + idx + '" data-field="role">'
+                + '<option value="assist"' + (rKey === 'assist' ? ' selected' : '') + '>Assist</option>'
+                + '<option value="supervisor"' + (rKey === 'supervisor' ? ' selected' : '') + '>Supervisor</option>'
+                + '<option value="other"' + (rKey === 'other' ? ' selected' : '') + '>Other</option>'
+                + '</select></div>'
+                + '<div class="col-md-3"><input type="text" class="form-control form-control-sm nhcx-extra-doc-field" data-idx="' + idx + '" data-field="doctor_hpr_id" value="' + esc(doc.doctor_hpr_id || '') + '" placeholder="HPR ID"></div>'
+                + '<div class="col-md-3"><input type="text" class="form-control form-control-sm nhcx-extra-doc-field" data-idx="' + idx + '" data-field="registration_number" value="' + esc(doc.registration_number || '') + '" placeholder="Reg. No."></div>'
+                + '<div class="col-md-3"><input type="text" class="form-control form-control-sm nhcx-extra-doc-field" data-idx="' + idx + '" data-field="qualification" value="' + esc(doc.qualification || '') + '" placeholder="Qualification"></div>'
+                + '</div></div>';
+        }).join('');
+    }
+
+    function buildCareTeamPayload() {
+        var team = [];
+        var pName = document.getElementById('nhcxDoctorName').value.trim();
+        var pHpr  = document.getElementById('nhcxDoctorHprId').value.trim();
+        var pReg  = document.getElementById('nhcxDoctorRegNo').value.trim();
+        var pQual = document.getElementById('nhcxDoctorQual').value.trim();
+        if (pName) {
+            team.push({
+                doctor_name: pName,
+                role: 'primary',
+                doctor_hpr_id: pHpr,
+                registration_number: pReg,
+                qualification: pQual
+            });
+        }
+        (state.additionalDoctors || []).forEach(function (d) {
+            var nm = String(d.doctor_name || '').trim();
+            if (!nm) return;
+            var role = String(d.role || 'assist').toLowerCase();
+            if (['assist', 'supervisor', 'other'].indexOf(role) === -1) role = 'assist';
+            team.push({
+                doctor_name: nm,
+                role: role,
+                doctor_hpr_id: String(d.doctor_hpr_id || '').trim(),
+                registration_number: String(d.registration_number || '').trim(),
+                qualification: String(d.qualification || '').trim()
+            });
+        });
+        return team;
     }
 
     function syncDoctorMasterSelection() {
@@ -2727,13 +2831,37 @@ $nhcxCsrfHash            = csrf_hash();
         state.preauthRef = pickFrom(sources, ['preauth_ref', 'payer_ref', 'claim.preauth_ref', 'claim.payer_ref'], '');
         setTimeout(refreshNhcxReadinessBar, 50);
 
-        // Clinical — Treating Doctor (strictly HMIS Doctor Master dropdown + care_team primary inputs)
+        // Clinical — Treating Doctor & Additional Care Team (strictly HMIS Doctor Master dropdown + care_team[])
         renderDoctorsMaster();
         document.getElementById('nhcxDoctorName').value = pickFrom(doctorSources, ['doctor_name', 'treating_doctor', 'doctor.name', 'clinical.doctor_name'], '');
         document.getElementById('nhcxDoctorHprId').value = pickFrom(doctorSources, ['doctor_hpr_id', 'hpr_id', 'doctor.hpr_id', 'clinical.doctor_hpr_id'], '');
         document.getElementById('nhcxDoctorRegNo').value = pickFrom(doctorSources, ['registration_number', 'doctor_reg_no', 'reg_no', 'doctor.reg_no', 'clinical.doctor_reg_no'], '');
         document.getElementById('nhcxDoctorQual').value = pickFrom(doctorSources, ['qualification', 'doctor_qual', 'doctor.qualification', 'clinical.doctor_qual'], '');
         syncDoctorMasterSelection();
+
+        // Populate additional care_team[] doctors (non-primary entries)
+        state.additionalDoctors = [];
+        var rawCareTeam = Array.isArray(snap.care_team) ? snap.care_team : (Array.isArray(snap.claim && snap.claim.care_team) ? snap.claim.care_team : []);
+        var primaryDocLower = document.getElementById('nhcxDoctorName').value.trim().toLowerCase();
+        var skippedPrimary = false;
+        rawCareTeam.forEach(function (ct) {
+            if (!ct || typeof ct !== 'object') return;
+            var nm = String(ct.doctor_name || ct.name || '').trim();
+            if (!nm) return;
+            var role = String(ct.role || '').toLowerCase();
+            if (!skippedPrimary && (role === 'primary' || nm.toLowerCase() === primaryDocLower)) {
+                skippedPrimary = true;
+                return;
+            }
+            state.additionalDoctors.push({
+                doctor_name: nm,
+                role: (['assist', 'supervisor', 'other'].indexOf(role) !== -1) ? role : 'assist',
+                doctor_hpr_id: String(ct.doctor_hpr_id || ct.hpr_id || '').trim(),
+                registration_number: String(ct.registration_number || ct.reg_no || ct.doctor_reg_no || '').trim(),
+                qualification: String(ct.qualification || ct.doctor_qual || '').trim()
+            });
+        });
+        renderAdditionalDoctorsList();
 
         // Clinical — Chief Complaint(s) & Clinical Flags
         var rawComplaints = pickArray(sources, ['clinical_flags.complaints', 'complaints']);
@@ -3161,6 +3289,7 @@ $nhcxCsrfHash            = csrf_hash();
             doctor_hpr_id: document.getElementById('nhcxDoctorHprId').value.trim(),
             doctor_reg_no: document.getElementById('nhcxDoctorRegNo').value.trim(),
             doctor_qual: document.getElementById('nhcxDoctorQual').value.trim(),
+            care_team: buildCareTeamPayload(),
             complaints: (function () { return getEffectiveComplaints(); })(),
             complaint: formatComplaintsSummary(getEffectiveComplaints()),
             complaint_dur: (function () { var list = getEffectiveComplaints(); return list.length ? (list[0].duration || '') : ''; })(),
@@ -3520,6 +3649,72 @@ $nhcxCsrfHash            = csrf_hash();
     document.getElementById('nhcxBtnSubmitWizard').addEventListener('click', function () {
         handleSaveOrSubmit('submit');
     });
+
+    var addCareTeamBtn = document.getElementById('nhcxBtnAddCareTeamDoc');
+    if (addCareTeamBtn) {
+        addCareTeamBtn.addEventListener('click', function () {
+            var sel = document.getElementById('nhcxExtraDoctorSelect');
+            var roleSel = document.getElementById('nhcxExtraDoctorRole');
+            if (!sel || sel.value === '') return;
+            var idx = parseInt(sel.value, 10);
+            var doc = (state.doctorsMaster && state.doctorsMaster[idx]) ? state.doctorsMaster[idx] : null;
+            if (!doc) return;
+            var role = roleSel ? roleSel.value : 'assist';
+            var primaryName = document.getElementById('nhcxDoctorName').value.trim().toLowerCase();
+            if (doc.name.trim().toLowerCase() === primaryName) {
+                showToast(doc.name + ' is already selected as the Primary Treating Doctor.', 'warning');
+                return;
+            }
+            if (!Array.isArray(state.additionalDoctors)) state.additionalDoctors = [];
+            var exists = state.additionalDoctors.some(function (d) {
+                return String(d.doctor_name || '').trim().toLowerCase() === doc.name.trim().toLowerCase();
+            });
+            if (exists) {
+                showToast(doc.name + ' is already in the Care Team.', 'info');
+                return;
+            }
+            state.additionalDoctors.push({
+                doctor_name: doc.name,
+                role: role,
+                doctor_hpr_id: doc.hpr_id || '',
+                registration_number: doc.reg_no || '',
+                qualification: doc.qualification || ''
+            });
+            sel.value = '';
+            renderAdditionalDoctorsList();
+        });
+    }
+
+    var extraDocsListEl = document.getElementById('nhcxAdditionalDoctorsList');
+    if (extraDocsListEl) {
+        extraDocsListEl.addEventListener('click', function (e) {
+            var rm = e.target.closest('.nhcx-remove-extra-doc');
+            if (!rm) return;
+            var idx = parseInt(rm.getAttribute('data-idx'), 10);
+            if (!isNaN(idx) && Array.isArray(state.additionalDoctors)) {
+                state.additionalDoctors.splice(idx, 1);
+                renderAdditionalDoctorsList();
+            }
+        });
+        extraDocsListEl.addEventListener('input', function (e) {
+            var inp = e.target.closest('.nhcx-extra-doc-field');
+            if (!inp) return;
+            var idx = parseInt(inp.getAttribute('data-idx'), 10);
+            var field = inp.getAttribute('data-field');
+            if (!isNaN(idx) && field && state.additionalDoctors && state.additionalDoctors[idx]) {
+                state.additionalDoctors[idx][field] = inp.value;
+            }
+        });
+        extraDocsListEl.addEventListener('change', function (e) {
+            var inp = e.target.closest('.nhcx-extra-doc-field');
+            if (!inp) return;
+            var idx = parseInt(inp.getAttribute('data-idx'), 10);
+            var field = inp.getAttribute('data-field');
+            if (!isNaN(idx) && field && state.additionalDoctors && state.additionalDoctors[idx]) {
+                state.additionalDoctors[idx][field] = inp.value;
+            }
+        });
+    }
 
     var readinessChipsEl = document.getElementById('nhcxReadinessChips');
     if (readinessChipsEl) {

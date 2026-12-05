@@ -2240,18 +2240,35 @@ class NhcxWorkspace extends BaseController
             $add('procedures', 'Procedure / Package Line', 'procedures', 'At least 1 procedure/package with amount > ₹0 is required');
         }
 
-        // Care Team (PAYR-1083)
-        if (trim((string) ($p['doctor_name'] ?? '')) === '') {
-            $add('doctor_name', 'Treating Doctor Name', 'care_team', 'Required by NHCX PAYR-1083');
+        // Care Team (PAYR-1083): validate primary doctor from care_team[] or scalar fields
+        $careTeam = is_array($p['care_team'] ?? null) ? $p['care_team'] : [];
+        $primaryDoc = null;
+        foreach ($careTeam as $ct) {
+            if (is_array($ct) && strtolower(trim((string) ($ct['role'] ?? ''))) === 'primary') {
+                $primaryDoc = $ct;
+                break;
+            }
         }
-        if (trim((string) ($p['doctor_hpr_id'] ?? '')) === '') {
-            $add('doctor_hpr_id', 'Treating Doctor HPR ID', 'care_team', 'Required by NHCX PAYR-1083');
+        if ($primaryDoc === null && ! empty($careTeam) && is_array($careTeam[0])) {
+            $primaryDoc = $careTeam[0];
         }
-        if (trim((string) ($p['doctor_reg_no'] ?? '')) === '') {
-            $add('doctor_reg_no', 'Doctor Registration No.', 'care_team', 'Required by NHCX PAYR-1083');
+
+        $docName = trim((string) ($p['doctor_name'] ?? ($primaryDoc['doctor_name'] ?? '')));
+        $docHpr  = trim((string) ($p['doctor_hpr_id'] ?? ($primaryDoc['doctor_hpr_id'] ?? '')));
+        $docReg  = trim((string) ($p['doctor_reg_no'] ?? ($primaryDoc['registration_number'] ?? '')));
+        $docQual = trim((string) ($p['doctor_qual'] ?? $p['doctor_qualification'] ?? ($primaryDoc['qualification'] ?? '')));
+
+        if ($docName === '') {
+            $add('doctor_name', 'Primary Doctor Name', 'care_team', 'Required by NHCX PAYR-1083');
         }
-        if (trim((string) ($p['doctor_qual'] ?? $p['doctor_qualification'] ?? '')) === '') {
-            $add('doctor_qual', 'Doctor Qualification', 'care_team', 'Required by NHCX PAYR-1083');
+        if ($docHpr === '') {
+            $add('doctor_hpr_id', 'Primary Doctor HPR ID', 'care_team', 'Required by NHCX PAYR-1083');
+        }
+        if ($docReg === '') {
+            $add('doctor_reg_no', 'Primary Doctor Registration No.', 'care_team', 'Required by NHCX PAYR-1083');
+        }
+        if ($docQual === '') {
+            $add('doctor_qual', 'Primary Doctor Qualification', 'care_team', 'Required by NHCX PAYR-1083');
         }
 
         // Stage 3 — Final Claim specific checks

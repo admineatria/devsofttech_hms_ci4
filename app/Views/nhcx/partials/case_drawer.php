@@ -473,15 +473,38 @@ $caseApiBaseUrl = base_url('nhcx/api/case');
                 kvCol('Duration / Onset', durOnset, 'col-12 col-md-6');
         }
 
+        var careTeamArr = Array.isArray(snap.care_team) ? snap.care_team : (Array.isArray(snap.claim && snap.claim.care_team) ? snap.claim.care_team : []);
+        var careTeamHtml = '';
+        if (careTeamArr.length > 1) {
+            careTeamHtml = '<div class="col-12 mb-2">' +
+                '<div class="nhcx-kv-label mb-1">Care Team (' + careTeamArr.length + ' Doctors)</div>' +
+                '<div class="table-responsive"><table class="table table-sm table-bordered mb-0" style="font-size:12px;">' +
+                '<thead class="table-light"><tr><th>Role</th><th>Doctor</th><th>HPR ID</th><th>Reg. No / Qual.</th></tr></thead><tbody>' +
+                careTeamArr.map(function (ct) {
+                    var r = String(ct.role || 'assist').toUpperCase();
+                    var badgeCls = r === 'PRIMARY' ? 'bg-primary' : 'bg-info-subtle text-info-emphasis border border-info-subtle';
+                    var rq = [ct.registration_number || ct.reg_no || '', ct.qualification || ''].filter(Boolean).join(' · ') || '—';
+                    return '<tr>' +
+                        '<td><span class="badge ' + badgeCls + '" style="font-size:10px;">' + esc(r) + '</span></td>' +
+                        '<td class="fw-semibold">' + esc(ct.doctor_name || ct.name || '—') + '</td>' +
+                        '<td><code>' + esc(ct.doctor_hpr_id || ct.hpr_id || '—') + '</code></td>' +
+                        '<td class="small">' + esc(rq) + '</td>' +
+                    '</tr>';
+                }).join('') +
+                '</tbody></table></div></div>';
+        } else {
+            careTeamHtml = kvCol('Treating Doctor', pickVal(sources, ['doctor_name', 'treating_doctor'])) +
+                kvCol('Doctor HPR ID', pickVal(sources, ['doctor_hpr_id', 'hpr_id'])) +
+                kvCol('Reg. No / Qual.', regQual);
+        }
+
         html += '<div class="nhcx-drawer-section">' +
             '<div class="nhcx-drawer-section-hdr">' +
                 '<span><i class="bi bi-heart-pulse me-1 text-danger"></i>Clinical Information</span>' +
             '</div>' +
             '<div class="nhcx-drawer-section-body">' +
                 '<div class="row">' +
-                    kvCol('Treating Doctor', pickVal(sources, ['doctor_name', 'treating_doctor'])) +
-                    kvCol('Doctor HPR ID', pickVal(sources, ['doctor_hpr_id', 'hpr_id'])) +
-                    kvCol('Reg. No / Qual.', regQual) +
+                    careTeamHtml +
                     complaintsHtml +
                     kvCol('Clinical Flags', flags.length ? flags.join(', ') : 'None', 'col-12') +
                 '</div>' +
