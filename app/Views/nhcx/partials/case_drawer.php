@@ -308,6 +308,8 @@ $caseApiBaseUrl = base_url('nhcx/api/case');
         var procedures = pickArr(sources, ['lines', 'procedures', 'packages', 'items']);
         var documents = pickArr(sources, ['documents', 'attachments']);
         var payments = pickArr(sources, ['payments', 'payment_notices']);
+        var queries = pickArr(sources, ['queries']);
+        var openQuery = pickObj(sources, ['open_query']);
         var hmisOrgCase = pickObj(sources, ['hmis_org_case']);
         var questionnaire = (snap.clinical_flags && snap.clinical_flags.questionnaire && typeof snap.clinical_flags.questionnaire === 'object')
             ? snap.clinical_flags.questionnaire
@@ -632,7 +634,34 @@ $caseApiBaseUrl = base_url('nhcx/api/case');
             docsHtml +
         '</div>';
 
-        // 7. Payment & UTR Settlement Card
+        // 7. Payer Queries Card (if any open or historical queries exist)
+        var allQueries = queries.length ? queries : (openQuery ? [openQuery] : []);
+        if (allQueries.length > 0) {
+            html += '<div class="nhcx-drawer-section" style="border-color:#fcd34d;">' +
+                '<div class="nhcx-drawer-section-hdr" style="background:#fffbeb;color:#92400e;">' +
+                    '<span><i class="bi bi-question-circle-fill me-1 text-warning"></i>Payer Queries (' + allQueries.length + ')</span>' +
+                '</div>' +
+                '<ul class="list-group list-group-flush">' +
+                allQueries.map(function (q) {
+                    var qStatus = String(q.status || 'open').toLowerCase();
+                    var stBadge = qStatus === 'open'
+                        ? '<span class="badge bg-warning text-dark">OPEN</span>'
+                        : '<span class="badge bg-success-subtle text-success-emphasis border border-success-subtle">' + esc(qStatus.toUpperCase()) + '</span>';
+                    var qText = q.question_text || q.remarks || q.query_text || 'Additional information requested';
+                    return '<li class="list-group-item px-3 py-2">' +
+                        '<div class="d-flex justify-content-between align-items-center gap-2 mb-1">' +
+                            '<div>' + stBadge + (q.stage ? ' <span class="badge bg-light text-dark border ms-1">' + esc(String(q.stage).toUpperCase()) + '</span>' : '') + '</div>' +
+                            '<span class="small text-muted">' + esc(q.received_at || '') + '</span>' +
+                        '</div>' +
+                        '<div class="fw-bold text-dark"><i class="bi bi-chat-right-quote text-warning me-1"></i>' + esc(qText) + '</div>' +
+                        (q.answer_text ? '<div class="small text-success mt-1"><i class="bi bi-reply-fill me-1"></i><strong>Reply:</strong> ' + esc(q.answer_text) + '</div>' : '') +
+                    '</li>';
+                }).join('') +
+                '</ul>' +
+            '</div>';
+        }
+
+        // 8. Payment & UTR Settlement Card
         var payApproved = Number(pickVal(sources, ['approved_amount']) || 0) || 0;
         var payInitiated = Number(pickVal(sources, ['initiated_amount']) || 0) || 0;
         var payPaid = Number(pickVal(sources, ['paid_amount']) || 0) || 0;
@@ -769,7 +798,7 @@ $caseApiBaseUrl = base_url('nhcx/api/case');
         if (Array.isArray(payload)) {
             events = payload;
         } else if (payload && typeof payload === 'object') {
-            events = payload.events || payload.history || payload.timeline || (payload.data && (payload.data.events || payload.data.history || payload.data.timeline)) || [];
+            events = payload.entries || payload.events || payload.history || payload.timeline || (payload.data && (payload.data.entries || payload.data.events || payload.data.history || payload.data.timeline)) || [];
             if (!Array.isArray(events) && Array.isArray(payload.data)) {
                 events = payload.data;
             }
@@ -789,7 +818,7 @@ $caseApiBaseUrl = base_url('nhcx/api/case');
                 var sev = normalizeEventSeverity(ev);
                 var title = ev.title || ev.event_label || ev.action || ev.event || 'Case Event';
                 var ts = ev.created_at || ev.timestamp || ev.occurred_at || ev.date || '';
-                var actor = ev.actor || ev.user_name || ev.created_by || ev.source || '';
+                var actor = ev.by || ev.actor || ev.user_name || ev.created_by || ev.source || '';
                 var msg = ev.message || ev.remarks || ev.description || ev.note || '';
                 var stage = ev.stage || ev.phase || '';
                 var refId = ev.correlation_id || ev.request_id || ev.fhir_id || '';

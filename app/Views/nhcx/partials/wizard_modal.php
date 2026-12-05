@@ -270,6 +270,29 @@ $nhcxCsrfHash            = csrf_hash();
                     <div id="nhcxReadinessChips" class="d-flex flex-wrap gap-1 mt-2 d-none"></div>
                 </div>
 
+                <!-- Payer Query Details & Hospital Reply Panel (visible when open_query exists or mode === 'query_reply') -->
+                <div id="nhcxQueryBannerCard" class="card border-warning mb-3 d-none" style="border-left: 4px solid #f59e0b !important; background:#fffbeb;">
+                    <div class="card-header bg-warning-subtle py-2 px-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                        <div class="fw-bold text-warning-emphasis small">
+                            <i class="bi bi-question-circle-fill me-1"></i>Payer Query Raised — Action Required
+                        </div>
+                        <div class="small text-muted" id="nhcxQueryMeta"></div>
+                    </div>
+                    <div class="card-body py-2 px-3">
+                        <div class="small text-muted mb-1 fw-semibold">What the Payer / Adjudicator Asked:</div>
+                        <div id="nhcxQueryQuestionBox" class="p-2 bg-white border border-warning-subtle rounded fw-bold text-dark mb-2" style="font-size:13.5px;"></div>
+                        <div id="nhcxQueryReplyWrap" class="d-none">
+                            <label class="form-label small fw-semibold text-dark mb-1" for="nhcxQueryAnswerText">
+                                Hospital Query Response / Clarification Remarks <span class="text-danger">*</span>
+                            </label>
+                            <textarea class="form-control form-control-sm" id="nhcxQueryAnswerText" rows="2" placeholder="Enter your response to the payer query (e.g. Pathlab Report of Malaria attached)..."></textarea>
+                            <div class="small text-muted mt-1">
+                                <i class="bi bi-paperclip me-1"></i>Upload any requested document(s) in <strong>Step 2 → Procedure Related Documents</strong> below, then proceed to <strong>Step 3 → Submit</strong>.
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
                 <!-- Wizard Form Body -->
                 <div id="nhcxWizardContent" class="d-none">
 
@@ -2829,6 +2852,62 @@ $nhcxCsrfHash            = csrf_hash();
         state.hmisPatientUhid = pickFrom(sources, ['hmis_patient_uhid', 'uhid', 'p_code', 'patient.uhid'], '');
         state.ipdNo = pickFrom(sources, ['ipd_admission_number', 'ipd_no', 'claim.ipd_no'], '');
         state.preauthRef = pickFrom(sources, ['preauth_ref', 'payer_ref', 'claim.preauth_ref', 'claim.payer_ref'], '');
+
+        // Render Payer Query Banner (open_query / queries[])
+        var openQ = (snap.open_query && typeof snap.open_query === 'object') ? snap.open_query : null;
+        if (!openQ && Array.isArray(snap.queries)) {
+            openQ = snap.queries.find(function (q) { return q && String(q.status || '').toLowerCase() === 'open'; }) || snap.queries[0] || null;
+        }
+        state.openQuery = openQ;
+        var qCard = document.getElementById('nhcxQueryBannerCard');
+        var qBox = document.getElementById('nhcxQueryQuestionBox');
+        var qMeta = document.getElementById('nhcxQueryMeta');
+        var qReplyWrap = document.getElementById('nhcxQueryReplyWrap');
+        var qAnsEl = document.getElementById('nhcxQueryAnswerText');
+        if (qCard && qBox) {
+            if (openQ || state.mode === 'query_reply') {
+                var qList = [];
+                if (openQ && openQ.questions_json) {
+                    try {
+                        var parsedQ = typeof openQ.questions_json === 'string' ? JSON.parse(openQ.questions_json) : openQ.questions_json;
+                        if (Array.isArray(parsedQ)) {
+                            parsedQ.forEach(function (item) {
+                                var t = typeof item === 'string' ? item : (item && (item.question || item.text || item.remarks) || '');
+                                if (t && qList.indexOf(t) === -1) qList.push(t);
+                            });
+                        }
+                    } catch (_qe) {}
+                }
+                if (!qList.length && openQ) {
+                    var fallbackQ = openQ.question_text || openQ.remarks || openQ.query_text || '';
+                    if (fallbackQ) qList.push(fallbackQ);
+                }
+                qBox.innerHTML = qList.length
+                    ? qList.map(function (qt) { return '<div><i class="bi bi-chat-right-quote text-warning me-2"></i>' + esc(qt) + '</div>'; }).join('')
+                    : '<span class="text-muted fw-normal">Payer requested additional clinical documents or clarification.</span>';
+
+                if (qMeta) {
+                    var metaParts = [];
+                    if (openQ && openQ.stage) metaParts.push('Stage: ' + String(openQ.stage).toUpperCase());
+                    if (openQ && openQ.received_at) metaParts.push('Received: ' + openQ.received_at);
+                    if (openQ && openQ.sender_code) metaParts.push('From: ' + openQ.sender_code);
+                    qMeta.textContent = metaParts.join(' · ');
+                }
+                if (qReplyWrap) {
+                    qReplyWrap.classList.toggle('d-none', state.mode !== 'query_reply');
+                }
+                if (qAnsEl) {
+                    qAnsEl.value = (openQ && openQ.answer_text) ? String(openQ.answer_text) : '';
+                }
+                qCard.classList.remove('d-none');
+            } else {
+                qCard.classList.add('d-none');
+            }
+        }
+
+        if (state.mode === 'query_reply') {
+            setTimeout(function () { goToStep(2); }, 60);
+        }
         setTimeout(refreshNhcxReadinessBar, 50);
 
         // Clinical — Treating Doctor & Additional Care Team (strictly HMIS Doctor Master dropdown + care_team[])
@@ -3332,6 +3411,19 @@ $nhcxCsrfHash            = csrf_hash();
             payload.bill_amount = isNaN(billAmt) ? 0 : billAmt;
         }
 
+        // Include query reply fields when answering a payer query
+        if (state.mode === 'query_reply') {
+            var qAns = document.getElementById('nhcxQueryAnswerText') ? document.getElementById('nhcxQueryAnswerText').value.trim() : '';
+            payload.answer_text = qAns;
+            payload.query_reply = qAns;
+            payload.remarks = qAns;
+            if (state.openQuery) {
+                if (state.openQuery.id) payload.open_query_id = state.openQuery.id;
+                if (state.openQuery.query_id) payload.query_id = state.openQuery.query_id;
+                if (state.openQuery.correlation_id) payload.correlation_id = state.openQuery.correlation_id;
+            }
+        }
+
         return payload;
     }
 
@@ -3571,6 +3663,15 @@ $nhcxCsrfHash            = csrf_hash();
             if (state.mode === 'preauth' && state.preauthVerified !== true) {
                 setModalAlert('Cannot submit Pre-Authorization before completing ABDM M1 KYC verification.', 'danger');
                 return;
+            }
+            if (state.mode === 'query_reply') {
+                var qAnsCheck = document.getElementById('nhcxQueryAnswerText') ? document.getElementById('nhcxQueryAnswerText').value.trim() : '';
+                if (!qAnsCheck) {
+                    setModalAlert('Please enter your Hospital Query Response / Clarification Remarks in the yellow Payer Query box above before submitting.', 'warning');
+                    var qEl = document.getElementById('nhcxQueryAnswerText');
+                    if (qEl) { qEl.scrollIntoView({ behavior: 'smooth', block: 'center' }); qEl.focus(); }
+                    return;
+                }
             }
             var preMissing = evaluateNhcxReadiness();
             if (preMissing.length) {
