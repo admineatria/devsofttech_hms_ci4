@@ -2897,7 +2897,10 @@ $nhcxCsrfHash            = csrf_hash();
                     qReplyWrap.classList.toggle('d-none', state.mode !== 'query_reply');
                 }
                 if (qAnsEl) {
-                    qAnsEl.value = (openQ && openQ.answer_text) ? String(openQ.answer_text) : '';
+                    var draftAns = (snap.clinical_flags && snap.clinical_flags.questionnaire && snap.clinical_flags.questionnaire._query_reply_draft)
+                        ? String(snap.clinical_flags.questionnaire._query_reply_draft)
+                        : '';
+                    qAnsEl.value = (openQ && openQ.answer_text) ? String(openQ.answer_text) : draftAns;
                 }
                 qCard.classList.remove('d-none');
             } else {
@@ -3417,6 +3420,9 @@ $nhcxCsrfHash            = csrf_hash();
             payload.answer_text = qAns;
             payload.query_reply = qAns;
             payload.remarks = qAns;
+            if (payload.questionnaire && typeof payload.questionnaire === 'object') {
+                payload.questionnaire._query_reply_draft = qAns;
+            }
             if (state.openQuery) {
                 if (state.openQuery.id) payload.open_query_id = state.openQuery.id;
                 if (state.openQuery.query_id) payload.query_id = state.openQuery.query_id;
