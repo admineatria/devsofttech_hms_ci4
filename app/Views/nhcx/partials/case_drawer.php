@@ -461,6 +461,12 @@ $caseApiBaseUrl = base_url('nhcx/api/case');
                         '<div class="nhcx-kv-label">Balance</div><div class="fw-bold text-danger">' + fmtMoney(balanceAmt) + '</div>' +
                     '</div></div>' +
                 '</div>' +
+                ((Number(claimedAmt || 0) > 0 && Number(approvedAmt || 0) > 0 && (Number(claimedAmt) - Number(approvedAmt)) > 0.01)
+                    ? '<div class="alert alert-warning py-2 px-3 small mt-2 mb-0 d-flex align-items-center justify-content-between gap-2">' +
+                        '<span><i class="bi bi-exclamation-triangle-fill me-1"></i><strong>Partially Approved:</strong> Collect <strong>' + fmtMoney(Number(claimedAmt) - Number(approvedAmt)) + '</strong> patient co-pay / shortfall before clearance.</span>' +
+                        '<span class="badge bg-warning text-dark">Partial</span>' +
+                      '</div>'
+                    : '') +
             '</div>' +
         '</div>';
 

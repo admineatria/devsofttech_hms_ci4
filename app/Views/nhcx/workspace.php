@@ -765,6 +765,9 @@ $csrfTokenName       = csrf_token();
 
         var payInit = isRowPaymentInitiated(row);
         var paySettled = isRowPaymentSettled(row);
+        var rowClaimed = Number((row && (row.claimed_amount !== undefined && row.claimed_amount !== null ? row.claimed_amount : row.amount)) || 0);
+        var rowApproved = Number((row && row.approved_amount) || 0);
+        var isPartialAppr = !payInit && !paySettled && rowClaimed > 0 && rowApproved > 0 && (rowClaimed - rowApproved) > 0.01 && /approv/i.test(String(label || ''));
         if (payInit) {
             label = 'Payment Initiated';
             bg = '#fef3c7';
@@ -773,6 +776,10 @@ $csrfTokenName       = csrf_token();
             label = 'Settled / Paid';
             bg = '#dcfce7';
             fg = '#166534';
+        } else if (isPartialAppr) {
+            label = /pre-?auth/i.test(String(label)) ? 'Pre-Auth Partially Approved' : 'Partially Approved';
+            bg = '#fef3c7';
+            fg = '#92400e';
         }
 
         // Sanitize color values lightly to avoid style injection
@@ -953,9 +960,13 @@ $csrfTokenName       = csrf_token();
             var utrVal = String(row.utr_number || '').trim();
             var balVal = approvedVal > 0 ? Math.max(0, approvedVal - paidVal - tdsVal - dedVal) : 0;
 
+            var patientDueVal = (claimedVal > 0 && approvedVal > 0 && (claimedVal - approvedVal) > 0.01) ? (claimedVal - approvedVal) : 0;
             var amountHtml = '<div class="fw-bold text-dark">' + fmtMoney(claimedVal > 0 ? claimedVal : approvedVal) + '</div>';
             if (approvedVal > 0 && approvedVal !== claimedVal) {
                 amountHtml += '<div class="text-success" style="font-size:11px;">Appr: ' + fmtMoney(approvedVal) + '</div>';
+            }
+            if (patientDueVal > 0) {
+                amountHtml += '<div class="text-warning-emphasis fw-semibold" style="font-size:11px;" title="Collect balance from Patient / Family">Pt. Due: ' + fmtMoney(patientDueVal) + '</div>';
             }
             if (tdsVal > 0) {
                 amountHtml += '<div class="text-muted" style="font-size:10.5px;">TDS: ' + fmtMoney(tdsVal) + '</div>';

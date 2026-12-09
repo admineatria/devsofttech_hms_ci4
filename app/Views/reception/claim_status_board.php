@@ -431,7 +431,16 @@ $isConfigured    = $isConfigured ?? true;
             return '<span class="badge bg-success"><i class="bi bi-check-circle-fill me-1"></i>Settled / Paid</span>';
         }
 
+        var claimedAmt = Number((c && c.claimed_amount) || 0);
+        var approvedAmt = Number((c && c.approved_amount) || 0);
         var b = String(bucket || '').toLowerCase();
+        var stLow = String(status || '').toLowerCase();
+        var isPartialApproval = (claimedAmt > 0 && approvedAmt > 0 && (claimedAmt - approvedAmt) > 0.01) && (b === 'approved' || stLow.indexOf('approv') !== -1);
+        if (isPartialApproval) {
+            var pLbl = stLow.indexOf('preauth') !== -1 ? 'Pre-Auth Partially Approved' : 'Partially Approved';
+            return '<span class="badge bg-warning text-dark"><i class="bi bi-exclamation-triangle-fill me-1"></i>' + esc(pLbl) + '</span>';
+        }
+
         var label = String(status || bucket || 'pending').replace(/_/g, ' ');
         label = label.charAt(0).toUpperCase() + label.slice(1);
 
@@ -644,6 +653,10 @@ $isConfigured    = $isConfigured ?? true;
             var computedBal = approvedAmt > 0
                 ? Math.max(0, approvedAmt - paidAmt - tdsAmt - dedAmt)
                 : Number(c.balance_amount || 0);
+            var patientPayable = (claimedAmt > 0 && approvedAmt > 0 && (claimedAmt - approvedAmt) > 0.01)
+                ? (claimedAmt - approvedAmt)
+                : 0;
+            var isPartialApproval = patientPayable > 0 && (b === 'approved' || String(c.status || '').toLowerCase().indexOf('approv') !== -1);
 
             var guidanceTitle = c.patient_facing_status || 'Status update in progress.';
             var guidanceSub = c.action_for_reception || '';
@@ -653,18 +666,28 @@ $isConfigured    = $isConfigured ?? true;
                     (tdsAmt > 0 ? ' (TDS ' + fmtMoney(tdsAmt) + ')' : '') +
                     '; waiting for bank UTR confirmation.';
                 if (payDisp) guidanceSub = payDisp;
+                if (patientPayable > 0) {
+                    guidanceSub = (guidanceSub ? guidanceSub + ' · ' : '') + 'Collect ' + fmtMoney(patientPayable) + ' patient balance before clearance.';
+                }
             } else if (paySettled) {
                 guidanceTitle = 'Payment of ' + fmtMoney(paidAmt) + ' settled by insurer' +
                     (utrNo ? ' (UTR: ' + utrNo + ')' : '') +
                     (payDate ? ' on ' + payDate : '') + '.';
                 if (payDisp) guidanceSub = payDisp;
+                if (patientPayable > 0) {
+                    guidanceSub = (guidanceSub ? guidanceSub + ' · ' : '') + 'Patient share / shortfall: ' + fmtMoney(patientPayable) + '.';
+                }
+            } else if (isPartialApproval) {
+                guidanceTitle = 'Partially approved by insurer for ' + fmtMoney(approvedAmt) + ' (out of ' + fmtMoney(claimedAmt) + ').';
+                guidanceSub = 'Collect ' + fmtMoney(patientPayable) + ' from Patient / Family before discharge / clearance.';
             }
 
+            var guidanceBucket = payInit ? 'under_review' : (paySettled ? 'settled' : (isPartialApproval ? 'under_review' : b));
             var guidanceHtml =
-                '<div class="nhcx-guidance-box bucket-' + esc(payInit ? 'under_review' : (paySettled ? 'settled' : b)) + '">' +
+                '<div class="nhcx-guidance-box bucket-' + esc(guidanceBucket) + '">' +
                     '<div class="fw-semibold text-dark">' + esc(guidanceTitle) + '</div>' +
                     (guidanceSub
-                        ? '<div class="text-muted mt-1"><i class="bi bi-chat-left-text me-1"></i>' + esc(guidanceSub) + '</div>'
+                        ? '<div class="' + (patientPayable > 0 ? 'text-warning-emphasis fw-semibold' : 'text-muted') + ' mt-1"><i class="bi ' + (patientPayable > 0 ? 'bi-cash-coin' : 'bi-chat-left-text') + ' me-1"></i>' + esc(guidanceSub) + '</div>'
                         : '') +
                 '</div>';
 
@@ -672,6 +695,7 @@ $isConfigured    = $isConfigured ?? true;
                 '<div class="small">' +
                     '<div>Claimed: <strong>' + fmtMoney(claimedAmt) + '</strong></div>' +
                     (approvedAmt > 0 ? '<div class="text-success">Approved: <strong>' + fmtMoney(approvedAmt) + '</strong></div>' : '') +
+                    (patientPayable > 0 ? '<div class="text-warning-emphasis fw-bold">Patient Due: ' + fmtMoney(patientPayable) + '</div>' : '') +
                     (tdsAmt > 0 ? '<div class="text-muted">TDS: <strong>' + fmtMoney(tdsAmt) + '</strong></div>' : '') +
                     (dedAmt > 0 ? '<div class="text-muted">Deduction: <strong>' + fmtMoney(dedAmt) + '</strong></div>' : '') +
                     (initiatedAmt > 0 && paidAmt <= 0
