@@ -2308,74 +2308,101 @@ class NhcxWorkspace extends BaseController
         $sharedRecords = [];
         $errors        = [];
 
-        // 1. Discharge Summary (FHIR R4 via Bridge)
+        // Resolve HMIS IPD + Patient context upfront
+        $snapResp    = $this->proxyJsonRequest('GET', '/api/v3/nhcx/case/' . $encodedId . '/snapshot');
+        $snapDecoded = $snapResp->getStatusCode() === 200 ? (json_decode((string) $snapResp->getBody(), true) ?: []) : [];
+        if (is_array($snapDecoded) && $snapDecoded !== []) {
+            $snapDecoded = $this->enrichSnapshotWithHmisPatient($snapDecoded);
+            $snapDecoded = $this->attachHmisOrgCaseToSnapshot($snapDecoded, $id);
+            $snapDecoded = $this->attachHmisIpdToSnapshot($snapDecoded, $id);
+        }
+        $snap = is_array($snapDecoded['snapshot'] ?? null)
+            ? $snapDecoded['snapshot']
+            : (is_array($snapDecoded['data'] ?? null) ? $snapDecoded['data'] : $snapDecoded);
+        $hmisIpd = is_array($snap['hmis_ipd'] ?? null) ? $snap['hmis_ipd'] : [];
+        $hmisPat = is_array($snap['hmis_patient'] ?? null) ? $snap['hmis_patient'] : [];
+
+        // 1. Complete HMIS FHIR R4 Discharge Summary (MAND0006) — only after Final Discharge in IPD Billing
         if (in_array('discharge_summary', $recordTypes, true)) {
-            $dsResp = $this->proxyJsonRequest('POST', '/api/v3/nhcx/case/' . $encodedId . '/share-fhir-record', $payload);
-            $dsBody = json_decode((string) $dsResp->getBody(), true);
-            if ($dsResp->getStatusCode() >= 200 && $dsResp->getStatusCode() < 300 && (! is_array($dsBody) || ($dsBody['status'] ?? '') !== 'error')) {
+            $res = $this->shareCompleteHmisDischargeFhir($encodedId, $hmisIpd, $hmisPat, $stage, $payload);
+            if ($res['ok']) {
                 $sharedRecords[] = [
                     'type'    => 'discharge_summary',
                     'label'   => 'FHIR R4 Discharge Summary (MAND0006)',
-                    'message' => is_array($dsBody) ? (string) ($dsBody['message'] ?? 'Shared & linked to ABDM') : 'Shared',
+                    'message' => $res['message'],
                 ];
             } else {
-                $errors[] = 'Discharge Summary: ' . (is_array($dsBody) ? (string) ($dsBody['message'] ?? ('HTTP ' . $dsResp->getStatusCode())) : ('HTTP ' . $dsResp->getStatusCode()));
+                $errors[] = 'Discharge Summary (FHIR): ' . $res['message'];
             }
         }
 
-        // Resolve HMIS IPD + Patient context for PDF attachments (IPD Final Bill / Lab / OPD)
-        $needsHmisAttach = array_intersect(['ipd_final_bill', 'lab_reports', 'opd_consult'], $recordTypes) !== [];
-        if ($needsHmisAttach) {
-            $snapResp = $this->proxyJsonRequest('GET', '/api/v3/nhcx/case/' . $encodedId . '/snapshot');
-            $snapDecoded = $snapResp->getStatusCode() === 200 ? (json_decode((string) $snapResp->getBody(), true) ?: []) : [];
-            if (is_array($snapDecoded) && $snapDecoded !== []) {
-                $snapDecoded = $this->enrichSnapshotWithHmisPatient($snapDecoded);
-                $snapDecoded = $this->attachHmisOrgCaseToSnapshot($snapDecoded, $id);
-                $snapDecoded = $this->attachHmisIpdToSnapshot($snapDecoded, $id);
+        // 2. Official HMIS Discharge Summary PDF (MAND0006) — only after Final Discharge in IPD Billing
+        if (in_array('discharge_summary_pdf', $recordTypes, true)) {
+            $res = $this->shareOfficialHmisDischargePdf($encodedId, $hmisIpd, $hmisPat, $stage);
+            if ($res['ok']) {
+                $sharedRecords[] = [
+                    'type'    => 'discharge_summary_pdf',
+                    'label'   => 'Official Discharge Summary PDF (MAND0006)',
+                    'message' => $res['message'],
+                ];
+            } else {
+                $errors[] = 'Discharge Summary (PDF): ' . $res['message'];
             }
-            $snap = is_array($snapDecoded['snapshot'] ?? null)
-                ? $snapDecoded['snapshot']
-                : (is_array($snapDecoded['data'] ?? null) ? $snapDecoded['data'] : $snapDecoded);
-            $hmisIpd = is_array($snap['hmis_ipd'] ?? null) ? $snap['hmis_ipd'] : [];
-            $hmisPat = is_array($snap['hmis_patient'] ?? null) ? $snap['hmis_patient'] : [];
+        }
 
-            if (in_array('ipd_final_bill', $recordTypes, true)) {
-                $res = $this->generateAndUploadIpdBillPdf($encodedId, $hmisIpd, $hmisPat, $stage);
-                if ($res['ok']) {
-                    $sharedRecords[] = [
-                        'type'    => 'ipd_final_bill',
-                        'label'   => 'IPD Final Bill (MAND0005)',
-                        'message' => $res['message'],
-                    ];
-                } else {
-                    $errors[] = 'IPD Final Bill: ' . $res['message'];
-                }
+        // 3. Official HMIS IPD Final Bill Print Template PDF (MAND0005)
+        if (in_array('ipd_final_bill', $recordTypes, true)) {
+            $res = $this->generateAndUploadIpdBillPdf($encodedId, $hmisIpd, $hmisPat, $stage);
+            if ($res['ok']) {
+                $sharedRecords[] = [
+                    'type'    => 'ipd_final_bill',
+                    'label'   => 'Official IPD Final Bill PDF (MAND0005)',
+                    'message' => $res['message'],
+                ];
+            } else {
+                $errors[] = 'IPD Final Bill (PDF): ' . $res['message'];
             }
+        }
 
-            if (in_array('lab_reports', $recordTypes, true)) {
-                $res = $this->generateAndUploadLabSummaryPdf($encodedId, $hmisIpd, $hmisPat, $stage);
-                if ($res['ok']) {
-                    $sharedRecords[] = [
-                        'type'    => 'lab_reports',
-                        'label'   => 'HMIS Lab / Pathology Summary (MAND0015)',
-                        'message' => $res['message'],
-                    ];
-                } else {
-                    $errors[] = 'Lab Reports: ' . $res['message'];
-                }
+        // 4. Complete HMIS FHIR R4 IPD Final Bill / Invoice JSON (MAND0005)
+        if (in_array('ipd_final_bill_fhir', $recordTypes, true)) {
+            $res = $this->shareCompleteHmisIpdBillFhir($encodedId, $hmisIpd, $hmisPat, $stage, $payload);
+            if ($res['ok']) {
+                $sharedRecords[] = [
+                    'type'    => 'ipd_final_bill_fhir',
+                    'label'   => 'FHIR R4 IPD Final Bill / Invoice (MAND0005)',
+                    'message' => $res['message'],
+                ];
+            } else {
+                $errors[] = 'IPD Final Bill (FHIR): ' . $res['message'];
             }
+        }
 
-            if (in_array('opd_consult', $recordTypes, true)) {
-                $res = $this->generateAndUploadOpdSummaryPdf($encodedId, $hmisPat, $stage);
-                if ($res['ok']) {
-                    $sharedRecords[] = [
-                        'type'    => 'opd_consult',
-                        'label'   => 'OPD Clinical Consultation Summary (MAND0003)',
-                        'message' => $res['message'],
-                    ];
-                } else {
-                    $errors[] = 'OPD Consult: ' . $res['message'];
-                }
+        // 5. Lab Reports Summary (MAND0015)
+        if (in_array('lab_reports', $recordTypes, true)) {
+            $res = $this->generateAndUploadLabSummaryPdf($encodedId, $hmisIpd, $hmisPat, $stage);
+            if ($res['ok']) {
+                $sharedRecords[] = [
+                    'type'    => 'lab_reports',
+                    'label'   => 'HMIS Lab / Pathology Summary (MAND0015)',
+                    'message' => $res['message'],
+                ];
+            } else {
+                $errors[] = 'Lab Reports: ' . $res['message'];
+            }
+        }
+
+        // 6. OPD Clinical Consultation Summary (MAND0003)
+        if (in_array('opd_consult', $recordTypes, true)) {
+            $res = $this->generateAndUploadOpdSummaryPdf($encodedId, $hmisPat, $stage);
+            if ($res['ok']) {
+                $sharedRecords[] = [
+                    'type'    => 'opd_consult',
+                    'label'   => 'OPD Clinical Consultation Summary (MAND0003)',
+                    'message' => $res['message'],
+                ];
+            } else {
+                $errors[] = 'OPD Consult: ' . $res['message'];
             }
         }
 
@@ -2418,7 +2445,172 @@ class NhcxWorkspace extends BaseController
     }
 
     /**
-     * Generates a compact HMIS IPD Final Bill PDF and uploads it to Bridge NHCX documents.
+     * Builds the complete HMIS NRCeS FHIR R4 Discharge Summary bundle (only after Final Discharge)
+     * and uploads it to Bridge NHCX documents (falling back to Bridge /share-fhir-record if needed).
+     *
+     * @param array<string, mixed> $hmisIpd
+     * @param array<string, mixed> $hmisPat
+     * @param array<string, mixed> $origPayload
+     * @return array{ok: bool, message: string}
+     */
+    private function shareCompleteHmisDischargeFhir(string $encodedCaseId, array $hmisIpd, array $hmisPat, string $stage, array $origPayload): array
+    {
+        $ipdId = (int) ($hmisIpd['ipd_id'] ?? 0);
+        if ($ipdId <= 0) {
+            return ['ok' => false, 'message' => 'No linked HMIS IPD admission found for this case.'];
+        }
+        if ((int) ($hmisIpd['ipd_status'] ?? 0) !== 1) {
+            return ['ok' => false, 'message' => 'Final Discharge is not completed in IPD Billing yet. Complete final discharge first to generate the complete FHIR R4 Discharge Summary.'];
+        }
+
+        $patId   = (int) ($hmisPat['id'] ?? 0);
+        $abhaNo  = trim((string) ($hmisPat['abha_number'] ?? ''));
+        $ipdCode = trim((string) ($hmisIpd['ipd_code'] ?? ('IPD-' . $ipdId)));
+
+        try {
+            $abdm = new \App\Controllers\AbdmGateway();
+            $abdm->initController($this->request, $this->response, $this->logger);
+            $dsPayload = $abdm->buildCompleteIpdDischargePayload($ipdId, $patId, $abhaNo);
+            $bundle    = is_array($dsPayload['bundle'] ?? null) ? $dsPayload['bundle'] : null;
+
+            if ($bundle !== null && ($bundle['resourceType'] ?? '') === 'Bundle') {
+                $jsonStr = (string) json_encode($bundle, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
+                $upRes   = $this->uploadRawBinaryToBridge(
+                    $encodedCaseId,
+                    $jsonStr,
+                    'FHIR_DischargeSummary_' . preg_replace('/[^A-Za-z0-9_-]/', '', $ipdCode) . '.json',
+                    'application/json',
+                    'MAND0006',
+                    'FHIR R4 Discharge Summary - ' . $ipdCode,
+                    $stage
+                );
+                if ($upRes['ok']) {
+                    return ['ok' => true, 'message' => 'Complete HMIS FHIR R4 Discharge Summary attached (' . $ipdCode . ').'];
+                }
+
+                // Fallback: pass complete bundle to Bridge /share-fhir-record
+                $fwd = $origPayload;
+                $fwd['record_types'] = ['discharge_summary'];
+                $fwd['fhir_bundle']  = $bundle;
+                $dsResp = $this->proxyJsonRequest('POST', '/api/v3/nhcx/case/' . $encodedCaseId . '/share-fhir-record', $fwd);
+                $dsBody = json_decode((string) $dsResp->getBody(), true);
+                if ($dsResp->getStatusCode() >= 200 && $dsResp->getStatusCode() < 300 && (! is_array($dsBody) || ($dsBody['status'] ?? '') !== 'error')) {
+                    return ['ok' => true, 'message' => is_array($dsBody) ? (string) ($dsBody['message'] ?? 'Shared via ABDM Bridge') : 'Shared'];
+                }
+                return ['ok' => false, 'message' => $upRes['message']];
+            }
+        } catch (\Throwable $e) {
+            log_message('error', '[NhcxWorkspace::shareCompleteHmisDischargeFhir] {msg}', ['msg' => $e->getMessage()]);
+        }
+
+        // Last-resort fallback to Bridge endpoint
+        $fwd = $origPayload;
+        $fwd['record_types'] = ['discharge_summary'];
+        $dsResp = $this->proxyJsonRequest('POST', '/api/v3/nhcx/case/' . $encodedCaseId . '/share-fhir-record', $fwd);
+        $dsBody = json_decode((string) $dsResp->getBody(), true);
+        if ($dsResp->getStatusCode() >= 200 && $dsResp->getStatusCode() < 300 && (! is_array($dsBody) || ($dsBody['status'] ?? '') !== 'error')) {
+            return ['ok' => true, 'message' => is_array($dsBody) ? (string) ($dsBody['message'] ?? 'Shared') : 'Shared'];
+        }
+        return ['ok' => false, 'message' => is_array($dsBody) ? (string) ($dsBody['message'] ?? ('HTTP ' . $dsResp->getStatusCode())) : ('HTTP ' . $dsResp->getStatusCode())];
+    }
+
+    /**
+     * Attaches the official printed HMIS Discharge Summary PDF (only after Final Discharge).
+     *
+     * @param array<string, mixed> $hmisIpd
+     * @param array<string, mixed> $hmisPat
+     * @return array{ok: bool, message: string}
+     */
+    private function shareOfficialHmisDischargePdf(string $encodedCaseId, array $hmisIpd, array $hmisPat, string $stage): array
+    {
+        $ipdId = (int) ($hmisIpd['ipd_id'] ?? 0);
+        if ($ipdId <= 0) {
+            return ['ok' => false, 'message' => 'No linked HMIS IPD admission found for this case.'];
+        }
+        if ((int) ($hmisIpd['ipd_status'] ?? 0) !== 1) {
+            return ['ok' => false, 'message' => 'Final Discharge is not completed in IPD Billing yet.'];
+        }
+
+        $patId   = (int) ($hmisPat['id'] ?? 0);
+        $abhaNo  = trim((string) ($hmisPat['abha_number'] ?? ''));
+        $ipdCode = trim((string) ($hmisIpd['ipd_code'] ?? ('IPD-' . $ipdId)));
+
+        try {
+            $abdm = new \App\Controllers\AbdmGateway();
+            $abdm->initController($this->request, $this->response, $this->logger);
+            $dsPayload = $abdm->buildCompleteIpdDischargePayload($ipdId, $patId, $abhaNo);
+            $attPath   = trim((string) ($dsPayload['attachment_path'] ?? ''));
+            if ($attPath !== '' && is_file($attPath) && filesize($attPath) > 0) {
+                $pdfBinary = (string) file_get_contents($attPath);
+                if (str_starts_with($pdfBinary, '%PDF-')) {
+                    return $this->uploadRawBinaryToBridge(
+                        $encodedCaseId,
+                        $pdfBinary,
+                        'Discharge_Summary_' . preg_replace('/[^A-Za-z0-9_-]/', '', $ipdCode) . '.pdf',
+                        'application/pdf',
+                        'MAND0006',
+                        'Discharge Summary - ' . $ipdCode,
+                        $stage
+                    );
+                }
+            }
+        } catch (\Throwable $e) {
+            return ['ok' => false, 'message' => $e->getMessage()];
+        }
+
+        return ['ok' => false, 'message' => 'Official Discharge Summary PDF has not been generated yet. Open IPD Discharge Summary and save/print once.'];
+    }
+
+    /**
+     * Builds the complete HMIS NRCeS FHIR R4 IPD Final Bill / Invoice JSON bundle
+     * and uploads it to Bridge NHCX documents.
+     *
+     * @param array<string, mixed> $hmisIpd
+     * @param array<string, mixed> $hmisPat
+     * @param array<string, mixed> $origPayload
+     * @return array{ok: bool, message: string}
+     */
+    private function shareCompleteHmisIpdBillFhir(string $encodedCaseId, array $hmisIpd, array $hmisPat, string $stage, array $origPayload): array
+    {
+        $ipdId = (int) ($hmisIpd['ipd_id'] ?? 0);
+        if ($ipdId <= 0) {
+            return ['ok' => false, 'message' => 'No linked HMIS IPD admission found for this case.'];
+        }
+
+        $patId   = (int) ($hmisPat['id'] ?? 0);
+        $abhaNo  = trim((string) ($hmisPat['abha_number'] ?? ''));
+        $ipdCode = trim((string) ($hmisIpd['ipd_code'] ?? ('IPD-' . $ipdId)));
+
+        try {
+            $abdm = new \App\Controllers\AbdmGateway();
+            $abdm->initController($this->request, $this->response, $this->logger);
+            $invPayload = $abdm->buildInvoiceSourceRecordPayload('ipd_invoice', $ipdId, $patId, $abhaNo);
+            $bundle     = is_array($invPayload['bundle'] ?? null)
+                ? $invPayload['bundle']
+                : (is_array($invPayload['fhir_bundle'] ?? null) ? $invPayload['fhir_bundle'] : null);
+
+            if ($bundle !== null && ($bundle['resourceType'] ?? '') === 'Bundle') {
+                $jsonStr = (string) json_encode($bundle, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
+                return $this->uploadRawBinaryToBridge(
+                    $encodedCaseId,
+                    $jsonStr,
+                    'FHIR_IPD_Final_Bill_' . preg_replace('/[^A-Za-z0-9_-]/', '', $ipdCode) . '.json',
+                    'application/json',
+                    'MAND0005',
+                    'FHIR R4 IPD Final Bill - ' . $ipdCode,
+                    $stage
+                );
+            }
+        } catch (\Throwable $e) {
+            return ['ok' => false, 'message' => $e->getMessage()];
+        }
+
+        return ['ok' => false, 'message' => 'Unable to build FHIR R4 IPD Invoice bundle for ' . $ipdCode . '.'];
+    }
+
+    /**
+     * Generates the official HMIS IPD Final Bill PDF (using the exact hospital IPD Bill print template)
+     * and uploads it to Bridge NHCX documents as MAND0005.
      *
      * @param array<string, mixed> $hmisIpd
      * @param array<string, mixed> $hmisPat
@@ -2429,6 +2621,29 @@ class NhcxWorkspace extends BaseController
         $ipdId = (int) ($hmisIpd['ipd_id'] ?? 0);
         if ($ipdId <= 0 || ! $this->db || ! $this->db->tableExists('ipd_master')) {
             return ['ok' => false, 'message' => 'No linked HMIS IPD admission found for this case.'];
+        }
+
+        $ipdCode = trim((string) ($hmisIpd['ipd_code'] ?? ('IPD-' . $ipdId)));
+        $fileName = 'IPD_Final_Bill_' . preg_replace('/[^A-Za-z0-9_-]/', '', $ipdCode) . '.pdf';
+
+        // Primary: Use official HMIS IPD Bill Print Template (Billing\Ipd::generateIpdBillPdfBinary)
+        try {
+            $ipdCtrl = new \App\Controllers\Billing\Ipd();
+            $ipdCtrl->initController($this->request, $this->response, $this->logger);
+            $pdfBinary = $ipdCtrl->generateIpdBillPdfBinary($ipdId, 1, true);
+            if (is_string($pdfBinary) && str_starts_with($pdfBinary, '%PDF-')) {
+                return $this->uploadRawBinaryToBridge(
+                    $encodedCaseId,
+                    $pdfBinary,
+                    $fileName,
+                    'application/pdf',
+                    'MAND0005',
+                    'IPD Final Bill - ' . $ipdCode,
+                    $stage
+                );
+            }
+        } catch (\Throwable $e) {
+            log_message('warning', '[NhcxWorkspace::generateAndUploadIpdBillPdf] Template render fallback: {msg}', ['msg' => $e->getMessage()]);
         }
 
         $ipdRow = $this->db->table('ipd_master')->where('id', $ipdId)->get(1)->getRowArray();
@@ -2605,6 +2820,49 @@ class NhcxWorkspace extends BaseController
             'HMIS OPD Consultation Summary',
             $stage
         );
+    }
+
+    /**
+     * Uploads raw binary/JSON content to Bridge NHCX documents as a multipart file.
+     *
+     * @return array{ok: bool, message: string}
+     */
+    private function uploadRawBinaryToBridge(
+        string $encodedCaseId,
+        string $binaryContent,
+        string $filename,
+        string $mimeType,
+        string $docCode,
+        string $docLabel,
+        string $stage
+    ): array {
+        $ext     = strtolower(pathinfo($filename, PATHINFO_EXTENSION)) ?: 'bin';
+        $tmpPath = rtrim(sys_get_temp_dir(), '\\/') . DIRECTORY_SEPARATOR . 'nhcx_' . uniqid('', true) . '.' . $ext;
+        try {
+            file_put_contents($tmpPath, $binaryContent);
+            if (! is_file($tmpPath) || filesize($tmpPath) <= 0) {
+                return ['ok' => false, 'message' => 'Failed to write temporary document file.'];
+            }
+            $postFields = [
+                'doc_code'  => $docCode,
+                'doc_label' => $docLabel,
+                'doc_title' => $docLabel,
+                'stage'     => $stage,
+                'file'      => new \CURLFile($tmpPath, $mimeType, $filename),
+            ];
+            $resp = $this->proxyMultipartRequest('/api/v3/nhcx/case/' . $encodedCaseId . '/documents/upload', $postFields);
+            $body = json_decode((string) $resp->getBody(), true);
+            if ($resp->getStatusCode() >= 200 && $resp->getStatusCode() < 300 && (! is_array($body) || ($body['status'] ?? '') !== 'error')) {
+                return ['ok' => true, 'message' => $docLabel . ' attached.'];
+            }
+            return ['ok' => false, 'message' => is_array($body) ? (string) ($body['message'] ?? ('HTTP ' . $resp->getStatusCode())) : ('HTTP ' . $resp->getStatusCode())];
+        } catch (\Throwable $e) {
+            return ['ok' => false, 'message' => $e->getMessage()];
+        } finally {
+            if (is_file($tmpPath)) {
+                @unlink($tmpPath);
+            }
+        }
     }
 
     /**
@@ -3547,19 +3805,35 @@ class NhcxWorkspace extends BaseController
             $availableRecords = [
                 [
                     'key'             => 'discharge_summary',
-                    'label'           => 'FHIR R4 Discharge Summary',
+                    'label'           => 'FHIR R4 Discharge Summary (Complete)',
                     'doc_code'        => 'MAND0006',
-                    'detail'          => $isDischarged ? ('Discharged ' . $disDate . ' · ' . $billNo) : ('IPD ' . $billNo),
-                    'available'       => true,
-                    'default_checked' => true,
+                    'detail'          => $isDischarged ? ('Final Discharged ' . $disDate . ' · ' . $billNo) : 'Available after Final Discharge in IPD Billing',
+                    'available'       => $isDischarged,
+                    'default_checked' => false,
+                ],
+                [
+                    'key'             => 'discharge_summary_pdf',
+                    'label'           => 'Official Discharge Summary (Print PDF)',
+                    'doc_code'        => 'MAND0006',
+                    'detail'          => $isDischarged ? ('Official HMIS Print · ' . $billNo) : 'Available after Final Discharge in IPD Billing',
+                    'available'       => $isDischarged,
+                    'default_checked' => false,
                 ],
                 [
                     'key'             => 'ipd_final_bill',
-                    'label'           => 'IPD Final Bill / Invoice',
+                    'label'           => 'Official IPD Final Bill (Print PDF)',
                     'doc_code'        => 'MAND0005',
                     'detail'          => $billNo . ($billAmt > 0 ? (' · ₹' . number_format($billAmt, 2)) : ''),
                     'available'       => $billAmt > 0 || $billNo !== '',
-                    'default_checked' => $billAmt > 0 || $isDischarged,
+                    'default_checked' => false,
+                ],
+                [
+                    'key'             => 'ipd_final_bill_fhir',
+                    'label'           => 'FHIR R4 IPD Final Bill / Invoice (JSON)',
+                    'doc_code'        => 'MAND0005',
+                    'detail'          => $billNo . ($billAmt > 0 ? (' · ₹' . number_format($billAmt, 2) . ' · FHIR') : ' · FHIR'),
+                    'available'       => $billAmt > 0 || $billNo !== '',
+                    'default_checked' => false,
                 ],
                 [
                     'key'             => 'lab_reports',

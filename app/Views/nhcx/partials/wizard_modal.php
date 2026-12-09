@@ -3520,22 +3520,32 @@ $nhcxCsrfHash            = csrf_hash();
         var records = Array.isArray(state.availableFhirRecords) && state.availableFhirRecords.length
             ? state.availableFhirRecords
             : [
-                { key: 'discharge_summary', label: 'FHIR R4 Discharge Summary', doc_code: 'MAND0006', detail: 'ABDM FHIR R4 Discharge Summary', available: true, default_checked: true },
-                { key: 'ipd_final_bill', label: 'IPD Final Bill / Invoice', doc_code: 'MAND0005', detail: 'HMIS IPD Final Bill PDF', available: true, default_checked: state.mode === 'claim' },
+                { key: 'discharge_summary', label: 'FHIR R4 Discharge Summary (Complete)', doc_code: 'MAND0006', detail: 'Complete HMIS FHIR R4 Discharge Summary', available: true, default_checked: false },
+                { key: 'discharge_summary_pdf', label: 'Official Discharge Summary (Print PDF)', doc_code: 'MAND0006', detail: 'Official HMIS Printed Discharge Summary PDF', available: true, default_checked: false },
+                { key: 'ipd_final_bill', label: 'Official IPD Final Bill (Print PDF)', doc_code: 'MAND0005', detail: 'Official HMIS IPD Bill Print Template PDF', available: true, default_checked: false },
+                { key: 'ipd_final_bill_fhir', label: 'FHIR R4 IPD Final Bill / Invoice (JSON)', doc_code: 'MAND0005', detail: 'Complete HMIS FHIR R4 Invoice JSON', available: true, default_checked: false },
                 { key: 'lab_reports', label: 'Lab / Pathology Reports Summary', doc_code: 'MAND0015', detail: 'HMIS Lab Investigations', available: true, default_checked: false },
                 { key: 'opd_consult', label: 'OPD Clinical Consultation Summary', doc_code: 'MAND0003', detail: 'HMIS OPD Clinical Note', available: true, default_checked: false }
             ];
 
-        var docBlob = (Array.isArray(state.documents) ? state.documents : []).map(function (d) {
-            return String((d.doc_code || '') + ' ' + (d.document_type || '') + ' ' + (d.doc_title || '') + ' ' + (d.file_name || '')).toLowerCase();
-        }).join(' | ');
+        var docList = Array.isArray(state.documents) ? state.documents : [];
+        var hasMatchingDoc = function (predicate) {
+            for (var di = 0; di < docList.length; di++) {
+                var d = docList[di] || {};
+                var blob = String((d.doc_code || '') + ' ' + (d.document_type || '') + ' ' + (d.doc_title || '') + ' ' + (d.file_name || '') + ' ' + (d.mime_type || '')).toLowerCase();
+                if (predicate(blob)) return true;
+            }
+            return false;
+        };
 
         listEl.innerHTML = records.map(function (r) {
             var k = String(r.key || '');
-            var isAttached = (k === 'discharge_summary' && /discharge|mand0006/.test(docBlob))
-                || (k === 'ipd_final_bill' && /final.?bill|invoice|mand0005/.test(docBlob))
-                || (k === 'lab_reports' && /lab|path|mand0015/.test(docBlob))
-                || (k === 'opd_consult' && /opd|consult|mand0003/.test(docBlob));
+            var isAttached = (k === 'discharge_summary' && hasMatchingDoc(function (b) { return /discharge|mand0006/.test(b) && /fhir|\.json/.test(b); }))
+                || (k === 'discharge_summary_pdf' && hasMatchingDoc(function (b) { return /discharge|mand0006/.test(b) && /\.pdf/.test(b); }))
+                || (k === 'ipd_final_bill' && hasMatchingDoc(function (b) { return /final.?bill|invoice|mand0005/.test(b) && /\.pdf/.test(b); }))
+                || (k === 'ipd_final_bill_fhir' && hasMatchingDoc(function (b) { return /final.?bill|invoice|mand0005/.test(b) && /fhir|\.json/.test(b); }))
+                || (k === 'lab_reports' && hasMatchingDoc(function (b) { return /lab|path|mand0015/.test(b); }))
+                || (k === 'opd_consult' && hasMatchingDoc(function (b) { return /opd|consult|mand0003/.test(b); }));
             var avail = r.available !== false;
             var canCheck = avail && !isAttached;
             return '<div class="col-md-6">' +

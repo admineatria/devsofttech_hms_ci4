@@ -3329,6 +3329,17 @@ class AbdmGateway extends BaseController
     }
 
     /**
+     * Public wrapper for NHCX / internal callers to build the complete NRCeS FHIR R4
+     * Discharge Summary payload (bundle + official Discharge Summary PDF path).
+     *
+     * @return array<string,mixed>|null
+     */
+    public function buildCompleteIpdDischargePayload(int $ipdId, int $patientId, string $preferredAbhaId = ''): ?array
+    {
+        return $this->buildIpdDischargeGatewayPayload($ipdId, $patientId, $preferredAbhaId, false);
+    }
+
+    /**
      * @return array<string,mixed>|null
      */
     private function buildIpdDischargeGatewayPayload(int $ipdId, int $patientId, string $preferredAbhaId = '', bool $isNewRecord = false): ?array
