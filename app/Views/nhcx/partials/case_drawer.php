@@ -79,6 +79,30 @@ $caseApiBaseUrl = base_url('nhcx/api/case');
     .nhcx-tl-item.sev-warning::before { background: #f59e0b; box-shadow: 0 0 0 2px #fde68a; }
     .nhcx-tl-item.sev-danger::before  { background: #dc3545; box-shadow: 0 0 0 2px #fecaca; }
     .nhcx-tl-item.sev-info::before    { background: #0d6efd; box-shadow: 0 0 0 2px #bfdbfe; }
+    .nhcx-md-card {
+        border: 1.5px solid #cbd5e1;
+        border-radius: 8px;
+        padding: 10px 12px;
+        cursor: pointer;
+        transition: border-color 0.15s, background-color 0.15s, box-shadow 0.15s;
+        background: #ffffff;
+    }
+    .nhcx-md-card:hover { border-color: #94a3b8; background: #f8fafc; }
+    .nhcx-md-card.active {
+        border-color: #0d6efd;
+        background: #eff6ff;
+        box-shadow: 0 0 0 2px rgba(13, 110, 253, 0.12);
+    }
+    .nhcx-fhir-pre {
+        max-height: 300px;
+        overflow: auto;
+        background: #0f172a;
+        color: #e2e8f0;
+        font-size: 11.5px;
+        border-radius: 6px;
+        padding: 10px;
+        margin: 0;
+    }
 </style>
 
 <div class="offcanvas offcanvas-end shadow" tabindex="-1" id="nhcxCaseDrawerOffcanvas" aria-labelledby="nhcxCaseDrawerTitle">
@@ -777,7 +801,83 @@ $caseApiBaseUrl = base_url('nhcx/api/case');
             payRowsHtml +
         '</div>';
 
+        // 9. NHCX Exchange Actions & FHIR Bundles (Item #1)
+        var exchangeLog = pickArr(sources, ['exchange_log', 'exchange_events', 'nhcx_messages']);
+        var currentStage = String(pickVal(sources, ['stage', 'current_stage']) || 'preauth').toLowerCase();
+        var currentStatus = String(pickVal(sources, ['status', 'claim_status']) || '').toLowerCase();
+        var isWaitingPayer = /submit|ack|review|pending|queued|sent|progress/.test(currentStatus) || /submit|review/.test(stLower);
+        var canWithdraw = !/settl|paid|withdraw|cancel|reject|discard/.test(currentStatus) && !/settl|paid|withdraw|cancel/.test(stLower);
+
+        html += '<div class="nhcx-drawer-section" id="nhcxDrawerExchangeSection">' +
+            '<div class="nhcx-drawer-section-hdr">' +
+                '<span><i class="bi bi-arrow-left-right me-1 text-primary"></i>NHCX Exchange</span>' +
+                (isWaitingPayer ? '<span class="small text-primary fw-semibold"><i class="bi bi-arrow-repeat me-1"></i>Waiting for the payer...</span>' : '<span class="small text-muted">Exchange log &amp; FHIR bundles</span>') +
+            '</div>' +
+            '<div class="nhcx-drawer-section-body">' +
+                '<div class="d-flex flex-wrap align-items-center gap-2 mb-2">' +
+                    '<button type="button" class="btn btn-sm btn-outline-primary" id="nhcxBtnPollExchange"><i class="bi bi-globe2 me-1"></i>Check on the exchange</button>' +
+                    '<button type="button" class="btn btn-sm btn-outline-secondary" id="nhcxBtnCheckStatus"><i class="bi bi-question-circle me-1"></i>Ask where it stands</button>' +
+                    (canWithdraw ? '<button type="button" class="btn btn-sm btn-outline-danger" id="nhcxBtnWithdrawCase"><i class="bi bi-slash-circle me-1"></i>Withdraw</button>' : '') +
+                    '<button type="button" class="btn btn-sm btn-outline-dark ms-auto" id="nhcxBtnViewFhirBundles"><i class="bi bi-braces me-1"></i>View FHIR bundles</button>' +
+                '</div>' +
+                '<div id="nhcxExchangeFeedback" class="d-none mb-2"></div>' +
+                '<div id="nhcxExchangeLogList">' + renderExchangeLogHtml(exchangeLog) + '</div>' +
+                '<div id="nhcxFhirBundlesWrap" class="d-none mt-2 pt-2 border-top"></div>' +
+            '</div>' +
+        '</div>';
+
+        // 10. Offline / Phone Fallback — Record Payer Decision by Hand (Item #2)
+        var showManualCard = !/settl|paid|withdraw|cancel|discard/.test(currentStatus);
+        if (showManualCard) {
+            var defaultAmt = Number(claimedAmt || 0) || 0;
+            html += '<div class="nhcx-drawer-section" id="nhcxDrawerManualDecisionSection">' +
+                '<div class="nhcx-drawer-section-hdr">' +
+                    '<span><i class="bi bi-shield-check me-1 text-dark"></i>Payer Decision <span class="fw-normal text-muted ms-1">(Record by hand)</span></span>' +
+                    '<button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2" id="nhcxBtnToggleManualDecision" style="font-size:11.5px;">Open Form</button>' +
+                '</div>' +
+                '<div class="nhcx-drawer-section-body d-none" id="nhcxManualDecisionBody">' +
+                    '<div class="small text-muted mb-2">Recorded by hand when the answer came by phone rather than over the exchange.</div>' +
+                    '<div class="row g-2 mb-3" id="nhcxMdChoiceGrid">' +
+                        '<div class="col-md-4"><div class="nhcx-md-card active" data-md-choice="approved">' +
+                            '<div class="fw-bold text-dark">Approved</div>' +
+                            '<div class="small text-muted">The payer authorised an amount</div>' +
+                        '</div></div>' +
+                        '<div class="col-md-4"><div class="nhcx-md-card" data-md-choice="queried">' +
+                            '<div class="fw-bold text-dark">Queried</div>' +
+                            '<div class="small text-muted">The payer wants more before deciding</div>' +
+                        '</div></div>' +
+                        '<div class="col-md-4"><div class="nhcx-md-card" data-md-choice="rejected">' +
+                            '<div class="fw-bold text-dark">Rejected</div>' +
+                            '<div class="small text-muted">The payer refused the request</div>' +
+                        '</div></div>' +
+                    '</div>' +
+                    '<div class="row g-2 mb-2" id="nhcxMdApprovedFields">' +
+                        '<div class="col-md-6">' +
+                            '<label class="form-label small fw-semibold mb-1" for="nhcxMdAmount">Amount authorised (₹)</label>' +
+                            '<input type="number" min="0" step="0.01" class="form-control form-control-sm" id="nhcxMdAmount" value="' + esc(defaultAmt) + '">' +
+                        '</div>' +
+                        '<div class="col-md-6">' +
+                            '<label class="form-label small fw-semibold mb-1" for="nhcxMdAuthNo">Authorisation number</label>' +
+                            '<input type="text" class="form-control form-control-sm" id="nhcxMdAuthNo" placeholder="e.g. AUTH-2026-99120">' +
+                        '</div>' +
+                    '</div>' +
+                    '<div class="mb-2">' +
+                        '<label class="form-label small fw-semibold mb-1" for="nhcxMdRemarks">What the payer said</label>' +
+                        '<textarea class="form-control form-control-sm" id="nhcxMdRemarks" rows="2" placeholder="Enter payer remarks, phone reference, or query details..."></textarea>' +
+                    '</div>' +
+                    '<div id="nhcxMdFeedback" class="d-none mb-2"></div>' +
+                    '<div class="d-flex justify-content-end">' +
+                        '<button type="button" class="btn btn-sm btn-outline-dark" id="nhcxBtnRecordManualDecision">' +
+                            '<i class="bi bi-shield-check me-1"></i>Record decision by hand' +
+                        '</button>' +
+                    '</div>' +
+                '</div>' +
+            '</div>';
+        }
+
         pane.innerHTML = html;
+
+        bindDrawerExchangeAndManualActions(drawerState.caseId, currentStage);
 
         var drawerSettleBtn = document.getElementById('nhcxDrawerBtnPostSettle');
         if (drawerSettleBtn && typeof window.nhcxPostInsurerSettlement === 'function') {
@@ -795,6 +895,345 @@ $caseApiBaseUrl = base_url('nhcx/api/case');
                     payment_date: payDate,
                     payment_disposition: payDisp,
                     hmis_org_case: hmisOrgCase
+                });
+            });
+        }
+    }
+
+    function renderExchangeLogHtml(entries) {
+        if (!Array.isArray(entries) || entries.length === 0) {
+            return '<div class="small text-muted py-1">No exchange log entries cached yet. Click <strong>Check on the exchange</strong> to sync.</div>';
+        }
+        return '<div class="list-group list-group-flush border rounded">' +
+            entries.map(function (ev) {
+                var dir = String(ev.direction || '').toLowerCase();
+                var isIn = dir === 'in' || dir === 'inbound' || dir === 'received';
+                var dirIcon = isIn
+                    ? '<i class="bi bi-arrow-down-left text-success fw-bold me-1" title="Received from payer"></i>'
+                    : '<i class="bi bi-arrow-up-right text-primary fw-bold me-1" title="Sent to payer"></i>';
+                var evType = ev.type || ev.event_type || ev.action || 'NHCX Message';
+                var evStatus = String(ev.status || '').trim();
+                var ts = ev.timestamp || ev.created_at || '';
+                var msgId = ev.message_id || ev.api_call_id || '';
+                var corrId = ev.correlation_id || '';
+                var wfId = ev.workflow_id || '';
+                var summary = ev.summary || ev.message || '';
+                var stBadgeCls = /ack|approv|settl|clear|complete/i.test(evStatus)
+                    ? 'bg-success-subtle text-success-emphasis border border-success-subtle'
+                    : (/error|reject|fail/i.test(evStatus)
+                        ? 'bg-danger-subtle text-danger-emphasis border border-danger-subtle'
+                        : 'bg-primary-subtle text-primary-emphasis border border-primary-subtle');
+                return '<div class="list-group-item px-2 py-2 small">' +
+                    '<div class="d-flex flex-wrap align-items-center gap-2">' +
+                        '<span class="fw-semibold text-dark">' + dirIcon + esc(evType) + '</span>' +
+                        (evStatus ? '<span class="badge rounded-pill ' + stBadgeCls + '">' + esc(evStatus) + '</span>' : '') +
+                        (ts ? '<span class="text-muted">' + esc(ts) + '</span>' : '') +
+                        (msgId ? '<code class="text-muted" style="font-size:11px;">' + esc(msgId) + '</code>' : '') +
+                        (corrId ? '<span class="text-muted" style="font-size:11px;">Correlation: <code>' + esc(corrId) + '</code> ' +
+                            '<button type="button" class="btn btn-link btn-sm p-0 text-secondary nhcx-copy-corr" data-copy="' + esc(corrId) + '" title="Copy Correlation ID"><i class="bi bi-clipboard"></i></button></span>' : '') +
+                    '</div>' +
+                    ((wfId || summary) ? '<div class="mt-1 d-flex flex-wrap align-items-center gap-2">' +
+                        (wfId ? '<span class="badge bg-info-subtle text-info-emphasis border border-info-subtle">workflow ' + esc(wfId) + '</span>' : '') +
+                        (summary ? '<span class="text-body-secondary">' + esc(summary) + '</span>' : '') +
+                    '</div>' : '') +
+                '</div>';
+            }).join('') +
+        '</div>';
+    }
+
+    function showDrawerBoxFeedback(elId, type, msg) {
+        var el = document.getElementById(elId);
+        if (!el) return;
+        el.className = 'alert alert-' + type + ' py-1 px-2 small mb-2';
+        el.textContent = msg;
+        el.classList.remove('d-none');
+    }
+
+    function bindDrawerExchangeAndManualActions(caseId, currentStage) {
+        var pane = document.getElementById('nhcxDrawerPaneDetails');
+        if (!pane || !caseId) return;
+
+        // Copy Correlation ID buttons
+        pane.querySelectorAll('.nhcx-copy-corr').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                var val = btn.getAttribute('data-copy') || '';
+                if (val && navigator.clipboard && navigator.clipboard.writeText) {
+                    navigator.clipboard.writeText(val);
+                    btn.innerHTML = '<i class="bi bi-check2 text-success"></i>';
+                    setTimeout(function () { btn.innerHTML = '<i class="bi bi-clipboard"></i>'; }, 1200);
+                }
+            });
+        });
+
+        // 1. Poll Exchange
+        var btnPoll = document.getElementById('nhcxBtnPollExchange');
+        if (btnPoll) {
+            btnPoll.addEventListener('click', function () {
+                var orig = btnPoll.innerHTML;
+                btnPoll.disabled = true;
+                btnPoll.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Checking...';
+                fetch(CASE_API_BASE + '/' + encodeURIComponent(caseId) + '/poll-exchange', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                    credentials: 'same-origin',
+                    body: JSON.stringify({})
+                })
+                .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, status: r.status, data: d }; }); })
+                .then(function (res) {
+                    var p = res.data || {};
+                    if (!res.ok || p.status === 'error') {
+                        showDrawerBoxFeedback('nhcxExchangeFeedback', 'danger', p.message || ('Exchange check failed (HTTP ' + res.status + ')'));
+                        return;
+                    }
+                    showDrawerBoxFeedback('nhcxExchangeFeedback', 'info', p.message || ('Exchange checked. New events: ' + (p.new_events || 0)));
+                    if (Array.isArray(p.exchange_log)) {
+                        var logWrap = document.getElementById('nhcxExchangeLogList');
+                        if (logWrap) logWrap.innerHTML = renderExchangeLogHtml(p.exchange_log);
+                    }
+                    if (Number(p.new_events || 0) > 0) {
+                        loadCaseSnapshot(caseId);
+                        if (typeof window.refreshNhcxWorkspace === 'function') window.refreshNhcxWorkspace();
+                    }
+                })
+                .catch(function () {
+                    showDrawerBoxFeedback('nhcxExchangeFeedback', 'danger', 'Network error while polling exchange.');
+                })
+                .finally(function () {
+                    btnPoll.disabled = false;
+                    btnPoll.innerHTML = orig;
+                });
+            });
+        }
+
+        // 2. Ask Where It Stands (check-status)
+        var btnStatus = document.getElementById('nhcxBtnCheckStatus');
+        if (btnStatus) {
+            btnStatus.addEventListener('click', function () {
+                var orig = btnStatus.innerHTML;
+                btnStatus.disabled = true;
+                btnStatus.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Asking...';
+                fetch(CASE_API_BASE + '/' + encodeURIComponent(caseId) + '/check-status', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                    credentials: 'same-origin',
+                    body: JSON.stringify({})
+                })
+                .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, status: r.status, data: d }; }); })
+                .then(function (res) {
+                    var p = res.data || {};
+                    if (!res.ok || p.status === 'error') {
+                        showDrawerBoxFeedback('nhcxExchangeFeedback', 'danger', p.message || ('Status inquiry failed (HTTP ' + res.status + ')'));
+                        return;
+                    }
+                    var statusMsg = p.message || 'Status inquiry sent to payer over NHCX.';
+                    if (p.payer_status) statusMsg += ' (Payer status: ' + p.payer_status + ')';
+                    showDrawerBoxFeedback('nhcxExchangeFeedback', 'info', statusMsg);
+                    if (typeof window.refreshNhcxWorkspace === 'function') window.refreshNhcxWorkspace();
+                })
+                .catch(function () {
+                    showDrawerBoxFeedback('nhcxExchangeFeedback', 'danger', 'Network error while checking status.');
+                })
+                .finally(function () {
+                    btnStatus.disabled = false;
+                    btnStatus.innerHTML = orig;
+                });
+            });
+        }
+
+        // 3. Withdraw Case
+        var btnWithdraw = document.getElementById('nhcxBtnWithdrawCase');
+        if (btnWithdraw) {
+            btnWithdraw.addEventListener('click', function () {
+                var reason = window.prompt('Enter reason for withdrawing this NHCX request:', 'Patient cancelled admission / revised package');
+                if (reason === null) return;
+                reason = String(reason).trim() || 'Withdrawn by hospital desk';
+                var orig = btnWithdraw.innerHTML;
+                btnWithdraw.disabled = true;
+                btnWithdraw.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Withdrawing...';
+                fetch(CASE_API_BASE + '/' + encodeURIComponent(caseId) + '/withdraw', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                    credentials: 'same-origin',
+                    body: JSON.stringify({ reason: reason })
+                })
+                .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, status: r.status, data: d }; }); })
+                .then(function (res) {
+                    var p = res.data || {};
+                    if (!res.ok || p.status === 'error') {
+                        showDrawerBoxFeedback('nhcxExchangeFeedback', 'danger', p.message || ('Withdraw failed (HTTP ' + res.status + ')'));
+                        return;
+                    }
+                    showDrawerBoxFeedback('nhcxExchangeFeedback', 'warning', p.message || 'Request withdrawn.');
+                    loadCaseSnapshot(caseId);
+                    if (typeof window.refreshNhcxWorkspace === 'function') window.refreshNhcxWorkspace();
+                })
+                .catch(function () {
+                    showDrawerBoxFeedback('nhcxExchangeFeedback', 'danger', 'Network error while withdrawing case.');
+                })
+                .finally(function () {
+                    btnWithdraw.disabled = false;
+                    btnWithdraw.innerHTML = orig;
+                });
+            });
+        }
+
+        // 4. View FHIR Bundles
+        var btnFhir = document.getElementById('nhcxBtnViewFhirBundles');
+        var fhirWrap = document.getElementById('nhcxFhirBundlesWrap');
+        if (btnFhir && fhirWrap) {
+            btnFhir.addEventListener('click', function () {
+                if (!fhirWrap.classList.contains('d-none') && fhirWrap.getAttribute('data-loaded') === '1') {
+                    fhirWrap.classList.add('d-none');
+                    return;
+                }
+                fhirWrap.classList.remove('d-none');
+                fhirWrap.innerHTML = '<div class="small text-muted py-2"><span class="spinner-border spinner-border-sm me-1"></span>Loading FHIR R4 bundles...</div>';
+                fetch(CASE_API_BASE + '/' + encodeURIComponent(caseId) + '/fhir-bundles', {
+                    headers: { 'Accept': 'application/json' },
+                    credentials: 'same-origin'
+                })
+                .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, status: r.status, data: d }; }); })
+                .then(function (res) {
+                    var p = res.data || {};
+                    if (!res.ok || p.status === 'error') {
+                        fhirWrap.innerHTML = '<div class="alert alert-danger py-1 px-2 small mb-0">' + esc(p.message || ('Failed to load FHIR bundles (HTTP ' + res.status + ')')) + '</div>';
+                        return;
+                    }
+                    var bundles = Array.isArray(p.bundles) ? p.bundles : (Array.isArray(p.data) ? p.data : []);
+                    fhirWrap.setAttribute('data-loaded', '1');
+                    if (bundles.length === 0) {
+                        fhirWrap.innerHTML = '<div class="small text-muted py-1">No FHIR R4 bundles recorded for this case yet.</div>';
+                        return;
+                    }
+                    fhirWrap.innerHTML = '<div class="small fw-bold text-dark mb-2"><i class="bi bi-braces me-1"></i>FHIR R4 Bundles (' + bundles.length + ')</div>' +
+                        bundles.map(function (b, idx) {
+                            var dir = String(b.direction || '').toLowerCase();
+                            var dirBadge = (dir === 'in' || dir === 'inbound')
+                                ? '<span class="badge bg-success-subtle text-success-emphasis border border-success-subtle">IN</span>'
+                                : '<span class="badge bg-primary-subtle text-primary-emphasis border border-primary-subtle">OUT</span>';
+                            var jsonStr = '';
+                            try {
+                                jsonStr = typeof b.bundle_json === 'string'
+                                    ? JSON.stringify(JSON.parse(b.bundle_json), null, 2)
+                                    : JSON.stringify(b.bundle_json || b.payload || b, null, 2);
+                            } catch (e) {
+                                jsonStr = String(b.bundle_json || '');
+                            }
+                            return '<details class="border rounded mb-2 bg-light">' +
+                                '<summary class="px-2 py-1 small d-flex flex-wrap align-items-center gap-2" style="cursor:pointer;">' +
+                                    dirBadge +
+                                    '<span class="fw-semibold text-dark">' + esc(b.event_type || b.resource_type || ('Bundle #' + (idx + 1))) + '</span>' +
+                                    (b.status ? '<span class="badge bg-light text-dark border">' + esc(b.status) + '</span>' : '') +
+                                    (b.created_at ? '<span class="text-muted">' + esc(b.created_at) + '</span>' : '') +
+                                    (b.correlation_id ? '<code class="ms-auto text-muted" style="font-size:10.5px;">' + esc(b.correlation_id) + '</code>' : '') +
+                                '</summary>' +
+                                '<div class="p-2 border-top bg-white">' +
+                                    '<div class="d-flex justify-content-end mb-1">' +
+                                        '<button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2 nhcx-copy-fhir" data-fhir-idx="' + idx + '" style="font-size:11px;"><i class="bi bi-clipboard me-1"></i>Copy JSON</button>' +
+                                    '</div>' +
+                                    '<pre class="nhcx-fhir-pre" id="nhcxFhirPre_' + idx + '">' + esc(jsonStr) + '</pre>' +
+                                '</div>' +
+                            '</details>';
+                        }).join('');
+
+                    fhirWrap.querySelectorAll('.nhcx-copy-fhir').forEach(function (cBtn) {
+                        cBtn.addEventListener('click', function () {
+                            var pre = document.getElementById('nhcxFhirPre_' + cBtn.getAttribute('data-fhir-idx'));
+                            if (pre && navigator.clipboard && navigator.clipboard.writeText) {
+                                navigator.clipboard.writeText(pre.textContent || '');
+                                cBtn.innerHTML = '<i class="bi bi-check2 text-success me-1"></i>Copied';
+                                setTimeout(function () { cBtn.innerHTML = '<i class="bi bi-clipboard me-1"></i>Copy JSON'; }, 1200);
+                            }
+                        });
+                    });
+                })
+                .catch(function () {
+                    fhirWrap.innerHTML = '<div class="alert alert-danger py-1 px-2 small mb-0">Network error while loading FHIR bundles.</div>';
+                });
+            });
+        }
+
+        // 5. Manual Payer Decision Toggle & Submit
+        var mdToggleBtn = document.getElementById('nhcxBtnToggleManualDecision');
+        var mdBody = document.getElementById('nhcxManualDecisionBody');
+        if (mdToggleBtn && mdBody) {
+            mdToggleBtn.addEventListener('click', function () {
+                var hidden = mdBody.classList.toggle('d-none');
+                mdToggleBtn.textContent = hidden ? 'Open Form' : 'Hide Form';
+            });
+        }
+
+        var selectedChoice = 'approved';
+        var mdChoiceGrid = document.getElementById('nhcxMdChoiceGrid');
+        var mdApprovedFields = document.getElementById('nhcxMdApprovedFields');
+        if (mdChoiceGrid) {
+            mdChoiceGrid.querySelectorAll('.nhcx-md-card').forEach(function (card) {
+                card.addEventListener('click', function () {
+                    selectedChoice = card.getAttribute('data-md-choice') || 'approved';
+                    mdChoiceGrid.querySelectorAll('.nhcx-md-card').forEach(function (c) {
+                        c.classList.toggle('active', c === card);
+                    });
+                    if (mdApprovedFields) {
+                        mdApprovedFields.classList.toggle('d-none', selectedChoice !== 'approved');
+                    }
+                });
+            });
+        }
+
+        var btnRecordMd = document.getElementById('nhcxBtnRecordManualDecision');
+        if (btnRecordMd) {
+            btnRecordMd.addEventListener('click', function () {
+                var amtEl = document.getElementById('nhcxMdAmount');
+                var authEl = document.getElementById('nhcxMdAuthNo');
+                var remEl = document.getElementById('nhcxMdRemarks');
+                var amtVal = amtEl ? Number(amtEl.value || 0) : 0;
+                var authVal = authEl ? String(authEl.value || '').trim() : '';
+                var remVal = remEl ? String(remEl.value || '').trim() : '';
+
+                if (selectedChoice === 'approved' && (isNaN(amtVal) || amtVal <= 0)) {
+                    showDrawerBoxFeedback('nhcxMdFeedback', 'warning', 'Please enter a valid authorised amount (> 0).');
+                    return;
+                }
+                if ((selectedChoice === 'queried' || selectedChoice === 'rejected') && !remVal) {
+                    showDrawerBoxFeedback('nhcxMdFeedback', 'warning', 'Please enter what the payer said / reason in remarks.');
+                    return;
+                }
+
+                var orig = btnRecordMd.innerHTML;
+                btnRecordMd.disabled = true;
+                btnRecordMd.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Recording...';
+
+                fetch(CASE_API_BASE + '/' + encodeURIComponent(caseId) + '/manual-decision', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                    credentials: 'same-origin',
+                    body: JSON.stringify({
+                        stage: currentStage || 'preauth',
+                        decision: selectedChoice,
+                        approved_amount: selectedChoice === 'approved' ? amtVal : 0,
+                        authorization_number: selectedChoice === 'approved' ? authVal : '',
+                        remarks: remVal
+                    })
+                })
+                .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, status: r.status, data: d }; }); })
+                .then(function (res) {
+                    var p = res.data || {};
+                    if (!res.ok || p.status === 'error') {
+                        showDrawerBoxFeedback('nhcxMdFeedback', 'danger', p.message || ('Failed to record decision (HTTP ' + res.status + ')'));
+                        return;
+                    }
+                    showDrawerBoxFeedback('nhcxMdFeedback', 'success', p.message || 'Manual payer decision recorded.');
+                    setTimeout(function () {
+                        loadCaseSnapshot(caseId);
+                        if (typeof window.refreshNhcxWorkspace === 'function') window.refreshNhcxWorkspace();
+                    }, 500);
+                })
+                .catch(function () {
+                    showDrawerBoxFeedback('nhcxMdFeedback', 'danger', 'Network error while recording manual decision.');
+                })
+                .finally(function () {
+                    btnRecordMd.disabled = false;
+                    btnRecordMd.innerHTML = orig;
                 });
             });
         }

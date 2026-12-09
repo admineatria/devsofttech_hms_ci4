@@ -1887,6 +1887,134 @@ class NhcxWorkspace extends BaseController
     }
 
     /**
+     * Route: POST nhcx/api/case/(:segment)/poll-exchange
+     * Proxies: POST /api/v3/nhcx/case/{id}/poll-exchange
+     */
+    public function pollExchange(string $id): ResponseInterface
+    {
+        $denied = $this->authorizeAccess(true);
+        if ($denied !== null) {
+            return $denied;
+        }
+
+        $encodedId = $this->encodeCaseId($id);
+        if ($encodedId === null) {
+            return $this->jsonError(400, 'Invalid case ID.');
+        }
+
+        $payload = $this->readRequestPayload();
+
+        return $this->proxyJsonRequest('POST', '/api/v3/nhcx/case/' . $encodedId . '/poll-exchange', $payload);
+    }
+
+    /**
+     * Route: POST nhcx/api/case/(:segment)/check-status
+     * Proxies: POST /api/v3/nhcx/case/{id}/check-status
+     */
+    public function checkStatus(string $id): ResponseInterface
+    {
+        $denied = $this->authorizeAccess(true);
+        if ($denied !== null) {
+            return $denied;
+        }
+
+        $encodedId = $this->encodeCaseId($id);
+        if ($encodedId === null) {
+            return $this->jsonError(400, 'Invalid case ID.');
+        }
+
+        $payload = $this->readRequestPayload();
+
+        return $this->proxyJsonRequest('POST', '/api/v3/nhcx/case/' . $encodedId . '/check-status', $payload);
+    }
+
+    /**
+     * Route: POST nhcx/api/case/(:segment)/withdraw
+     * Proxies: POST /api/v3/nhcx/case/{id}/withdraw
+     */
+    public function withdrawCase(string $id): ResponseInterface
+    {
+        $denied = $this->authorizeAccess(true);
+        if ($denied !== null) {
+            return $denied;
+        }
+
+        $encodedId = $this->encodeCaseId($id);
+        if ($encodedId === null) {
+            return $this->jsonError(400, 'Invalid case ID.');
+        }
+
+        $payload = $this->readRequestPayload();
+
+        return $this->proxyJsonRequest('POST', '/api/v3/nhcx/case/' . $encodedId . '/withdraw', $payload);
+    }
+
+    /**
+     * Route: GET nhcx/api/case/(:segment)/fhir-bundles
+     * Proxies: GET /api/v3/nhcx/case/{id}/fhir-bundles
+     */
+    public function fhirBundles(string $id): ResponseInterface
+    {
+        $denied = $this->authorizeAccess(true);
+        if ($denied !== null) {
+            return $denied;
+        }
+
+        $encodedId = $this->encodeCaseId($id);
+        if ($encodedId === null) {
+            return $this->jsonError(400, 'Invalid case ID.');
+        }
+
+        return $this->proxyJsonRequest('GET', '/api/v3/nhcx/case/' . $encodedId . '/fhir-bundles');
+    }
+
+    /**
+     * Route: POST nhcx/api/case/(:segment)/manual-decision
+     * Proxies: POST /api/v3/nhcx/case/{id}/manual-decision
+     */
+    public function manualDecision(string $id): ResponseInterface
+    {
+        $denied = $this->authorizeAccess(true);
+        if ($denied !== null) {
+            return $denied;
+        }
+
+        $encodedId = $this->encodeCaseId($id);
+        if ($encodedId === null) {
+            return $this->jsonError(400, 'Invalid case ID.');
+        }
+
+        $payload = $this->readRequestPayload();
+        if (empty($payload['recorded_by'])) {
+            $user = function_exists('auth') ? auth()->user() : null;
+            $payload['recorded_by'] = trim((string) ($user->username ?? $user->email ?? 'HMIS Staff'));
+        }
+
+        return $this->proxyJsonRequest('POST', '/api/v3/nhcx/case/' . $encodedId . '/manual-decision', $payload);
+    }
+
+    /**
+     * Route: POST nhcx/api/case/(:segment)/predetermination
+     * Proxies: POST /api/v3/nhcx/case/{id}/predetermination
+     */
+    public function predetermination(string $id): ResponseInterface
+    {
+        $denied = $this->authorizeAccess(true);
+        if ($denied !== null) {
+            return $denied;
+        }
+
+        $encodedId = $this->encodeCaseId($id);
+        if ($encodedId === null) {
+            return $this->jsonError(400, 'Invalid case ID.');
+        }
+
+        $payload = $this->readRequestPayload();
+
+        return $this->proxyJsonRequest('POST', '/api/v3/nhcx/case/' . $encodedId . '/predetermination', $payload);
+    }
+
+    /**
      * Route: POST nhcx/api/case/(:segment)/kyc/search
      * Proxies: POST /api/v3/nhcx/case/{id}/kyc/search
      */

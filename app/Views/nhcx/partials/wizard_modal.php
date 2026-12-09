@@ -798,7 +798,12 @@ $nhcxCsrfHash            = csrf_hash();
                         <div class="card nhcx-section-card">
                             <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
                                 <span><i class="bi bi-bandaid text-primary me-2"></i>Procedures / Packages</span>
-                                <span class="badge bg-primary-subtle text-primary-emphasis border fs-6" id="nhcxProcTotalBadge">Total: ₹0.00</span>
+                                <div class="d-flex flex-wrap align-items-center gap-2">
+                                    <button type="button" class="btn btn-sm btn-outline-success py-0 px-2" id="nhcxBtnCheckPredet" title="Send NHCX Pre-Determination to check package coverage & room limits with the payer">
+                                        <i class="bi bi-check2-circle me-1"></i>Check procedure set with payer
+                                    </button>
+                                    <span class="badge bg-primary-subtle text-primary-emphasis border fs-6" id="nhcxProcTotalBadge">Total: ₹0.00</span>
+                                </div>
                             </div>
                             <div class="card-body">
                                 <div class="row g-2 align-items-end mb-3">
@@ -848,6 +853,7 @@ $nhcxCsrfHash            = csrf_hash();
                                         </tfoot>
                                     </table>
                                 </div>
+                                <div id="nhcxPredetResultBox" class="d-none mt-2"></div>
                             </div>
                         </div>
 
@@ -4521,6 +4527,122 @@ $nhcxCsrfHash            = csrf_hash();
     document.getElementById('nhcxBtnUploadDoc').addEventListener('click', handleUploadDocument);
     document.getElementById('nhcxBtnShareFhir').addEventListener('click', handleShareFhirRecords);
 
+    // Item #6: Check Procedure Set with Payer (NHCX Pre-Determination)
+    async function handleCheckPredetermination() {
+        if (!state.caseId) return;
+        var resBox = document.getElementById('nhcxPredetResultBox');
+        var btn = document.getElementById('nhcxBtnCheckPredet');
+        var procs = Array.isArray(state.procedures) ? state.procedures.filter(function (p) {
+            return p && (String(p.procedure || p.name || p.ichi_code || p.code || '').trim() !== '') && Number(p.amount || 0) > 0;
+        }) : [];
+        if (procs.length === 0) {
+            if (resBox) {
+                resBox.className = 'alert alert-warning py-2 px-3 small mt-2 mb-0';
+                resBox.textContent = 'Add at least one procedure / package with Amount > ₹0 before checking with the payer.';
+            }
+            return;
+        }
+
+        var totalAmt = procs.reduce(function (sum, p) { return sum + (Number(p.amount || 0) || 0); }, 0);
+        var provDiag = String((document.getElementById('nhcxQProvDiag') || {}).value || '').trim();
+        var icdCode = '';
+        var icdDesc = provDiag;
+        var mIcd = provDiag.match(/^([A-Z]\d{2}(?:\.[A-Z0-9]{1,4})?)\s*[-–·:]\s*(.+)$/i);
+        if (mIcd) {
+            icdCode = mIcd[1].toUpperCase();
+            icdDesc = mIcd[2].trim();
+        }
+        var roomType = String((document.getElementById('nhcxRoomType') || {}).value || '').trim();
+
+        var origHtml = btn ? btn.innerHTML : '';
+        if (btn) {
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Checking with payer...';
+        }
+        if (resBox) {
+            resBox.className = 'alert alert-info py-2 px-3 small mt-2 mb-0';
+            resBox.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Sending procedure set (Pre-Determination) to payer over NHCX...';
+        }
+
+        try {
+            var data = await apiRequest(CASE_API_BASE + '/' + encodeURIComponent(state.caseId) + '/predetermination', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    room_type: roomType,
+                    icd10_code: icdCode,
+                    icd10_description: icdDesc,
+                    procedures: procs.map(function (p) {
+                        return {
+                            code: String(p.ichi_code || p.code || '').trim(),
+                            name: String(p.procedure || p.name || '').trim(),
+                            qty: Number(p.days || p.qty || 1) || 1,
+                            amount: Number(p.amount || 0) || 0
+                        };
+                    }),
+                    total_amount: totalAmt
+                })
+            });
+
+            var st = String(data.predetermination_status || data.status || 'submitted');
+            var corr = String(data.correlation_id || '');
+            var msg = String(data.message || 'Procedure set check sent to payer.');
+            var items = Array.isArray(data.line_items) ? data.line_items : [];
+
+            var out = '<div class="border border-success-subtle bg-success-subtle bg-opacity-10 rounded p-2 small">' +
+                '<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-1">' +
+                    '<div class="fw-semibold text-success-emphasis"><i class="bi bi-check2-circle me-1"></i>' + escapeHtml(msg) + '</div>' +
+                    '<div class="d-flex align-items-center gap-2">' +
+                        '<span class="badge bg-success-subtle text-success-emphasis border border-success-subtle">' + escapeHtml(st.toUpperCase()) + '</span>' +
+                        (corr ? '<code class="text-muted" style="font-size:11px;">' + escapeHtml(corr) + '</code>' : '') +
+                    '</div>' +
+                '</div>';
+
+            if (items.length > 0) {
+                out += '<div class="table-responsive mt-2"><table class="table table-sm table-bordered bg-white mb-0" style="font-size:12px;">' +
+                    '<thead class="table-light"><tr><th>Code</th><th>Procedure</th><th class="text-end">Requested</th><th class="text-end">Adjudicated</th><th>Status</th><th>Remarks</th></tr></thead><tbody>' +
+                    items.map(function (li) {
+                        var liSt = String(li.status || 'checked');
+                        var bCls = /cover|approv|ok|elig/i.test(liSt)
+                            ? 'bg-success-subtle text-success-emphasis border border-success-subtle'
+                            : (/excl|reject|not/i.test(liSt)
+                                ? 'bg-danger-subtle text-danger-emphasis border border-danger-subtle'
+                                : 'bg-info-subtle text-info-emphasis border border-info-subtle');
+                        return '<tr>' +
+                            '<td><code>' + escapeHtml(li.code || '—') + '</code></td>' +
+                            '<td class="fw-semibold">' + escapeHtml(li.name || '—') + '</td>' +
+                            '<td class="text-end">₹' + Number(li.requested_amount || 0).toLocaleString('en-IN') + '</td>' +
+                            '<td class="text-end fw-semibold text-success">₹' + Number(li.adjudicated_amount || 0).toLocaleString('en-IN') + '</td>' +
+                            '<td><span class="badge ' + bCls + '">' + escapeHtml(liSt) + '</span></td>' +
+                            '<td class="text-muted">' + escapeHtml(li.remarks || '—') + '</td>' +
+                        '</tr>';
+                    }).join('') +
+                    '</tbody></table></div>';
+            }
+            out += '</div>';
+
+            if (resBox) {
+                resBox.className = 'mt-2';
+                resBox.innerHTML = out;
+            }
+        } catch (err) {
+            if (resBox) {
+                resBox.className = 'alert alert-danger py-2 px-3 small mt-2 mb-0';
+                resBox.textContent = (err && err.message) ? err.message : 'Unable to run procedure set pre-determination.';
+            }
+        } finally {
+            if (btn) {
+                btn.disabled = false;
+                btn.innerHTML = origHtml;
+            }
+        }
+    }
+
+    var btnCheckPredet = document.getElementById('nhcxBtnCheckPredet');
+    if (btnCheckPredet) {
+        btnCheckPredet.addEventListener('click', handleCheckPredetermination);
+    }
+
     // ---- Public Entrypoint ----
     window.openNhcxWizard = async function (caseId, mode, rowFallback) {
         if (!caseId) return;
@@ -4551,6 +4673,11 @@ $nhcxCsrfHash            = csrf_hash();
         document.getElementById('nhcxKycGuardAlert').classList.add('d-none');
         document.getElementById('nhcxKycOtpVerifyBox').classList.add('d-none');
         document.getElementById('nhcxKycSearchResults').classList.add('d-none');
+        var predetBox = document.getElementById('nhcxPredetResultBox');
+        if (predetBox) {
+            predetBox.className = 'd-none mt-2';
+            predetBox.innerHTML = '';
+        }
 
         document.getElementById('nhcxWizardLoader').classList.remove('d-none');
         document.getElementById('nhcxWizardContent').classList.add('d-none');

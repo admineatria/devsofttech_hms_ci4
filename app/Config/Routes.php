@@ -896,6 +896,12 @@ $routes->post('nhcx/api/case/(:segment)/kyc/direct', 'NhcxWorkspace::kycDirect/$
 $routes->post('nhcx/api/case/(:segment)/documents/upload', 'NhcxWorkspace::uploadDocument/$1');
 $routes->post('nhcx/api/case/(:segment)/share-fhir-record', 'NhcxWorkspace::shareFhirRecord/$1');
 $routes->post('nhcx/api/case/(:segment)/wizard/save', 'NhcxWorkspace::wizardSave/$1');
+$routes->post('nhcx/api/case/(:segment)/poll-exchange', 'NhcxWorkspace::pollExchange/$1');
+$routes->post('nhcx/api/case/(:segment)/check-status', 'NhcxWorkspace::checkStatus/$1');
+$routes->post('nhcx/api/case/(:segment)/withdraw', 'NhcxWorkspace::withdrawCase/$1');
+$routes->get('nhcx/api/case/(:segment)/fhir-bundles', 'NhcxWorkspace::fhirBundles/$1');
+$routes->post('nhcx/api/case/(:segment)/manual-decision', 'NhcxWorkspace::manualDecision/$1');
+$routes->post('nhcx/api/case/(:segment)/predetermination', 'NhcxWorkspace::predetermination/$1');
 $routes->post('AbdmTaskBoard/performAction', 'AbdmTaskBoard::performAction', ['filter' => $abdmPermFilter]);
 $routes->get('Immunization', 'Immunization::index', ['filter' => 'permission:doctor_work.immunization.access']);
 $routes->get('Immunization/schedule_master', 'Immunization::scheduleMaster', ['filter' => 'permission:doctor_work.immunization.schedule-manage']);
