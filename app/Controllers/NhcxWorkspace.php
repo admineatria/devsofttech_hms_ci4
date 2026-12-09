@@ -3380,7 +3380,7 @@ class NhcxWorkspace extends BaseController
             } elseif (in_array('gender', $genderCols, true)) {
                 $genderRaw = trim((string) ($matchedRow['gender'] ?? ''));
             }
-            $hmisGender = strtolower($this->normalizeGender($genderRaw));
+            $hmisGender = $this->normalizeFhirGender($genderRaw);
 
             $hmisDob = '';
             if (in_array('dob', $dobCols, true)) {
@@ -3434,7 +3434,12 @@ class NhcxWorkspace extends BaseController
                         continue;
                     }
                     $existing = $decoded['claim'][$claimKey] ?? null;
-                    if ($existing === null || trim((string) $existing) === '') {
+                    $existingTrim = trim((string) $existing);
+                    $isMissingOrUnknown = ($existing === null || $existingTrim === '');
+                    if (! $isMissingOrUnknown && $claimKey === 'patient_gender') {
+                        $isMissingOrUnknown = ($this->normalizeFhirGender($existingTrim) === '');
+                    }
+                    if ($isMissingOrUnknown) {
                         $decoded['claim'][$claimKey] = $hmisVal;
                     }
                 }

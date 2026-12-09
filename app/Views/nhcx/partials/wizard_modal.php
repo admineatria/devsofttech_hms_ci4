@@ -1300,9 +1300,9 @@ $nhcxCsrfHash            = csrf_hash();
 
     function normalizeGender(val) {
         var g = String(val || '').trim().toUpperCase();
-        if (g === 'M' || g === 'MALE') return 'M';
-        if (g === 'F' || g === 'FEMALE') return 'F';
-        if (g === 'O' || g === 'OTHER') return 'O';
+        if (g === 'M' || g === 'MALE' || g === '1') return 'M';
+        if (g === 'F' || g === 'FEMALE' || g === '2') return 'F';
+        if (g === 'O' || g === 'OTHER' || g === '3') return 'O';
         return '';
     }
 
@@ -2784,7 +2784,11 @@ $nhcxCsrfHash            = csrf_hash();
 
         // Patient details
         document.getElementById('nhcxBeneficiaryName').value = pickFrom(sources, ['beneficiary_name', 'patient_name', 'name', 'full_name', 'patient.beneficiary_name', 'patient.name'], '');
-        document.getElementById('nhcxPatientGender').value = normalizeGender(pickFrom(sources, ['patient_gender', 'gender', 'sex', 'patient.gender'], ''));
+        var pickedGender = normalizeGender(pickFrom(sources, ['patient_gender', 'gender', 'sex', 'patient.gender', 'hmis_patient.gender'], ''));
+        if (!pickedGender && snap.hmis_patient && snap.hmis_patient.gender) {
+            pickedGender = normalizeGender(snap.hmis_patient.gender);
+        }
+        document.getElementById('nhcxPatientGender').value = pickedGender;
         document.getElementById('nhcxPatientDob').value = normalizeDate(pickFrom(sources, ['patient_dob', 'dob', 'date_of_birth', 'patient.dob'], ''));
         document.getElementById('nhcxAbhaNumber').value = pickFrom(sources, ['abha_number', 'abha_no', 'abha_id', 'healthIdNumber', 'patient.abha_number'], '');
         document.getElementById('nhcxPatientMobile').value = pickFrom(sources, ['patient_mobile', 'mobile', 'phone', 'contact_no', 'patient.mobile'], '');
