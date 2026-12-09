@@ -3329,6 +3329,175 @@ class AbdmGateway extends BaseController
     }
 
     /**
+     * Recreates the IPD Discharge Summary NRCeS FHIR R4 bundle from the latest HMIS
+     * discharge content and stores it locally as a draft (does NOT link/push to ABDM).
+     *
+     * Route: POST AbdmGateway/recreate_ipd_discharge_fhir
+     */
+    public function recreateIpdDischargeFhirDraft()
+    {
+        $ipdId     = (int) ($this->request->getPost('ipd_id') ?? 0);
+        $patientId = (int) ($this->request->getPost('patient_id') ?? 0);
+        $abhaId    = trim((string) ($this->request->getPost('abha_id') ?? ''));
+
+        if ($ipdId <= 0) {
+            return $this->response->setJSON([
+                'ok'         => 0,
+                'error_text' => 'ipd_id is required.',
+                'csrf_hash'  => csrf_hash(),
+            ]);
+        }
+
+        try {
+            if ($patientId <= 0 && $this->db && $this->db->tableExists('ipd_master')) {
+                $ipdRow    = $this->db->table('ipd_master')->where('id', $ipdId)->get(1)->getRowArray() ?? [];
+                $patientId = (int) ($ipdRow['p_id'] ?? $ipdRow['patient_id'] ?? 0);
+            }
+            if ($abhaId === '' && $patientId > 0) {
+                $ident  = $this->resolvePatientAbhaIdentity($patientId);
+                $abhaId = (string) ($ident['abha_address'] ?: $ident['abha_id']);
+            }
+
+            $fhirPayload = $this->buildIpdDischargeGatewayPayload($ipdId, $patientId, $abhaId, true);
+            if ($fhirPayload === null || ! is_array($fhirPayload['bundle'] ?? null)) {
+                return $this->response->setJSON([
+                    'ok'         => 0,
+                    'error_text' => 'Unable to build IPD Discharge Summary FHIR bundle for this IPD.',
+                    'csrf_hash'  => csrf_hash(),
+                ]);
+            }
+
+            $bundle         = $fhirPayload['bundle'];
+            $bundleJson     = (string) json_encode($bundle, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            $visitDate      = (string) ($fhirPayload['visit_date'] ?? date('Y-m-d'));
+            $ccRef          = (string) ($fhirPayload['care_context_reference'] ?? ('IPD-' . $ipdId . '-' . $visitDate));
+            $attachmentPath = trim((string) ($fhirPayload['attachment_path'] ?? ''));
+
+            // Store locally as draft ONLY — do NOT push/link to ABDM
+            $healthRecordId = $this->storeHealthRecord([
+                'patient_id'             => $patientId > 0 ? $patientId : null,
+                'abha_id'                => $abhaId,
+                'hi_type'                => 'DischargeSummaryRecord',
+                'entity_type'            => 'ipd',
+                'entity_id'              => (string) $ipdId,
+                'fhir_bundle'            => $bundleJson,
+                'care_context_reference' => $ccRef,
+                'attachment_path'        => $attachmentPath,
+                'push_status'            => 'draft',
+                'reuse_existing'         => true,
+            ]);
+
+            $entriesCount = is_array($bundle['entry'] ?? null) ? count($bundle['entry']) : 0;
+
+            return $this->response->setJSON([
+                'ok'                     => 1,
+                'message'                => 'IPD Discharge FHIR R4 draft recreated locally (' . $entriesCount . ' resources). Not linked to ABDM.',
+                'health_record_id'       => $healthRecordId,
+                'care_context_reference' => $ccRef,
+                'entries_count'          => $entriesCount,
+                'updated_at'             => date('d-m-Y H:i:s'),
+                'bundle'                 => $bundle,
+                'csrf_hash'              => csrf_hash(),
+            ]);
+        } catch (\Throwable $e) {
+            return $this->response->setJSON([
+                'ok'         => 0,
+                'error_text' => 'Failed to recreate IPD Discharge FHIR draft: ' . $e->getMessage(),
+                'csrf_hash'  => csrf_hash(),
+            ]);
+        }
+    }
+
+    /**
+     * Recreates the IPD Final Bill NRCeS FHIR R4 Invoice bundle (and refreshes the cached
+     * official IPD Bill PDF) locally as a draft — does NOT link/push to ABDM.
+     *
+     * Route: POST AbdmGateway/recreate_ipd_bill_fhir
+     */
+    public function recreateIpdBillFhirDraft()
+    {
+        $ipdId     = (int) ($this->request->getPost('ipd_id') ?? 0);
+        $patientId = (int) ($this->request->getPost('patient_id') ?? 0);
+        $abhaId    = trim((string) ($this->request->getPost('abha_id') ?? ''));
+
+        if ($ipdId <= 0) {
+            return $this->response->setJSON([
+                'ok'         => 0,
+                'error_text' => 'ipd_id is required.',
+                'csrf_hash'  => csrf_hash(),
+            ]);
+        }
+
+        try {
+            if ($patientId <= 0 && $this->db && $this->db->tableExists('ipd_master')) {
+                $ipdRow    = $this->db->table('ipd_master')->where('id', $ipdId)->get(1)->getRowArray() ?? [];
+                $patientId = (int) ($ipdRow['p_id'] ?? $ipdRow['patient_id'] ?? 0);
+            }
+            if ($abhaId === '' && $patientId > 0) {
+                $ident  = $this->resolvePatientAbhaIdentity($patientId);
+                $abhaId = (string) ($ident['abha_address'] ?: $ident['abha_id']);
+            }
+
+            // Refresh cached official IPD Bill PDF so FHIR attachment & NHCX bill stay in sync
+            try {
+                $ipdCtrl = new \App\Controllers\Billing\Ipd();
+                $ipdCtrl->initController($this->request, $this->response, $this->logger);
+                $ipdCtrl->generateIpdBillPdfBinary($ipdId, 1, true);
+            } catch (\Throwable $e) {
+                // Non-fatal
+            }
+
+            $invPayload = $this->buildInvoiceSourceRecordPayload('ipd_invoice', $ipdId, $patientId, $abhaId);
+            $bundle     = is_array($invPayload['bundle'] ?? null)
+                ? $invPayload['bundle']
+                : (is_array($invPayload['fhir_bundle'] ?? null) ? $invPayload['fhir_bundle'] : null);
+
+            if ($bundle === null || ($bundle['resourceType'] ?? '') !== 'Bundle') {
+                return $this->response->setJSON([
+                    'ok'         => 0,
+                    'error_text' => 'Unable to build IPD Bill FHIR R4 Invoice bundle for this IPD.',
+                    'csrf_hash'  => csrf_hash(),
+                ]);
+            }
+
+            $bundleJson = (string) json_encode($bundle, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            $ccRef      = (string) ($invPayload['care_context_reference'] ?? ('INV-IPD-' . $ipdId . '-' . date('Ymd')));
+
+            // Store locally as draft ONLY — do NOT push/link to ABDM
+            $healthRecordId = $this->storeHealthRecord([
+                'patient_id'             => $patientId > 0 ? $patientId : null,
+                'abha_id'                => $abhaId,
+                'hi_type'                => 'InvoiceRecord',
+                'entity_type'            => 'ipd_invoice',
+                'entity_id'              => (string) $ipdId,
+                'fhir_bundle'            => $bundleJson,
+                'care_context_reference' => $ccRef,
+                'push_status'            => 'draft',
+                'reuse_existing'         => true,
+            ]);
+
+            $entriesCount = is_array($bundle['entry'] ?? null) ? count($bundle['entry']) : 0;
+
+            return $this->response->setJSON([
+                'ok'                     => 1,
+                'message'                => 'IPD Bill FHIR R4 draft & official PDF recreated locally (' . $entriesCount . ' resources). Not linked to ABDM.',
+                'health_record_id'       => $healthRecordId,
+                'care_context_reference' => $ccRef,
+                'entries_count'          => $entriesCount,
+                'updated_at'             => date('d-m-Y H:i:s'),
+                'bundle'                 => $bundle,
+                'csrf_hash'              => csrf_hash(),
+            ]);
+        } catch (\Throwable $e) {
+            return $this->response->setJSON([
+                'ok'         => 0,
+                'error_text' => 'Failed to recreate IPD Bill FHIR draft: ' . $e->getMessage(),
+                'csrf_hash'  => csrf_hash(),
+            ]);
+        }
+    }
+
+    /**
      * Public wrapper for NHCX / internal callers to build the complete NRCeS FHIR R4
      * Discharge Summary payload (bundle + official Discharge Summary PDF path).
      *

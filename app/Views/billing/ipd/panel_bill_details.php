@@ -70,6 +70,12 @@ $cleanNursingMarker = static function (string $text): string {
                     <a class="btn btn-sm btn-outline-dark ipd-bill-print-btn" data-mode="6" data-ipd-id="<?= (int) $ipd->id ?>" target="_blank">Letter Head</a>
                     <a class="btn btn-sm btn-outline-info ipd-bill-print-btn" data-mode="3" data-ipd-id="<?= (int) $ipd->id ?>" target="_blank">Item Amt. With Discount</a>
                     <a class="btn btn-sm btn-outline-success ipd-bill-print-btn" data-mode="4" data-ipd-id="<?= (int) $ipd->id ?>" target="_blank">TPA Final Bill</a>
+                    <button type="button" class="btn btn-sm btn-outline-warning text-dark" id="btnRecreateIpdBillFhir" data-ipd-id="<?= (int) $ipd->id ?>" data-patient-id="<?= (int) ($ipd->p_id ?? 0) ?>" title="Rebuild IPD Bill FHIR R4 draft & cached PDF locally without linking to ABDM">
+                        <i class="bi bi-arrow-repeat me-1"></i>Recreate Bill FHIR (No Link)
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary d-none" id="btnToggleIpdBillFhirPreview">
+                        <i class="bi bi-eye me-1"></i>Preview FHIR
+                    </button>
                 </div>
                 <script>
                 (function() {
@@ -86,12 +92,94 @@ $cleanNursingMarker = static function (string $text): string {
                             window.open(url, '_blank');
                         });
                     });
+
+                    var btnBillFhir = document.getElementById('btnRecreateIpdBillFhir');
+                    var toggleBillFhir = document.getElementById('btnToggleIpdBillFhirPreview');
+                    var msgBillEl = document.getElementById('ipdBillFhirMsg');
+                    var wrapBillEl = document.getElementById('ipdBillFhirPreviewWrap');
+                    var preBillEl = document.getElementById('ipdBillFhirPre');
+                    var copyBillBtn = document.getElementById('btnCopyIpdBillFhir');
+                    var billCsrfName = '<?= esc(csrf_token(), 'js') ?>';
+                    var billCsrfHash = '<?= esc(csrf_hash(), 'js') ?>';
+
+                    if (toggleBillFhir && wrapBillEl) {
+                        toggleBillFhir.addEventListener('click', function() {
+                            wrapBillEl.classList.toggle('d-none');
+                        });
+                    }
+                    if (copyBillBtn && preBillEl) {
+                        copyBillBtn.addEventListener('click', function() {
+                            if (navigator.clipboard && navigator.clipboard.writeText) {
+                                navigator.clipboard.writeText(preBillEl.textContent || '');
+                                copyBillBtn.innerHTML = '<i class="bi bi-check2 text-success me-1"></i>Copied';
+                                setTimeout(function() { copyBillBtn.innerHTML = '<i class="bi bi-clipboard me-1"></i>Copy JSON'; }, 1200);
+                            }
+                        });
+                    }
+                    if (btnBillFhir) {
+                        btnBillFhir.addEventListener('click', function() {
+                            var orig = btnBillFhir.innerHTML;
+                            btnBillFhir.disabled = true;
+                            btnBillFhir.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Recreating...';
+                            if (msgBillEl) {
+                                msgBillEl.className = 'alert alert-info py-1 px-2 small mb-2';
+                                msgBillEl.textContent = 'Building fresh IPD Bill FHIR R4 draft & official PDF locally...';
+                            }
+                            var fd = new FormData();
+                            fd.append('ipd_id', btnBillFhir.getAttribute('data-ipd-id') || '0');
+                            fd.append('patient_id', btnBillFhir.getAttribute('data-patient-id') || '0');
+                            fd.append(billCsrfName, billCsrfHash);
+
+                            fetch('<?= base_url('AbdmGateway/recreate_ipd_bill_fhir') ?>', {
+                                method: 'POST',
+                                headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' },
+                                credentials: 'same-origin',
+                                body: fd
+                            })
+                            .then(function(r) { return r.json(); })
+                            .then(function(data) {
+                                if (data && data.csrf_hash) billCsrfHash = data.csrf_hash;
+                                if (!data || Number(data.ok || 0) !== 1) {
+                                    if (msgBillEl) {
+                                        msgBillEl.className = 'alert alert-danger py-1 px-2 small mb-2';
+                                        msgBillEl.textContent = (data && data.error_text) ? data.error_text : 'Unable to recreate IPD Bill FHIR draft.';
+                                    }
+                                    return;
+                                }
+                                if (msgBillEl) {
+                                    msgBillEl.className = 'alert alert-success py-1 px-2 small mb-2';
+                                    msgBillEl.textContent = data.message || 'IPD Bill FHIR R4 draft recreated locally (Not linked to ABDM).';
+                                }
+                                if (preBillEl && data.bundle) {
+                                    preBillEl.textContent = JSON.stringify(data.bundle, null, 2);
+                                    if (toggleBillFhir) toggleBillFhir.classList.remove('d-none');
+                                }
+                            })
+                            .catch(function() {
+                                if (msgBillEl) {
+                                    msgBillEl.className = 'alert alert-danger py-1 px-2 small mb-2';
+                                    msgBillEl.textContent = 'Network error while recreating IPD Bill FHIR draft.';
+                                }
+                            })
+                            .finally(function() {
+                                btnBillFhir.disabled = false;
+                                btnBillFhir.innerHTML = orig;
+                            });
+                        });
+                    }
                 })();
                 </script>
             <?php endif; ?>
         </div>
     </div>
     <div class="card-body">
+        <div id="ipdBillFhirMsg" class="alert d-none py-1 px-2 small mb-2"></div>
+        <div id="ipdBillFhirPreviewWrap" class="d-none mb-3">
+            <div class="d-flex justify-content-end mb-1">
+                <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2" id="btnCopyIpdBillFhir" style="font-size:11px;"><i class="bi bi-clipboard me-1"></i>Copy JSON</button>
+            </div>
+            <pre id="ipdBillFhirPre" style="max-height:300px;overflow:auto;background:#0f172a;color:#e2e8f0;font-size:11.5px;border-radius:6px;padding:10px;margin:0;"></pre>
+        </div>
         <p class="mb-2">
             <strong>Name :</strong> <?= esc($person->p_fname ?? '') ?>
             <strong>/ Age :</strong> <?= esc($age) ?>

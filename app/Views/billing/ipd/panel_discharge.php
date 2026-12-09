@@ -72,6 +72,111 @@ $canManageIpdStatus = auth()->user()?->can('billing.ipd.status.manage') ?? false
     </div>
 </div>
 
+<?php if ($ipdId > 0) : ?>
+<div class="card mt-3 border-info-subtle">
+    <div class="card-body py-2 px-3">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+            <div>
+                <strong class="text-info-emphasis"><i class="bi bi-file-earmark-code me-1"></i>IPD Discharge FHIR R4 Draft</strong>
+                <span class="small text-muted ms-1">Regenerate locally after updating Discharge Summary content — does <strong>not</strong> link to ABDM.</span>
+            </div>
+            <div class="d-flex flex-wrap gap-2">
+                <button type="button" class="btn btn-sm btn-outline-info" id="btnRecreateIpdDischargeFhir" data-ipd-id="<?= $ipdId ?>" data-patient-id="<?= (int) ($ipd->p_id ?? 0) ?>">
+                    <i class="bi bi-arrow-repeat me-1"></i>Recreate Discharge FHIR (No Link)
+                </button>
+                <button type="button" class="btn btn-sm btn-outline-secondary d-none" id="btnToggleIpdDischargeFhirPreview">
+                    <i class="bi bi-eye me-1"></i>Preview JSON
+                </button>
+            </div>
+        </div>
+        <div id="ipdDischargeFhirMsg" class="alert d-none py-1 px-2 small mt-2 mb-0"></div>
+        <div id="ipdDischargeFhirPreviewWrap" class="d-none mt-2">
+            <div class="d-flex justify-content-end mb-1">
+                <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2" id="btnCopyIpdDischargeFhir" style="font-size:11px;"><i class="bi bi-clipboard me-1"></i>Copy JSON</button>
+            </div>
+            <pre id="ipdDischargeFhirPre" style="max-height:300px;overflow:auto;background:#0f172a;color:#e2e8f0;font-size:11.5px;border-radius:6px;padding:10px;margin:0;"></pre>
+        </div>
+    </div>
+</div>
+<script>
+(function() {
+    var btn = document.getElementById('btnRecreateIpdDischargeFhir');
+    var toggleBtn = document.getElementById('btnToggleIpdDischargeFhirPreview');
+    var msgEl = document.getElementById('ipdDischargeFhirMsg');
+    var wrapEl = document.getElementById('ipdDischargeFhirPreviewWrap');
+    var preEl = document.getElementById('ipdDischargeFhirPre');
+    var copyBtn = document.getElementById('btnCopyIpdDischargeFhir');
+    if (!btn) return;
+    var csrfName = '<?= esc($csrfName, 'js') ?>';
+    var csrfHash = '<?= esc($csrfHash, 'js') ?>';
+
+    if (toggleBtn && wrapEl) {
+        toggleBtn.addEventListener('click', function() {
+            wrapEl.classList.toggle('d-none');
+        });
+    }
+    if (copyBtn && preEl) {
+        copyBtn.addEventListener('click', function() {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(preEl.textContent || '');
+                copyBtn.innerHTML = '<i class="bi bi-check2 text-success me-1"></i>Copied';
+                setTimeout(function() { copyBtn.innerHTML = '<i class="bi bi-clipboard me-1"></i>Copy JSON'; }, 1200);
+            }
+        });
+    }
+    btn.addEventListener('click', function() {
+        var orig = btn.innerHTML;
+        btn.disabled = true;
+        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Recreating...';
+        if (msgEl) {
+            msgEl.className = 'alert alert-info py-1 px-2 small mt-2 mb-0';
+            msgEl.textContent = 'Building fresh IPD Discharge FHIR R4 draft from latest HMIS content...';
+        }
+        var fd = new FormData();
+        fd.append('ipd_id', btn.getAttribute('data-ipd-id') || '0');
+        fd.append('patient_id', btn.getAttribute('data-patient-id') || '0');
+        fd.append(csrfName, csrfHash);
+
+        fetch('<?= base_url('AbdmGateway/recreate_ipd_discharge_fhir') ?>', {
+            method: 'POST',
+            headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' },
+            credentials: 'same-origin',
+            body: fd
+        })
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+            if (data && data.csrf_hash) csrfHash = data.csrf_hash;
+            if (!data || Number(data.ok || 0) !== 1) {
+                if (msgEl) {
+                    msgEl.className = 'alert alert-danger py-1 px-2 small mt-2 mb-0';
+                    msgEl.textContent = (data && data.error_text) ? data.error_text : 'Unable to recreate Discharge FHIR draft.';
+                }
+                return;
+            }
+            if (msgEl) {
+                msgEl.className = 'alert alert-success py-1 px-2 small mt-2 mb-0';
+                msgEl.textContent = data.message || 'IPD Discharge FHIR R4 draft recreated locally (Not linked to ABDM).';
+            }
+            if (preEl && data.bundle) {
+                preEl.textContent = JSON.stringify(data.bundle, null, 2);
+                if (toggleBtn) toggleBtn.classList.remove('d-none');
+            }
+        })
+        .catch(function() {
+            if (msgEl) {
+                msgEl.className = 'alert alert-danger py-1 px-2 small mt-2 mb-0';
+                msgEl.textContent = 'Network error while recreating IPD Discharge FHIR draft.';
+            }
+        })
+        .finally(function() {
+            btn.disabled = false;
+            btn.innerHTML = orig;
+        });
+    });
+})();
+</script>
+<?php endif; ?>
+
 <?php if ($canEditDischarge) : ?>
     <div class="card mt-3 border-warning-subtle">
         <div class="card-body">
