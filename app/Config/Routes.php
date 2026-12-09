@@ -894,6 +894,7 @@ $routes->post('nhcx/api/case/(:segment)/kyc/otp/generate', 'NhcxWorkspace::kycOt
 $routes->post('nhcx/api/case/(:segment)/kyc/otp/verify', 'NhcxWorkspace::kycOtpVerify/$1');
 $routes->post('nhcx/api/case/(:segment)/kyc/direct', 'NhcxWorkspace::kycDirect/$1');
 $routes->post('nhcx/api/case/(:segment)/documents/upload', 'NhcxWorkspace::uploadDocument/$1');
+$routes->get('nhcx/api/case/(:segment)/documents/(:segment)/view', 'NhcxWorkspace::viewDocument/$1/$2');
 $routes->delete('nhcx/api/case/(:segment)/documents/(:segment)', 'NhcxWorkspace::deleteDocument/$1/$2');
 $routes->post('nhcx/api/case/(:segment)/documents/(:segment)/delete', 'NhcxWorkspace::deleteDocument/$1/$2');
 $routes->post('nhcx/api/case/(:segment)/share-fhir-record', 'NhcxWorkspace::shareFhirRecord/$1');

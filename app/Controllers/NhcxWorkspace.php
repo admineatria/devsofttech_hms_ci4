@@ -2181,6 +2181,72 @@ class NhcxWorkspace extends BaseController
     }
 
     /**
+     * Route: GET nhcx/api/case/(:segment)/documents/(:segment)/view
+     * Streams a case document (PDF, image, or FHIR R4 JSON) inline from ABDM Bridge.
+     */
+    public function viewDocument(string $id, string $docId): ResponseInterface
+    {
+        $denied = $this->authorizeAccess(false);
+        if ($denied !== null) {
+            return $denied;
+        }
+
+        $encodedId    = $this->encodeCaseId($id);
+        $encodedDocId = $this->encodeCaseId($docId);
+        if ($encodedId === null || $encodedDocId === null) {
+            return $this->jsonError(400, 'Invalid case ID or document ID.');
+        }
+
+        $cfg = $this->resolveBridgeConfig();
+        if ($cfg['token'] === '') {
+            return $this->jsonError(503, 'ABDM Bridge API token is not configured.');
+        }
+
+        $client = \Config\Services::curlrequest([
+            'timeout' => 25,
+            'verify'  => $cfg['ssl_verify'],
+        ]);
+
+        $paths = [
+            '/api/v3/nhcx/case/' . $encodedId . '/documents/' . $encodedDocId . '/download',
+            '/api/v3/nhcx/case/' . $encodedId . '/documents/' . $encodedDocId,
+        ];
+
+        $lastStatus = 404;
+        $lastBody   = '';
+        foreach ($paths as $path) {
+            try {
+                $res = $client->get($cfg['origin'] . $path, [
+                    'headers'     => ['Authorization' => 'Bearer ' . $cfg['token']],
+                    'http_errors' => false,
+                ]);
+                $status = $res->getStatusCode();
+                $body   = (string) $res->getBody();
+                if ($status >= 200 && $status < 300) {
+                    $ct = trim((string) $res->getHeaderLine('Content-Type'));
+                    if ($ct === '') {
+                        $ct = 'application/octet-stream';
+                    }
+                    return $this->response
+                        ->setStatusCode(200)
+                        ->setHeader('Content-Type', $ct)
+                        ->setHeader('Content-Disposition', 'inline')
+                        ->setBody($body);
+                }
+                $lastStatus = $status;
+                $lastBody   = $body;
+                if (! in_array($status, [404, 405], true)) {
+                    break;
+                }
+            } catch (\Throwable $e) {
+                return $this->jsonError(502, 'Unable to reach ABDM Bridge: ' . $e->getMessage());
+            }
+        }
+
+        return $this->jsonError($lastStatus, 'Unable to load document from ABDM Bridge (HTTP ' . $lastStatus . ').' . ($lastBody !== '' ? ' ' . substr(strip_tags($lastBody), 0, 140) : ''));
+    }
+
+    /**
      * Route: DELETE nhcx/api/case/(:segment)/documents/(:segment)
      *        POST   nhcx/api/case/(:segment)/documents/(:segment)/delete
      * Proxies: DELETE /api/v3/nhcx/case/{id}/documents/{docId}

@@ -1052,7 +1052,7 @@ $nhcxCsrfHash            = csrf_hash();
                                                 <th>Code</th>
                                                 <th>Stage</th>
                                                 <th>Uploaded / Source</th>
-                                                <th style="width: 72px;" class="text-center">Action</th>
+                                                <th style="width: 115px;" class="text-center">Action</th>
                                             </tr>
                                         </thead>
                                         <tbody id="nhcxDocumentsTbody">
@@ -1061,6 +1061,17 @@ $nhcxCsrfHash            = csrf_hash();
                                             </tr>
                                         </tbody>
                                     </table>
+                                </div>
+                                <!-- Inline Document / FHIR R4 JSON Preview Box -->
+                                <div id="nhcxDocPreviewBox" class="d-none mt-3 border rounded bg-light p-2">
+                                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                                        <span class="small fw-bold text-dark" id="nhcxDocPreviewTitle"><i class="bi bi-eye me-1 text-primary"></i>Document Preview</span>
+                                        <div class="d-flex align-items-center gap-2">
+                                            <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2 d-none" id="nhcxDocPreviewCopy" style="font-size:11px;"><i class="bi bi-clipboard me-1"></i>Copy JSON</button>
+                                            <button type="button" class="btn-close btn-sm" id="nhcxDocPreviewClose" aria-label="Close"></button>
+                                        </div>
+                                    </div>
+                                    <div id="nhcxDocPreviewBody"></div>
                                 </div>
                             </div>
                         </div>
@@ -1930,19 +1941,29 @@ $nhcxCsrfHash            = csrf_hash();
             var subFile = (fileName && fileName !== title) ? ('<div class="text-muted" style="font-size:11.5px;">' + esc(fileName) + '</div>') : '';
             var isFhirDoc = /fhir/i.test(String(title + ' ' + code + ' ' + (d.source || '') + ' ' + (d.mime_type || '')));
             var fhirPill = isFhirDoc ? ' <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle ms-1" style="font-size:10px;">FHIR R4</span>' : '';
-            var rmBtn = docId
-                ? '<button type="button" class="btn btn-sm btn-outline-danger py-0 px-1 nhcx-btn-rm-doc" data-doc-id="' + esc(docId) + '" data-doc-idx="' + i + '" title="Remove document"><i class="bi bi-trash"></i></button>'
-                : '<span class="text-muted small">—</span>';
+            var docStageLower = String(stage || '').trim().toLowerCase();
+            var isPreauthDocLocked = (state.mode === 'claim' && state.preauthLocked && (docStageLower === 'preauth' || docStageLower === 'enhancement'));
+            var viewBtn = '<button type="button" class="btn btn-sm btn-outline-primary py-0 px-1 me-1 nhcx-btn-view-doc" data-doc-id="' + esc(docId) + '" data-doc-idx="' + i + '" title="View ' + (isFhirDoc ? 'FHIR R4 Data' : 'Document') + '"><i class="bi bi-eye"></i></button>';
+            var rmBtn = isPreauthDocLocked
+                ? '<span class="badge bg-secondary-subtle text-secondary-emphasis border" title="Attached in Pre-Auth (Read-Only)"><i class="bi bi-lock-fill"></i></span>'
+                : (docId
+                    ? '<button type="button" class="btn btn-sm btn-outline-danger py-0 px-1 nhcx-btn-rm-doc" data-doc-id="' + esc(docId) + '" data-doc-idx="' + i + '" title="Remove document"><i class="bi bi-trash"></i></button>'
+                    : '');
             html += '<tr>'
                 + '<td class="small fw-semibold"><i class="bi ' + (isFhirDoc ? 'bi-cloud-check text-info' : 'bi-file-earmark-medical text-primary') + ' me-1"></i>' + esc(title) + fhirPill + subFile + '</td>'
                 + '<td><span class="badge bg-light text-dark border text-wrap text-start">' + esc(code) + '</span></td>'
                 + '<td class="small text-uppercase">' + esc(stage) + '</td>'
                 + '<td class="small text-muted">' + esc(meta) + '</td>'
-                + '<td class="text-center">' + rmBtn + '</td>'
+                + '<td class="text-center text-nowrap">' + viewBtn + rmBtn + '</td>'
                 + '</tr>';
         }
         tbody.innerHTML = html;
 
+        tbody.querySelectorAll('.nhcx-btn-view-doc').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                handleViewDocument(btn.getAttribute('data-doc-id'), Number(btn.getAttribute('data-doc-idx')), btn);
+            });
+        });
         tbody.querySelectorAll('.nhcx-btn-rm-doc').forEach(function (btn) {
             btn.addEventListener('click', function () {
                 handleDeleteDocument(btn.getAttribute('data-doc-id'), Number(btn.getAttribute('data-doc-idx')), btn);
@@ -3489,6 +3510,7 @@ $nhcxCsrfHash            = csrf_hash();
 
         renderProceduresTable();
         renderComplaintsTable();
+        renderDocumentsTable();
     }
 
     function renderFhirRecordsPicker() {
@@ -3530,6 +3552,93 @@ $nhcxCsrfHash            = csrf_hash();
                 '</label>' +
             '</div>';
         }).join('');
+    }
+
+    async function handleViewDocument(docId, idx, btnEl) {
+        var d = (Array.isArray(state.documents) && state.documents[idx]) ? state.documents[idx] : {};
+        var title = d.doc_title || d.title || d.file_name || d.filename || ('Document #' + (docId || (idx + 1)));
+        var isFhir = /fhir|\.json$/i.test(String(title + ' ' + (d.doc_code || '') + ' ' + (d.mime_type || '') + ' ' + (d.file_name || '')));
+        var directUrl = d.url || d.download_url || d.file_url || '';
+
+        var box = document.getElementById('nhcxDocPreviewBox');
+        var titleEl = document.getElementById('nhcxDocPreviewTitle');
+        var bodyEl = document.getElementById('nhcxDocPreviewBody');
+        var copyBtn = document.getElementById('nhcxDocPreviewCopy');
+
+        if (!isFhir) {
+            var targetUrl = directUrl || (docId ? (CASE_API_BASE + '/' + encodeURIComponent(state.caseId) + '/documents/' + encodeURIComponent(docId) + '/view') : '');
+            if (targetUrl) {
+                window.open(targetUrl, '_blank', 'noopener');
+                return;
+            }
+        }
+
+        if (!box || !bodyEl) return;
+        box.classList.remove('d-none');
+        if (titleEl) titleEl.innerHTML = '<i class="bi bi-eye me-1 text-primary"></i>' + esc(title);
+        if (copyBtn) copyBtn.classList.add('d-none');
+        bodyEl.innerHTML = '<div class="small text-muted py-2"><span class="spinner-border spinner-border-sm me-1"></span>Loading document data...</div>';
+
+        var origBtn = btnEl ? btnEl.innerHTML : '';
+        if (btnEl) {
+            btnEl.disabled = true;
+            btnEl.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
+        }
+
+        try {
+            var inlineJson = d.fhir_json || d.bundle_json || d.content_json || null;
+            var jsonText = '';
+            if (inlineJson) {
+                jsonText = typeof inlineJson === 'string' ? JSON.stringify(JSON.parse(inlineJson), null, 2) : JSON.stringify(inlineJson, null, 2);
+            } else if (docId) {
+                var viewUrl = CASE_API_BASE + '/' + encodeURIComponent(state.caseId) + '/documents/' + encodeURIComponent(docId) + '/view';
+                var resp = await fetch(viewUrl, { credentials: 'same-origin' });
+                if (resp.ok) {
+                    var ct = (resp.headers.get('Content-Type') || '').toLowerCase();
+                    if (ct.indexOf('json') !== -1 || isFhir) {
+                        var rawTxt = await resp.text();
+                        try { jsonText = JSON.stringify(JSON.parse(rawTxt), null, 2); } catch (_e) { jsonText = rawTxt; }
+                    } else {
+                        box.classList.add('d-none');
+                        window.open(viewUrl, '_blank', 'noopener');
+                        return;
+                    }
+                } else {
+                    // Fallback: try fetching case FHIR bundles if FHIR doc download endpoint is not yet live
+                    if (isFhir) {
+                        try {
+                            var fbRes = await apiRequest(CASE_API_BASE + '/' + encodeURIComponent(state.caseId) + '/fhir-bundles', { method: 'GET' });
+                            var bundles = Array.isArray(fbRes.bundles) ? fbRes.bundles : (Array.isArray(fbRes.data) ? fbRes.data : []);
+                            if (bundles.length) {
+                                jsonText = JSON.stringify(bundles[0].bundle_json || bundles[0], null, 2);
+                            }
+                        } catch (_fe) {}
+                    }
+                    if (!jsonText) {
+                        throw new Error('Document preview endpoint returned HTTP ' + resp.status + '.');
+                    }
+                }
+            }
+
+            bodyEl.innerHTML = '<pre style="max-height:320px;overflow:auto;background:#0f172a;color:#e2e8f0;font-size:11.5px;border-radius:6px;padding:10px;margin:0;" id="nhcxDocPreviewPre">' + esc(jsonText) + '</pre>';
+            if (copyBtn) {
+                copyBtn.classList.remove('d-none');
+                copyBtn.onclick = function () {
+                    if (navigator.clipboard && navigator.clipboard.writeText) {
+                        navigator.clipboard.writeText(jsonText);
+                        copyBtn.innerHTML = '<i class="bi bi-check2 text-success me-1"></i>Copied';
+                        setTimeout(function () { copyBtn.innerHTML = '<i class="bi bi-clipboard me-1"></i>Copy JSON'; }, 1200);
+                    }
+                };
+            }
+        } catch (err) {
+            bodyEl.innerHTML = '<div class="alert alert-warning py-2 px-3 small mb-0">' + esc((err && err.message) ? err.message : 'Unable to preview document.') + '</div>';
+        } finally {
+            if (btnEl) {
+                btnEl.disabled = false;
+                btnEl.innerHTML = origBtn;
+            }
+        }
     }
 
     async function handleDeleteDocument(docId, idx, btnEl) {
@@ -4726,6 +4835,13 @@ $nhcxCsrfHash            = csrf_hash();
         btnCloseFhirPicker.addEventListener('click', function () {
             var p = document.getElementById('nhcxFhirPickerPanel');
             if (p) p.classList.add('d-none');
+        });
+    }
+    var btnCloseDocPreview = document.getElementById('nhcxDocPreviewClose');
+    if (btnCloseDocPreview) {
+        btnCloseDocPreview.addEventListener('click', function () {
+            var b = document.getElementById('nhcxDocPreviewBox');
+            if (b) b.classList.add('d-none');
         });
     }
     var btnTogglePreauthLock = document.getElementById('nhcxBtnTogglePreauthLock');
