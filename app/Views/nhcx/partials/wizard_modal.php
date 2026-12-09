@@ -1578,6 +1578,7 @@ $nhcxCsrfHash            = csrf_hash();
         if (!state.procedures.length) {
             tbody.innerHTML = '<tr class="nhcx-proc-empty"><td colspan="6" class="text-center text-muted small py-3">No procedures added yet. Select from catalog or click Custom.</td></tr>';
             recalcProceduresTotal();
+            if (typeof refreshNhcxReadinessBar === 'function') refreshNhcxReadinessBar();
             return;
         }
 
@@ -1595,6 +1596,7 @@ $nhcxCsrfHash            = csrf_hash();
         }
         tbody.innerHTML = html;
         recalcProceduresTotal();
+        if (typeof refreshNhcxReadinessBar === 'function') refreshNhcxReadinessBar();
     }
 
     function setSelectValueCaseInsensitive(selectEl, val) {
