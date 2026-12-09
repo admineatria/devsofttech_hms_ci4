@@ -2181,6 +2181,32 @@ class NhcxWorkspace extends BaseController
     }
 
     /**
+     * Route: DELETE nhcx/api/case/(:segment)/documents/(:segment)
+     *        POST   nhcx/api/case/(:segment)/documents/(:segment)/delete
+     * Proxies: DELETE /api/v3/nhcx/case/{id}/documents/{docId}
+     */
+    public function deleteDocument(string $id, string $docId): ResponseInterface
+    {
+        $denied = $this->authorizeAccess(true);
+        if ($denied !== null) {
+            return $denied;
+        }
+
+        $encodedId    = $this->encodeCaseId($id);
+        $encodedDocId = $this->encodeCaseId($docId);
+        if ($encodedId === null || $encodedDocId === null) {
+            return $this->jsonError(400, 'Invalid case ID or document ID.');
+        }
+
+        $resp = $this->proxyJsonRequest('DELETE', '/api/v3/nhcx/case/' . $encodedId . '/documents/' . $encodedDocId);
+        if (in_array($resp->getStatusCode(), [404, 405], true)) {
+            $resp = $this->proxyJsonRequest('POST', '/api/v3/nhcx/case/' . $encodedId . '/documents/' . $encodedDocId . '/delete', []);
+        }
+
+        return $resp;
+    }
+
+    /**
      * Route: POST nhcx/api/case/(:segment)/share-fhir-record
      * Shares selected HMIS FHIR R4 / Clinical / Billing records to ABDM & NHCX:
      *   - discharge_summary -> Bridge POST /api/v3/nhcx/case/{id}/share-fhir-record (FHIR_DischargeSummary / MAND0006)
@@ -2938,6 +2964,8 @@ class NhcxWorkspace extends BaseController
                     JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
                 );
                 $res = $client->post($url, $options);
+            } elseif (strtoupper($method) === 'DELETE') {
+                $res = $client->delete($url, $options);
             } else {
                 $res = $client->get($url, $options);
             }

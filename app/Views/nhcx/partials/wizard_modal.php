@@ -1052,11 +1052,12 @@ $nhcxCsrfHash            = csrf_hash();
                                                 <th>Code</th>
                                                 <th>Stage</th>
                                                 <th>Uploaded / Source</th>
+                                                <th style="width: 72px;" class="text-center">Action</th>
                                             </tr>
                                         </thead>
                                         <tbody id="nhcxDocumentsTbody">
                                             <tr>
-                                                <td colspan="4" class="text-center text-muted small py-3">No documents uploaded yet.</td>
+                                                <td colspan="5" class="text-center text-muted small py-3">No documents uploaded yet.</td>
                                             </tr>
                                         </tbody>
                                     </table>
@@ -1913,12 +1914,13 @@ $nhcxCsrfHash            = csrf_hash();
         var tbody = document.getElementById('nhcxDocumentsTbody');
         if (!tbody) return;
         if (!state.documents.length) {
-            tbody.innerHTML = '<tr><td colspan="4" class="text-center text-muted small py-3">No documents uploaded yet.</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="5" class="text-center text-muted small py-3">No documents uploaded yet.</td></tr>';
             return;
         }
         var html = '';
         for (var i = 0; i < state.documents.length; i++) {
             var d = state.documents[i] || {};
+            var docId = d.id || d.document_id || '';
             var docType = d.document_type || '';
             var fileName = d.file_name || d.filename || '';
             var title = d.doc_title || d.title || fileName || docType || ('Document #' + (i + 1));
@@ -1928,14 +1930,24 @@ $nhcxCsrfHash            = csrf_hash();
             var subFile = (fileName && fileName !== title) ? ('<div class="text-muted" style="font-size:11.5px;">' + esc(fileName) + '</div>') : '';
             var isFhirDoc = /fhir/i.test(String(title + ' ' + code + ' ' + (d.source || '') + ' ' + (d.mime_type || '')));
             var fhirPill = isFhirDoc ? ' <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle ms-1" style="font-size:10px;">FHIR R4</span>' : '';
+            var rmBtn = docId
+                ? '<button type="button" class="btn btn-sm btn-outline-danger py-0 px-1 nhcx-btn-rm-doc" data-doc-id="' + esc(docId) + '" data-doc-idx="' + i + '" title="Remove document"><i class="bi bi-trash"></i></button>'
+                : '<span class="text-muted small">—</span>';
             html += '<tr>'
                 + '<td class="small fw-semibold"><i class="bi ' + (isFhirDoc ? 'bi-cloud-check text-info' : 'bi-file-earmark-medical text-primary') + ' me-1"></i>' + esc(title) + fhirPill + subFile + '</td>'
                 + '<td><span class="badge bg-light text-dark border text-wrap text-start">' + esc(code) + '</span></td>'
                 + '<td class="small text-uppercase">' + esc(stage) + '</td>'
                 + '<td class="small text-muted">' + esc(meta) + '</td>'
+                + '<td class="text-center">' + rmBtn + '</td>'
                 + '</tr>';
         }
         tbody.innerHTML = html;
+
+        tbody.querySelectorAll('.nhcx-btn-rm-doc').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                handleDeleteDocument(btn.getAttribute('data-doc-id'), Number(btn.getAttribute('data-doc-idx')), btn);
+            });
+        });
     }
 
     var STG_STOPWORDS = {
@@ -3503,10 +3515,10 @@ $nhcxCsrfHash            = csrf_hash();
                 || (k === 'lab_reports' && /lab|path|mand0015/.test(docBlob))
                 || (k === 'opd_consult' && /opd|consult|mand0003/.test(docBlob));
             var avail = r.available !== false;
-            var checked = avail && !isAttached && Boolean(r.default_checked);
+            var canCheck = avail && !isAttached;
             return '<div class="col-md-6">' +
-                '<label class="d-flex align-items-start gap-2 p-2 rounded border bg-white h-100 ' + (avail ? '' : 'opacity-50') + '" style="cursor:' + (avail ? 'pointer' : 'not-allowed') + ';">' +
-                    '<input class="form-check-input mt-1 nhcx-fhir-rec-chk" type="checkbox" value="' + esc(k) + '"' + (checked ? ' checked' : '') + (avail ? '' : ' disabled') + '>' +
+                '<label class="d-flex align-items-start gap-2 p-2 rounded border bg-white h-100 ' + (canCheck ? '' : 'opacity-75') + '" style="cursor:' + (canCheck ? 'pointer' : 'not-allowed') + ';"' + (isAttached ? ' title="Already attached — remove existing document below to re-attach"' : '') + '>' +
+                    '<input class="form-check-input mt-1 nhcx-fhir-rec-chk" type="checkbox" value="' + esc(k) + '"' + (canCheck ? '' : ' disabled') + '>' +
                     '<div class="flex-grow-1 small">' +
                         '<div class="d-flex flex-wrap align-items-center gap-1">' +
                             '<span class="fw-semibold text-dark">' + esc(r.label || k) + '</span>' +
@@ -3518,6 +3530,36 @@ $nhcxCsrfHash            = csrf_hash();
                 '</label>' +
             '</div>';
         }).join('');
+    }
+
+    async function handleDeleteDocument(docId, idx, btnEl) {
+        if (!state.caseId || !docId) return;
+        if (!window.confirm('Remove this document from the NHCX case?')) return;
+        if (btnEl) {
+            btnEl.disabled = true;
+            btnEl.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
+        }
+        try {
+            var res = await apiRequest(CASE_API_BASE + '/' + encodeURIComponent(state.caseId) + '/documents/' + encodeURIComponent(docId) + '/delete', {
+                method: 'POST',
+                json: {}
+            });
+            if (Array.isArray(res.documents)) {
+                state.documents = res.documents;
+            } else if (idx >= 0 && idx < state.documents.length) {
+                state.documents.splice(idx, 1);
+            }
+            renderDocumentsTable();
+            renderFhirRecordsPicker();
+            refreshNhcxReadinessBar();
+            setDocFeedback(res.message || 'Document removed from case.', 'success');
+        } catch (err) {
+            setDocFeedback((err && err.message) ? err.message : 'Unable to remove document.', 'danger');
+            if (btnEl) {
+                btnEl.disabled = false;
+                btnEl.innerHTML = '<i class="bi bi-trash"></i>';
+            }
+        }
     }
 
     function toggleFhirRecordsPicker() {
