@@ -2260,10 +2260,11 @@ class NhcxWorkspace extends BaseController
             $add('complaints', 'Chief Complaint', 'clinical', 'At least 1 structured Chief Complaint is required');
         }
 
+        $qAdmDet  = is_array($p['questionnaire']['admission_details_100020'] ?? null) ? $p['questionnaire']['admission_details_100020'] : [];
         $diagCode = trim((string) ($p['icd10_code'] ?? $p['diagnosis_code'] ?? ''));
-        $diagDesc = trim((string) ($p['provisional_diagnosis'] ?? $p['diagnosis'] ?? $p['diagnosis_description'] ?? ''));
+        $diagDesc = trim((string) ($p['provisional_diagnosis'] ?? $p['diagnosis'] ?? $p['diagnosis_description'] ?? ($qAdmDet['provisional_diagnosis'] ?? '')));
         if ($diagCode === '' && $diagDesc === '') {
-            $add('icd10_code', 'ICD-10 Diagnosis', 'clinical', 'At least 1 ICD-10 diagnosis is required');
+            $add('icd10_code', 'Provisional / ICD-10 Diagnosis', 'clinical', 'Enter Provisional Diagnosis in Step 2 → Admission Details');
         }
 
         $lines = is_array($p['lines'] ?? null) ? $p['lines'] : (is_array($p['procedures'] ?? null) ? $p['procedures'] : []);

@@ -3394,6 +3394,12 @@ $nhcxCsrfHash            = csrf_hash();
                 };
             }),
             questionnaire: collectQuestionnaire(),
+            provisional_diagnosis: (document.getElementById('nhcxQProvDiag') ? document.getElementById('nhcxQProvDiag').value.trim() : ''),
+            icd10_code: (function () {
+                var v = document.getElementById('nhcxQProvDiag') ? document.getElementById('nhcxQProvDiag').value.trim() : '';
+                var m = v.match(/\[([A-Z][0-9A-Z\.]{1,8})\]/i);
+                return m ? m[1].toUpperCase() : '';
+            })(),
             patient_declaration_signed: document.getElementById('nhcxPatientDeclaration').checked,
             doctor_declaration_signed: document.getElementById('nhcxDoctorDeclaration').checked
         };
@@ -3464,7 +3470,7 @@ $nhcxCsrfHash            = csrf_hash();
         doctor_reg_no: { step: 1, elId: 'nhcxDoctorRegNo' },
         doctor_qual: { step: 1, elId: 'nhcxDoctorQual' },
         complaints: { step: 1, elId: 'nhcxComplaintSearchInput' },
-        icd10_code: { step: 2, elId: 'nhcxDiagSearchInput' },
+        icd10_code: { step: 2, elId: 'nhcxQProvDiag' },
         procedures: { step: 2, elId: 'nhcxPkgComboInput' },
         documents: { step: 2, elId: 'nhcxDocFile' }
     };
@@ -3528,6 +3534,10 @@ $nhcxCsrfHash            = csrf_hash();
         // Complaints
         var effComplaints = getEffectiveComplaints();
         if (!effComplaints.length) add('complaints', 'Chief Complaint', 'At least 1 structured complaint required');
+
+        // Provisional / ICD-10 Diagnosis
+        var provDiag = document.getElementById('nhcxQProvDiag') ? document.getElementById('nhcxQProvDiag').value.trim() : '';
+        if (!provDiag) add('icd10_code', 'Provisional / ICD-10 Diagnosis', 'Enter diagnosis in Step 2 → Admission Details');
 
         // Procedures
         var validProcs = (state.procedures || []).filter(function (p) {
