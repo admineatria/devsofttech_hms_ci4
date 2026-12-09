@@ -3936,7 +3936,8 @@ $nhcxCsrfHash            = csrf_hash();
             var disDate = (document.getElementById('nhcxDischargeDate').value || '').trim();
             var disMode = (document.getElementById('nhcxDischargeType').value || '').trim().toLowerCase();
             var disStage = (document.getElementById('nhcxTreatmentStageAtDischarge').value || '').trim();
-            var todayIso = new Date().toISOString().slice(0, 10);
+            var nowLocal = new Date();
+            var todayIso = nowLocal.getFullYear() + '-' + String(nowLocal.getMonth() + 1).padStart(2, '0') + '-' + String(nowLocal.getDate()).padStart(2, '0');
 
             if (!/^\d{4}-\d{2}-\d{2}$/.test(disDate)) {
                 add('discharge_date', 'Discharge Date', 'Required');

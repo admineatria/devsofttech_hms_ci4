@@ -3163,7 +3163,7 @@ class NhcxWorkspace extends BaseController
         // Stage 3 — Final Claim specific checks
         if ($mode === 'claim') {
             $disDate = trim((string) ($p['discharge_date'] ?? ''));
-            $today   = date('Y-m-d');
+            $today   = (new \DateTimeImmutable('now', new \DateTimeZone('Asia/Kolkata')))->format('Y-m-d');
             if (! preg_match('/^\d{4}-\d{2}-\d{2}$/', $disDate)) {
                 $add('discharge_date', 'Discharge Date', 'discharge', 'Valid discharge date (YYYY-MM-DD) is required');
             } else {
