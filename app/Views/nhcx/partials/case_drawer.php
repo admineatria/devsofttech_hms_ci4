@@ -340,6 +340,26 @@ $caseApiBaseUrl = base_url('nhcx/api/case');
             : '<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle"><i class="bi bi-exclamation-circle me-1"></i>KYC Pending</span>';
 
         var html = '';
+
+        // Next-Step Guidance Strip (Item #5)
+        var stLbl = (statusBadge && statusBadge.label) ? String(statusBadge.label) : String(pickVal(sources, ['status', 'stage']) || 'Active');
+        var openedAt = pickVal(sources, ['created_at', 'claim.created_at']);
+        var stLower = stLbl.toLowerCase();
+        var nextHint = 'Monitor payer response or click Refresh';
+        if (stLower.indexOf('draft') !== -1 || stLower.indexOf('eligible') !== -1) nextHint = 'Complete Pre-Authorisation dossier & send over NHCX';
+        else if (stLower.indexOf('quer') !== -1) nextHint = 'Open Answer Query to upload requested documents & reply';
+        else if (stLower.indexOf('pre-auth approved') !== -1) nextHint = 'Admit patient (Org Case) or raise Enhancement; after discharge, submit Final Claim';
+        else if (stLower.indexOf('submit') !== -1 || stLower.indexOf('review') !== -1) nextHint = 'With the payer — awaiting adjudication';
+        else if (stLower.indexOf('initiat') !== -1) nextHint = 'Payment initiated by insurer — awaiting bank UTR confirmation';
+        else if (stLower.indexOf('settl') !== -1 || stLower.indexOf('paid') !== -1) nextHint = 'UTR received — post insurer settlement & close Org Case';
+
+        html += '<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 px-3 py-2 mb-3 rounded-3 border bg-light small">' +
+            '<div class="d-flex flex-wrap align-items-center gap-2">' +
+                (statusBadge ? renderBadge(statusBadge) : '<span class="badge bg-primary">' + esc(stLbl) + '</span>') +
+                (openedAt ? '<span class="text-muted">Opened ' + esc(openedAt) + '</span>' : '') +
+            '</div>' +
+            '<div class="text-end"><span class="text-muted fw-semibold me-1">Next:</span><span class="fw-semibold text-dark">' + esc(nextHint) + '</span></div>' +
+        '</div>';
         html += '<div class="nhcx-drawer-section">' +
             '<div class="nhcx-drawer-section-hdr">' +
                 '<span><i class="bi bi-person-vcard me-1 text-primary"></i>Patient &amp; KYC Details</span>' +

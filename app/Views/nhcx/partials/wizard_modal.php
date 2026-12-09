@@ -261,6 +261,18 @@ $nhcxCsrfHash            = csrf_hash();
                 <!-- Global Alert Banner inside Modal -->
                 <div id="nhcxWizardAlert" class="alert d-none py-2 px-3 mb-3 small" role="alert"></div>
 
+                <!-- Compact Next-Step Guidance Strip (Item #5) -->
+                <div id="nhcxWizardNextStrip" class="d-none d-flex flex-wrap align-items-center justify-content-between gap-2 px-3 py-2 mb-3 rounded-3 border bg-light small">
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        <span class="badge bg-primary-subtle text-primary-emphasis border border-primary-subtle" id="nhcxNextStageBadge">PREAUTH</span>
+                        <span class="text-muted" id="nhcxNextOpenedAt"></span>
+                    </div>
+                    <div class="d-flex align-items-center gap-2">
+                        <span class="text-muted fw-semibold">Next:</span>
+                        <span class="badge bg-dark text-white" id="nhcxNextActionText">Complete dossier &amp; submit</span>
+                    </div>
+                </div>
+
                 <!-- Dynamic NHCX Readiness Checklist Bar -->
                 <div id="nhcxReadinessBar" class="border rounded-3 px-3 py-2 mb-3 small d-none">
                     <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
@@ -524,7 +536,7 @@ $nhcxCsrfHash            = csrf_hash();
                             </div>
                             <div class="card-body">
                                 <div class="row g-2">
-                                    <div class="col-md-4">
+                                    <div class="col-md-3">
                                         <label class="form-label small fw-semibold mb-1" for="nhcxAdmissionType">Admission Type</label>
                                         <select class="form-select form-select-sm" id="nhcxAdmissionType">
                                             <option value="">-- Select --</option>
@@ -535,11 +547,26 @@ $nhcxCsrfHash            = csrf_hash();
                                             <option value="Maternity">Maternity</option>
                                         </select>
                                     </div>
-                                    <div class="col-md-4">
+                                    <div class="col-md-3">
+                                        <label class="form-label small fw-semibold mb-1" for="nhcxRoomType">Room Type</label>
+                                        <select class="form-select form-select-sm" id="nhcxRoomType">
+                                            <option value="">-- Select Room --</option>
+                                            <option value="General Ward">General Ward</option>
+                                            <option value="Semi-Private">Semi-Private</option>
+                                            <option value="Private Room">Private Room</option>
+                                            <option value="Deluxe">Deluxe / Suite</option>
+                                            <option value="ICU">ICU</option>
+                                            <option value="PICU">PICU</option>
+                                            <option value="NICU">NICU</option>
+                                            <option value="HDU">HDU</option>
+                                            <option value="Day Care">Day Care</option>
+                                        </select>
+                                    </div>
+                                    <div class="col-md-3">
                                         <label class="form-label small fw-semibold mb-1" for="nhcxAdmissionDate">Admission Date</label>
                                         <input type="date" class="form-control form-control-sm" id="nhcxAdmissionDate">
                                     </div>
-                                    <div class="col-md-4">
+                                    <div class="col-md-3">
                                         <label class="form-label small fw-semibold mb-1" for="nhcxExpectedTime">Expected Time / Stay</label>
                                         <div class="nhcx-ac-wrap">
                                             <input type="text" class="form-control form-control-sm" id="nhcxExpectedTime" placeholder="e.g. 3 Days or 10:00" autocomplete="off">
@@ -895,11 +922,12 @@ $nhcxCsrfHash            = csrf_hash();
                                     </h6>
                                     <div class="row g-2">
                                         <div class="col-md-6">
-                                            <label class="form-label small fw-semibold mb-1" for="nhcxQProvDiag">Provisional Diagnosis</label>
+                                            <label class="form-label small fw-semibold mb-1" for="nhcxQProvDiag">Provisional Diagnosis (ICD-10)</label>
                                             <div class="nhcx-ac-wrap">
-                                                <input type="text" class="form-control form-control-sm" id="nhcxQProvDiag" autocomplete="off">
+                                                <input type="text" class="form-control form-control-sm" id="nhcxQProvDiag" autocomplete="off" placeholder="Search ICD-10 / disease name...">
                                                 <div id="nhcxDiagAcResults" class="nhcx-ac-list d-none"></div>
                                             </div>
+                                            <div id="nhcxDiagCodeSubtitle" class="small text-muted mt-1 d-none" style="font-size:11.5px;"></div>
                                         </div>
                                         <div class="col-md-3">
                                             <label class="form-label small fw-semibold mb-1" for="nhcxQProposedLine">Proposed Line of Treatment</label>
@@ -2025,18 +2053,19 @@ $nhcxCsrfHash            = csrf_hash();
             var formTitle = form.form_title || form.title || form.name || ('Procedure Questionnaire #' + (i + 1));
             var formCode = String(form.form_id || form.code || form.id || ('form_' + i));
             var fields = form.fields || form.questions || form.items || [];
+            var collapseId = 'nhcxStgCollapse_' + i;
+            var expandDefault = (formsToRender.length === 1);
 
-            html += '<div class="mb-3 p-2 border rounded bg-light-subtle">'
-                + '<h6 class="fw-bold text-primary small text-uppercase mb-2">'
-                + '<i class="bi bi-ui-checks me-1"></i>' + esc(formTitle)
-                + (formCode ? ' [' + esc(formCode) + ']' : '')
-                + '</h6><div class="row g-2">';
+            var answeredCnt = 0;
+            var reqMissingCnt = 0;
+            var fieldsHtml = '';
 
             for (var j = 0; j < fields.length; j++) {
                 var f = fields[j] || {};
                 var fKey = String(f.key || f.name || f.code || f.id || f.linkId || (j + 1));
                 var fLabel = f.label || f.text || f.question || fKey;
                 var fType = String(f.type || 'text').toLowerCase();
+                var fReq = Boolean(f.required === true || f.required === 1 || f.required === '1' || f.mandatory === true);
                 var savedVal = '';
                 if (vals[formCode] && vals[formCode][fKey] !== undefined) {
                     savedVal = vals[formCode][fKey];
@@ -2052,35 +2081,60 @@ $nhcxCsrfHash            = csrf_hash();
                     savedVal = f.value;
                 }
 
-                html += '<div class="col-md-4">'
-                    + '<label class="form-label small fw-semibold mb-1">' + esc(fLabel) + '</label>';
+                var hasVal = (fType === 'checkbox' || fType === 'boolean')
+                    ? (savedVal === true || savedVal === 'true' || savedVal === 1 || savedVal === '1' || savedVal === 'yes')
+                    : (String(savedVal || '').trim() !== '');
+                if (hasVal) answeredCnt++;
+                else if (fReq) reqMissingCnt++;
+
+                fieldsHtml += '<div class="col-md-4">'
+                    + '<label class="form-label small fw-semibold mb-1">' + esc(fLabel) + (fReq ? ' <span class="text-danger">*</span>' : '') + '</label>';
 
                 if (fType === 'select' && Array.isArray(f.options)) {
-                    html += '<select class="form-select form-select-sm nhcx-dyn-q" data-form-code="' + esc(formCode) + '" data-field-key="' + esc(fKey) + '">'
+                    fieldsHtml += '<select class="form-select form-select-sm nhcx-dyn-q" data-form-code="' + esc(formCode) + '" data-field-key="' + esc(fKey) + '" data-req="' + (fReq ? '1' : '0') + '">'
                         + '<option value="">-- Select --</option>';
                     for (var o = 0; o < f.options.length; o++) {
                         var opt = f.options[o];
                         var ov = typeof opt === 'object' ? (opt.value !== undefined ? opt.value : opt.label) : opt;
                         var ol = typeof opt === 'object' ? (opt.label !== undefined ? opt.label : opt.value) : opt;
-                        html += '<option value="' + esc(ov) + '"' + (String(savedVal) === String(ov) ? ' selected' : '') + '>' + esc(ol) + '</option>';
+                        fieldsHtml += '<option value="' + esc(ov) + '"' + (String(savedVal) === String(ov) ? ' selected' : '') + '>' + esc(ol) + '</option>';
                     }
-                    html += '</select>';
+                    fieldsHtml += '</select>';
                 } else if (fType === 'textarea') {
-                    html += '<textarea rows="2" class="form-control form-control-sm nhcx-dyn-q" data-form-code="' + esc(formCode) + '" data-field-key="' + esc(fKey) + '">' + esc(savedVal) + '</textarea>';
+                    fieldsHtml += '<textarea rows="2" class="form-control form-control-sm nhcx-dyn-q" data-form-code="' + esc(formCode) + '" data-field-key="' + esc(fKey) + '" data-req="' + (fReq ? '1' : '0') + '">' + esc(savedVal) + '</textarea>';
                 } else if (fType === 'checkbox' || fType === 'boolean') {
-                    var checked = savedVal === true || savedVal === 'true' || savedVal === 1 || savedVal === '1' || savedVal === 'yes';
-                    html += '<div class="form-check form-switch mt-1">'
-                        + '<input type="checkbox" class="form-check-input nhcx-dyn-q" data-form-code="' + esc(formCode) + '" data-field-key="' + esc(fKey) + '"' + (checked ? ' checked' : '') + '>'
+                    fieldsHtml += '<div class="form-check form-switch mt-1">'
+                        + '<input type="checkbox" class="form-check-input nhcx-dyn-q" data-form-code="' + esc(formCode) + '" data-field-key="' + esc(fKey) + '" data-req="' + (fReq ? '1' : '0') + '"' + (hasVal ? ' checked' : '') + '>'
                         + '</div>';
                 } else {
                     var inputType = (fType === 'number' || fType === 'date') ? fType : 'text';
-                    html += '<input type="' + inputType + '" class="form-control form-control-sm nhcx-dyn-q" data-form-code="' + esc(formCode) + '" data-field-key="' + esc(fKey) + '" value="' + esc(savedVal) + '">';
+                    fieldsHtml += '<input type="' + inputType + '" class="form-control form-control-sm nhcx-dyn-q" data-form-code="' + esc(formCode) + '" data-field-key="' + esc(fKey) + '" data-req="' + (fReq ? '1' : '0') + '" value="' + esc(savedVal) + '">';
                 }
 
-                html += '</div>';
+                fieldsHtml += '</div>';
             }
 
-            html += '</div></div>';
+            var progressText = answeredCnt + '/' + fields.length + ' answered' + (reqMissingCnt > 0 ? (', ' + reqMissingCnt + ' required missing') : (fields.length > 0 && answeredCnt === fields.length ? ' ✓' : ''));
+            var progressCls = (fields.length > 0 && answeredCnt === fields.length && reqMissingCnt === 0)
+                ? 'text-success fw-semibold'
+                : (reqMissingCnt > 0 ? 'text-warning-emphasis fw-semibold' : 'text-muted');
+
+            html += '<div class="card border mb-2 nhcx-stg-card" data-stg-card="' + esc(formCode) + '">'
+                + '<div class="card-header bg-white py-2 px-3 d-flex flex-wrap justify-content-between align-items-center gap-2" role="button" data-bs-toggle="collapse" data-bs-target="#' + collapseId + '" aria-expanded="' + (expandDefault ? 'true' : 'false') + '">'
+                    + '<div class="d-flex align-items-center gap-2">'
+                        + '<i class="bi bi-ui-checks text-primary"></i>'
+                        + '<span class="fw-bold small text-dark">' + esc(formTitle) + '</span>'
+                        + '<span class="badge bg-light text-muted border fw-normal" style="font-size:10.5px;">if it applies</span>'
+                    + '</div>'
+                    + '<div class="d-flex align-items-center gap-2">'
+                        + '<span class="small nhcx-stg-counter ' + progressCls + '" style="font-size:11.5px;">' + esc(progressText) + '</span>'
+                        + '<i class="bi bi-chevron-down small text-muted"></i>'
+                    + '</div>'
+                + '</div>'
+                + '<div id="' + collapseId + '" class="collapse' + (expandDefault ? ' show' : '') + '">'
+                    + '<div class="card-body bg-light-subtle p-2"><div class="row g-2">' + fieldsHtml + '</div></div>'
+                + '</div>'
+            + '</div>';
         }
 
         container.innerHTML = html;
@@ -2808,6 +2862,10 @@ $nhcxCsrfHash            = csrf_hash();
             document.getElementById('nhcxAdmissionType'),
             pickFrom(sources, ['clinical_flags.admission_type', 'admission_type', 'admission.admission_type'], '')
         );
+        setSelectValueCaseInsensitive(
+            document.getElementById('nhcxRoomType'),
+            pickFrom(sources, ['clinical_flags.room_type', 'room_type', 'claim.room_type', 'admission.room_type'], '')
+        );
         document.getElementById('nhcxAdmissionDate').value = normalizeDate(pickFrom(sources, ['claim.admission_date', 'admission_date', 'expected_admission_date', 'admission_state_date', 'admission.admission_date'], ''));
         document.getElementById('nhcxExpectedTime').value = pickFrom(sources, ['clinical_flags.expected_time', 'expected_time', 'expected_los', 'admission.expected_time'], '');
 
@@ -3029,6 +3087,8 @@ $nhcxCsrfHash            = csrf_hash();
         if (!document.getElementById('nhcxQBmi').value) recalcBmi();
 
         document.getElementById('nhcxQProvDiag').value = pick(ad, ['provisional_diagnosis'], '');
+        updateDiagCodeSubtitle();
+        updateWizardNextStrip(snap);
         setSelectValueCaseInsensitive(document.getElementById('nhcxQProposedLine'), pick(ad, ['proposed_treatment'], ''));
         document.getElementById('nhcxQExpectedLos').value = pick(ad, ['expected_los'], '');
         document.getElementById('nhcxQPastHistory').value = pick(ad, ['past_medical_history'], '');
@@ -3371,6 +3431,7 @@ $nhcxCsrfHash            = csrf_hash();
             patient_mobile: document.getElementById('nhcxPatientMobile').value.trim(),
             patient_address: document.getElementById('nhcxPatientAddress').value.trim(),
             admission_type: document.getElementById('nhcxAdmissionType').value,
+            room_type: document.getElementById('nhcxRoomType') ? document.getElementById('nhcxRoomType').value : '',
             admission_date: document.getElementById('nhcxAdmissionDate').value,
             expected_time: document.getElementById('nhcxExpectedTime').value.trim(),
             doctor_name: document.getElementById('nhcxDoctorName').value.trim(),
@@ -4050,6 +4111,78 @@ $nhcxCsrfHash            = csrf_hash();
             renderDynamicForms();
         }
     });
+
+    function updateDiagCodeSubtitle() {
+        var inp = document.getElementById('nhcxQProvDiag');
+        var sub = document.getElementById('nhcxDiagCodeSubtitle');
+        if (!inp || !sub) return;
+        var val = (inp.value || '').trim();
+        if (!val) {
+            sub.classList.add('d-none');
+            sub.innerHTML = '';
+            return;
+        }
+        var icdMatch = val.match(/\[([A-Z][0-9A-Z\.]{1,8})\]/i);
+        var snomedMatch = val.match(/SNOMED[:\s#]*(\d{5,18})/i);
+        var cleanDesc = val.replace(/\[[^\]]+\]/g, '').trim();
+        var parts = [];
+        if (icdMatch) parts.push('<span class="badge bg-primary-subtle text-primary-emphasis border border-primary-subtle font-monospace">ICD-10 ' + esc(icdMatch[1].toUpperCase()) + '</span>');
+        if (snomedMatch) parts.push('<span class="badge bg-info-subtle text-info-emphasis border border-info-subtle font-monospace">SNOMED ' + esc(snomedMatch[1]) + '</span>');
+        if (parts.length) {
+            sub.innerHTML = parts.join(' &middot; ') + (cleanDesc ? (' <span class="text-muted">(' + esc(cleanDesc) + ')</span>') : '');
+            sub.classList.remove('d-none');
+        } else {
+            sub.classList.add('d-none');
+        }
+    }
+
+    function updateWizardNextStrip(snap) {
+        var strip = document.getElementById('nhcxWizardNextStrip');
+        var stBadge = document.getElementById('nhcxNextStageBadge');
+        var openedEl = document.getElementById('nhcxNextOpenedAt');
+        var nextEl = document.getElementById('nhcxNextActionText');
+        if (!strip || !stBadge || !nextEl) return;
+        var modeLabel = state.mode === 'claim' ? 'Final Claim' : (state.mode === 'enhancement' ? 'Enhancement' : (state.mode === 'query_reply' ? 'Query Reply' : 'Pre-Authorisation'));
+        var statusLbl = (snap && snap.status_badge && snap.status_badge.label) ? snap.status_badge.label : 'Drafted';
+        stBadge.textContent = modeLabel + ': ' + statusLbl;
+        var opened = (snap && snap.claim && snap.claim.created_at) ? ('Opened ' + snap.claim.created_at) : '';
+        if (openedEl) openedEl.textContent = opened;
+        var nextText = 'Complete required fields & Send over NHCX';
+        if (state.mode === 'query_reply') nextText = 'Attach requested documents & send query response';
+        else if (state.mode === 'claim') nextText = 'Verify Discharge Summary + Final Bill & Submit Claim';
+        else if (state.mode === 'enhancement') nextText = 'Add additional procedures/days & Submit Enhancement';
+        else if (state.preauthVerified !== true) nextText = 'Complete ABDM M1 KYC, then send Pre-Authorisation';
+        nextEl.textContent = nextText;
+        strip.classList.remove('d-none');
+    }
+
+    function updateStgCardCounters() {
+        document.querySelectorAll('#nhcxDynamicFormsContainer .nhcx-stg-card').forEach(function (card) {
+            var inputs = card.querySelectorAll('.nhcx-dyn-q');
+            var total = inputs.length;
+            var answered = 0;
+            var reqMissing = 0;
+            inputs.forEach(function (inp) {
+                var isReq = inp.getAttribute('data-req') === '1';
+                var hasVal = inp.type === 'checkbox' ? inp.checked : (String(inp.value || '').trim() !== '');
+                if (hasVal) answered++;
+                else if (isReq) reqMissing++;
+            });
+            var cntEl = card.querySelector('.nhcx-stg-counter');
+            if (cntEl) {
+                cntEl.textContent = answered + '/' + total + ' answered' + (reqMissing > 0 ? (', ' + reqMissing + ' required missing') : (total > 0 && answered === total ? ' ✓' : ''));
+                cntEl.className = 'small nhcx-stg-counter ' + ((total > 0 && answered === total && reqMissing === 0) ? 'text-success fw-semibold' : (reqMissing > 0 ? 'text-warning-emphasis fw-semibold' : 'text-muted'));
+            }
+        });
+    }
+
+    document.getElementById('nhcxDynamicFormsContainer').addEventListener('input', updateStgCardCounters);
+    document.getElementById('nhcxDynamicFormsContainer').addEventListener('change', updateStgCardCounters);
+    var provDiagInpEl = document.getElementById('nhcxQProvDiag');
+    if (provDiagInpEl) {
+        provDiagInpEl.addEventListener('input', updateDiagCodeSubtitle);
+        provDiagInpEl.addEventListener('change', updateDiagCodeSubtitle);
+    }
 
     document.getElementById('nhcxDynamicFormsContainer').addEventListener('click', function (e) {
         var toggleBtn = e.target.closest('#nhcxBtnToggleAllStg');
