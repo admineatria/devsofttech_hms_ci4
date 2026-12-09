@@ -2912,19 +2912,43 @@ class NhcxWorkspace extends BaseController
 
             $ipdByCodeCache  = [];
             $patientIdCache  = [];
-            $uhidByPidCache  = [];
+            $patientBasicsCache = [];
 
-            $findUhidByPid = function (int $pid) use (&$uhidByPidCache, $hasPatientMaster, $pmHasId, $pmHasUhid): string {
-                if ($pid <= 0 || ! $hasPatientMaster || ! $pmHasId || ! $pmHasUhid) {
-                    return '';
+            $findPatientBasicsByPid = function (int $pid) use (&$patientBasicsCache, $hasPatientMaster, $pmHasId, $pmHasUhid, $pmHasName, $pmAbhaCols): array {
+                if ($pid <= 0 || ! $hasPatientMaster || ! $pmHasId) {
+                    return ['uhid' => '', 'name' => '', 'abha' => ''];
                 }
-                if (array_key_exists($pid, $uhidByPidCache)) {
-                    return $uhidByPidCache[$pid];
+                if (array_key_exists($pid, $patientBasicsCache)) {
+                    return $patientBasicsCache[$pid];
                 }
-                $pRow = $this->db->table('patient_master')->select('p_code')->where('id', $pid)->limit(1)->get()->getRowArray();
-                $uhidByPidCache[$pid] = trim((string) ($pRow['p_code'] ?? ''));
+                $cols = ['id'];
+                if ($pmHasUhid) {
+                    $cols[] = 'p_code';
+                }
+                if ($pmHasName) {
+                    $cols[] = 'p_fname';
+                }
+                foreach ($pmAbhaCols as $ac) {
+                    $cols[] = $ac;
+                }
+                $pRow = $this->db->table('patient_master')->select(implode(', ', array_unique($cols)))->where('id', $pid)->limit(1)->get()->getRowArray();
+                $abhaVal = '';
+                if (is_array($pRow)) {
+                    foreach ($pmAbhaCols as $ac) {
+                        $v = trim((string) ($pRow[$ac] ?? ''));
+                        if ($v !== '') {
+                            $abhaVal = $v;
+                            break;
+                        }
+                    }
+                }
+                $patientBasicsCache[$pid] = [
+                    'uhid' => trim((string) ($pRow['p_code'] ?? '')),
+                    'name' => trim((string) ($pRow['p_fname'] ?? '')),
+                    'abha' => $abhaVal,
+                ];
 
-                return $uhidByPidCache[$pid];
+                return $patientBasicsCache[$pid];
             };
 
             $findIpdByCode = function (string $code) use (&$ipdByCodeCache, $ipdSelect, $ipdFieldSet, $hasIpdId): ?array {
@@ -3033,6 +3057,35 @@ class NhcxWorkspace extends BaseController
                     });
                 }
 
+                // Priority 5: match member_id / policy_no in organization_case_master to recover p_id
+                if ($pid <= 0 && $this->db->tableExists('organization_case_master')) {
+                    $memberId = trim((string) ($row['member_id'] ?? $row['pmjay_id'] ?? $row['beneficiary_id'] ?? ''));
+                    $policyNo = trim((string) ($row['policy_no'] ?? $row['policy_number'] ?? ''));
+                    if ($memberId !== '' || $policyNo !== '') {
+                        try {
+                            $ocQb = $this->db->table('organization_case_master')->select('p_id');
+                            $ocQb->groupStart();
+                            if ($memberId !== '') {
+                                $ocQb->where('insurance_no_1', $memberId);
+                            }
+                            if ($policyNo !== '') {
+                                if ($memberId !== '') {
+                                    $ocQb->orWhere('insurance_no', $policyNo);
+                                } else {
+                                    $ocQb->where('insurance_no', $policyNo);
+                                }
+                            }
+                            $ocQb->groupEnd();
+                            $ocRow = $ocQb->orderBy('id', 'DESC')->limit(1)->get()->getRowArray();
+                            if (is_array($ocRow) && ! empty($ocRow['p_id'])) {
+                                $pid = (int) $ocRow['p_id'];
+                            }
+                        } catch (\Throwable $e) {
+                            // Non-fatal
+                        }
+                    }
+                }
+
                 $patientIdCache[$cacheKey] = $pid;
 
                 return $pid;
@@ -3100,16 +3153,25 @@ class NhcxWorkspace extends BaseController
                     }
                 }
 
-                // Backfill authoritative HMIS UHID (patient_master.p_code) into Patient column
+                // Backfill authoritative HMIS UHID, Full Name (p_fname) & ABHA into Patient column
                 if ($pId <= 0 && ! empty($row['hmis_org_case']['p_id'])) {
                     $pId = (int) $row['hmis_org_case']['p_id'];
                 }
                 if ($pId > 0) {
-                    $hmisUhid = $findUhidByPid($pId);
-                    $curUhid  = trim((string) ($row['uhid'] ?? ''));
-                    if ($hmisUhid !== '' && ($curUhid === '' || stripos($curUhid, 'PAT-') === 0)) {
-                        $row['uhid']              = $hmisUhid;
-                        $row['hmis_patient_uhid'] = $hmisUhid;
+                    $basics  = $findPatientBasicsByPid($pId);
+                    $curUhid = trim((string) ($row['uhid'] ?? ''));
+                    if ($basics['uhid'] !== '' && ($curUhid === '' || stripos($curUhid, 'PAT-') === 0)) {
+                        $row['uhid']              = $basics['uhid'];
+                        $row['hmis_patient_uhid'] = $basics['uhid'];
+                    }
+                    $curName = trim((string) ($row['patient_name'] ?? $row['beneficiary_name'] ?? ''));
+                    if ($basics['name'] !== '' && ($curName === '' || stripos($curName, 'unknown') === 0)) {
+                        $row['patient_name']     = $basics['name'];
+                        $row['beneficiary_name'] = $basics['name'];
+                    }
+                    $curAbha = trim((string) ($row['abha_number'] ?? ''));
+                    if ($basics['abha'] !== '' && $curAbha === '') {
+                        $row['abha_number'] = $basics['abha'];
                     }
                 }
 
