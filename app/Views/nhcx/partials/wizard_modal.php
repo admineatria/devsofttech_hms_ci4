@@ -307,6 +307,17 @@ $nhcxCsrfHash            = csrf_hash();
 
                 <!-- Wizard Form Body -->
                 <div id="nhcxWizardContent" class="d-none">
+                    <!-- Pre-Auth Read-Only Protection Banner (shown in Final Claim mode) -->
+                    <div id="nhcxPreauthLockBar" class="d-none alert alert-warning border-warning-subtle py-2 px-3 mb-3 d-flex flex-wrap align-items-center justify-content-between gap-2 small">
+                        <div>
+                            <i class="bi bi-lock-fill text-warning-emphasis me-1"></i>
+                            <strong>Pre-Auth Approved Data is Read-Only</strong>
+                            <span class="text-muted ms-1">to prevent accidental changes. Discharge, Final Bill, new Procedures, additional Doctors, and Claim Documents remain editable.</span>
+                        </div>
+                        <button type="button" class="btn btn-sm btn-outline-warning text-dark py-0 px-2" id="nhcxBtnTogglePreauthLock">
+                            <i class="bi bi-unlock me-1"></i>Unlock Pre-Auth Fields
+                        </button>
+                    </div>
 
                     <!-- ===================== STEP 1 ===================== -->
                     <div class="nhcx-step-pane" id="nhcxStepPane1">
@@ -980,10 +991,26 @@ $nhcxCsrfHash            = csrf_hash();
                             <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
                                 <span><i class="bi bi-paperclip text-primary me-2"></i>Procedure Related Documents</span>
                                 <button type="button" class="btn btn-sm btn-outline-info" id="nhcxBtnShareFhir">
-                                    <i class="bi bi-cloud-upload me-1"></i>Share HMIS FHIR R4 Records
+                                    <i class="bi bi-cloud-upload me-1"></i>Share HMIS FHIR R4 Records <i class="bi bi-chevron-down ms-1 small"></i>
                                 </button>
                             </div>
                             <div class="card-body">
+                                <!-- Selectable HMIS FHIR R4 & Clinical Records Picker -->
+                                <div id="nhcxFhirPickerPanel" class="d-none border border-info-subtle rounded p-3 mb-3 bg-info-subtle bg-opacity-10">
+                                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                                        <div class="fw-bold small text-info-emphasis">
+                                            <i class="bi bi-collection-fill me-1"></i>Select HMIS Records to Share with ABDM &amp; NHCX
+                                        </div>
+                                        <button type="button" class="btn-close btn-sm" id="nhcxBtnCloseFhirPicker" aria-label="Close"></button>
+                                    </div>
+                                    <div id="nhcxFhirPickerList" class="row g-2 mb-2"></div>
+                                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 pt-2 border-top border-info-subtle">
+                                        <span class="small text-muted">Selected records will be packaged and attached automatically (FHIR R4 Discharge Summary + IPD Final Bill PDF, etc.).</span>
+                                        <button type="button" class="btn btn-sm btn-info text-white fw-semibold" id="nhcxBtnConfirmShareFhir">
+                                            <i class="bi bi-send-check me-1"></i>Share Selected Records
+                                        </button>
+                                    </div>
+                                </div>
                                 <div id="nhcxDocFeedback" class="alert d-none py-2 px-3 small mb-2"></div>
 
                                 <div class="row g-2 align-items-end mb-3">
@@ -1619,13 +1646,18 @@ $nhcxCsrfHash            = csrf_hash();
         var html = '';
         for (var i = 0; i < state.procedures.length; i++) {
             var p = state.procedures[i];
+            var isLockedProc = (state.mode === 'claim' && state.preauthLocked && Boolean(p._fromPreauth));
+            var roAttr = isLockedProc ? ' readonly style="background-color:#f8fafc;color:#475569;"' : '';
+            var actCell = isLockedProc
+                ? '<span class="badge bg-secondary-subtle text-secondary-emphasis border" title="Submitted in Pre-Auth (click Unlock above to edit)"><i class="bi bi-lock-fill me-1"></i>Pre-Auth</span>'
+                : '<button type="button" class="btn btn-sm btn-outline-danger py-0 px-1 nhcx-btn-rm-proc" title="Remove"><i class="bi bi-trash"></i></button>';
             html += '<tr data-proc-idx="' + i + '">'
-                + '<td><input type="text" class="form-control form-control-sm nhcx-proc-field" data-field="ichi_code" value="' + esc(p.ichi_code || '') + '" placeholder="Code"></td>'
-                + '<td><input type="text" class="form-control form-control-sm nhcx-proc-field" data-field="procedure" value="' + esc(p.procedure || '') + '" placeholder="Procedure name"></td>'
-                + '<td><input type="text" class="form-control form-control-sm nhcx-proc-field" data-field="speciality" value="' + esc(p.speciality || '') + '" placeholder="Speciality"></td>'
-                + '<td><input type="number" min="1" step="1" class="form-control form-control-sm nhcx-proc-field" data-field="days" value="' + esc(p.days !== undefined && p.days !== '' ? p.days : 1) + '"></td>'
-                + '<td><input type="number" min="0" step="0.01" class="form-control form-control-sm text-end nhcx-proc-field" data-field="amount" value="' + esc(p.amount !== undefined && p.amount !== '' ? p.amount : 0) + '"></td>'
-                + '<td class="text-center"><button type="button" class="btn btn-sm btn-outline-danger py-0 px-1 nhcx-btn-rm-proc" title="Remove"><i class="bi bi-trash"></i></button></td>'
+                + '<td><input type="text" class="form-control form-control-sm nhcx-proc-field" data-field="ichi_code" value="' + esc(p.ichi_code || '') + '" placeholder="Code"' + roAttr + '></td>'
+                + '<td><input type="text" class="form-control form-control-sm nhcx-proc-field" data-field="procedure" value="' + esc(p.procedure || '') + '" placeholder="Procedure name"' + roAttr + '></td>'
+                + '<td><input type="text" class="form-control form-control-sm nhcx-proc-field" data-field="speciality" value="' + esc(p.speciality || '') + '" placeholder="Speciality"' + roAttr + '></td>'
+                + '<td><input type="number" min="1" step="1" class="form-control form-control-sm nhcx-proc-field" data-field="days" value="' + esc(p.days !== undefined && p.days !== '' ? p.days : 1) + '"' + roAttr + '></td>'
+                + '<td><input type="number" min="0" step="0.01" class="form-control form-control-sm text-end nhcx-proc-field" data-field="amount" value="' + esc(p.amount !== undefined && p.amount !== '' ? p.amount : 0) + '"' + roAttr + '></td>'
+                + '<td class="text-center text-nowrap">' + actCell + '</td>'
                 + '</tr>';
         }
         tbody.innerHTML = html;
@@ -2334,18 +2366,21 @@ $nhcxCsrfHash            = csrf_hash();
         for (var i = 0; i < state.complaints.length; i++) {
             var c = state.complaints[i];
             var isEditing = (state.editingComplaintIdx === i);
+            var isLockedComp = (state.mode === 'claim' && state.preauthLocked && Boolean(c._fromPreauth));
+            var cRo = isLockedComp ? ' readonly style="background-color:#f8fafc;color:#475569;"' : '';
             var snomedBadge = c.snomed_code
                 ? '<div class="mt-1"><span class="badge bg-info-subtle text-info-emphasis border" style="font-size:10.5px;">SNOMED: ' + esc(c.snomed_code) + '</span></div>'
                 : '';
+            var cAct = isLockedComp
+                ? '<span class="badge bg-secondary-subtle text-secondary-emphasis border" title="Submitted in Pre-Auth"><i class="bi bi-lock-fill"></i></span>'
+                : '<button type="button" class="btn btn-sm btn-outline-primary py-0 px-1 me-1 nhcx-btn-edit-comp" title="Edit in top bar"><i class="bi bi-pencil"></i></button>'
+                    + '<button type="button" class="btn btn-sm btn-outline-danger py-0 px-1 nhcx-btn-rm-comp" title="Remove">&times;</button>';
             html += '<tr data-comp-idx="' + i + '"' + (isEditing ? ' class="table-primary"' : '') + '>'
-                + '<td><input type="text" class="form-control form-control-sm nhcx-comp-field" data-field="complaint" value="' + esc(c.complaint || '') + '" placeholder="Complaint">' + snomedBadge + '</td>'
-                + '<td><div class="nhcx-ac-wrap"><input type="text" class="form-control form-control-sm nhcx-comp-field nhcx-row-dur-input" data-field="duration" value="' + esc(c.duration || '') + '" placeholder="e.g. 3 Days" autocomplete="off"><div class="nhcx-ac-list nhcx-row-dur-menu d-none"></div></div></td>'
-                + '<td><input type="text" class="form-control form-control-sm nhcx-comp-field nhcx-row-onset-input" data-field="onset" list="nhcxOnsetSuggestions" value="' + esc(c.onset || '') + '" placeholder="Onset"></td>'
-                + '<td><input type="text" class="form-control form-control-sm nhcx-comp-field" data-field="notes" value="' + esc(c.notes || '') + '" placeholder="Notes"></td>'
-                + '<td class="text-center text-nowrap">'
-                + '<button type="button" class="btn btn-sm btn-outline-primary py-0 px-1 me-1 nhcx-btn-edit-comp" title="Edit in top bar"><i class="bi bi-pencil"></i></button>'
-                + '<button type="button" class="btn btn-sm btn-outline-danger py-0 px-1 nhcx-btn-rm-comp" title="Remove">&times;</button>'
-                + '</td>'
+                + '<td><input type="text" class="form-control form-control-sm nhcx-comp-field" data-field="complaint" value="' + esc(c.complaint || '') + '" placeholder="Complaint"' + cRo + '>' + snomedBadge + '</td>'
+                + '<td><div class="nhcx-ac-wrap"><input type="text" class="form-control form-control-sm nhcx-comp-field nhcx-row-dur-input" data-field="duration" value="' + esc(c.duration || '') + '" placeholder="e.g. 3 Days" autocomplete="off"' + cRo + '><div class="nhcx-ac-list nhcx-row-dur-menu d-none"></div></div></td>'
+                + '<td><input type="text" class="form-control form-control-sm nhcx-comp-field nhcx-row-onset-input" data-field="onset" list="nhcxOnsetSuggestions" value="' + esc(c.onset || '') + '" placeholder="Onset"' + cRo + '></td>'
+                + '<td><input type="text" class="form-control form-control-sm nhcx-comp-field" data-field="notes" value="' + esc(c.notes || '') + '" placeholder="Notes"' + cRo + '></td>'
+                + '<td class="text-center text-nowrap">' + cAct + '</td>'
                 + '</tr>';
         }
         tbody.innerHTML = html;
@@ -3029,7 +3064,10 @@ $nhcxCsrfHash            = csrf_hash();
         var parsedComplaints = [];
         for (var ci2 = 0; ci2 < rawComplaints.length; ci2++) {
             var normC = normalizeComplaintItem(rawComplaints[ci2]);
-            if (normC) parsedComplaints.push(normC);
+            if (normC) {
+                normC._fromPreauth = (state.mode === 'claim');
+                parsedComplaints.push(normC);
+            }
         }
         if (!parsedComplaints.length) {
             var legComp = pickFrom(sources, ['clinical_flags.complaint', 'complaint', 'chief_complaint', 'clinical.complaint'], '');
@@ -3077,10 +3115,15 @@ $nhcxCsrfHash            = csrf_hash();
                 procedure: p.procedure || p.item_name || p.name || p.package_name || '',
                 speciality: p.speciality || p.category || p.specialty || '',
                 days: p.days !== undefined ? p.days : (p.quantity !== undefined ? p.quantity : 1),
-                amount: p.amount !== undefined ? p.amount : (p.total_price !== undefined ? p.total_price : (p.unit_price !== undefined ? p.unit_price : (p.rate || p.price || 0)))
+                amount: p.amount !== undefined ? p.amount : (p.total_price !== undefined ? p.total_price : (p.unit_price !== undefined ? p.unit_price : (p.rate || p.price || 0))),
+                _fromPreauth: (state.mode === 'claim')
             };
         });
+        state.availableFhirRecords = (snap.hmis_ipd && Array.isArray(snap.hmis_ipd.available_records)) ? snap.hmis_ipd.available_records : [];
+        state.preauthLocked = (state.mode === 'claim');
         renderProceduresTable();
+        applyPreauthLockState();
+        renderFhirRecordsPicker();
 
         // Questionnaire pre-fill (snap.clinical_flags.questionnaire + snap.questionnaire)
         var q = (snap.clinical_flags && snap.clinical_flags.questionnaire && typeof snap.clinical_flags.questionnaire === 'object')
@@ -3389,14 +3432,117 @@ $nhcxCsrfHash            = csrf_hash();
         }
     }
 
+    function applyPreauthLockState() {
+        var lockBar = document.getElementById('nhcxPreauthLockBar');
+        var toggleBtn = document.getElementById('nhcxBtnTogglePreauthLock');
+        var isClaim = (state.mode === 'claim');
+        if (lockBar) {
+            lockBar.classList.toggle('d-none', !isClaim);
+        }
+        var shouldLock = isClaim && Boolean(state.preauthLocked);
+        if (toggleBtn) {
+            toggleBtn.innerHTML = shouldLock
+                ? '<i class="bi bi-unlock me-1"></i>Unlock Pre-Auth Fields'
+                : '<i class="bi bi-lock me-1"></i>Re-Lock Pre-Auth Fields';
+        }
+
+        // Lock only non-empty pre-auth fields so blank required fields can still be filled
+        var textIds = [
+            'nhcxBeneficiaryName', 'nhcxPatientDob', 'nhcxAbhaNumber', 'nhcxPatientMobile', 'nhcxPatientAddress',
+            'nhcxAdmissionDate', 'nhcxDoctorName', 'nhcxDoctorHprId', 'nhcxDoctorRegNo', 'nhcxDoctorQual'
+        ];
+        textIds.forEach(function (id) {
+            var el = document.getElementById(id);
+            if (!el) return;
+            var hasVal = String(el.value || '').trim() !== '';
+            var lockThis = shouldLock && hasVal;
+            el.readOnly = lockThis;
+            el.style.backgroundColor = lockThis ? '#f8fafc' : '';
+            el.style.color = lockThis ? '#475569' : '';
+        });
+
+        var selectIds = ['nhcxPatientGender', 'nhcxAdmissionType', 'nhcxRoomType', 'nhcxPrimaryDocSelect'];
+        selectIds.forEach(function (id) {
+            var el = document.getElementById(id);
+            if (!el) return;
+            var hasVal = String(el.value || '').trim() !== '';
+            el.disabled = shouldLock && hasVal;
+        });
+
+        var flagIds = ['nhcxFlagAccident', 'nhcxFlagSubstance', 'nhcxFlagMlc', 'nhcxFlagMaternity'];
+        flagIds.forEach(function (id) {
+            var el = document.getElementById(id);
+            if (el) el.disabled = shouldLock;
+        });
+
+        renderProceduresTable();
+        renderComplaintsTable();
+    }
+
+    function renderFhirRecordsPicker() {
+        var listEl = document.getElementById('nhcxFhirPickerList');
+        if (!listEl) return;
+
+        var records = Array.isArray(state.availableFhirRecords) && state.availableFhirRecords.length
+            ? state.availableFhirRecords
+            : [
+                { key: 'discharge_summary', label: 'FHIR R4 Discharge Summary', doc_code: 'MAND0006', detail: 'ABDM FHIR R4 Discharge Summary', available: true, default_checked: true },
+                { key: 'ipd_final_bill', label: 'IPD Final Bill / Invoice', doc_code: 'MAND0005', detail: 'HMIS IPD Final Bill PDF', available: true, default_checked: state.mode === 'claim' },
+                { key: 'lab_reports', label: 'Lab / Pathology Reports Summary', doc_code: 'MAND0015', detail: 'HMIS Lab Investigations', available: true, default_checked: false },
+                { key: 'opd_consult', label: 'OPD Clinical Consultation Summary', doc_code: 'MAND0003', detail: 'HMIS OPD Clinical Note', available: true, default_checked: false }
+            ];
+
+        var docBlob = (Array.isArray(state.documents) ? state.documents : []).map(function (d) {
+            return String((d.doc_code || '') + ' ' + (d.document_type || '') + ' ' + (d.doc_title || '') + ' ' + (d.file_name || '')).toLowerCase();
+        }).join(' | ');
+
+        listEl.innerHTML = records.map(function (r) {
+            var k = String(r.key || '');
+            var isAttached = (k === 'discharge_summary' && /discharge|mand0006/.test(docBlob))
+                || (k === 'ipd_final_bill' && /final.?bill|invoice|mand0005/.test(docBlob))
+                || (k === 'lab_reports' && /lab|path|mand0015/.test(docBlob))
+                || (k === 'opd_consult' && /opd|consult|mand0003/.test(docBlob));
+            var avail = r.available !== false;
+            var checked = avail && !isAttached && Boolean(r.default_checked);
+            return '<div class="col-md-6">' +
+                '<label class="d-flex align-items-start gap-2 p-2 rounded border bg-white h-100 ' + (avail ? '' : 'opacity-50') + '" style="cursor:' + (avail ? 'pointer' : 'not-allowed') + ';">' +
+                    '<input class="form-check-input mt-1 nhcx-fhir-rec-chk" type="checkbox" value="' + esc(k) + '"' + (checked ? ' checked' : '') + (avail ? '' : ' disabled') + '>' +
+                    '<div class="flex-grow-1 small">' +
+                        '<div class="d-flex flex-wrap align-items-center gap-1">' +
+                            '<span class="fw-semibold text-dark">' + esc(r.label || k) + '</span>' +
+                            (r.doc_code ? '<span class="badge bg-light text-dark border" style="font-size:10px;">' + esc(r.doc_code) + '</span>' : '') +
+                            (isAttached ? '<span class="badge bg-success-subtle text-success-emphasis border border-success-subtle" style="font-size:10px;"><i class="bi bi-check2 me-1"></i>Attached</span>' : '') +
+                        '</div>' +
+                        (r.detail ? '<div class="text-muted" style="font-size:11.5px;">' + esc(r.detail) + '</div>' : '') +
+                    '</div>' +
+                '</label>' +
+            '</div>';
+        }).join('');
+    }
+
+    function toggleFhirRecordsPicker() {
+        var panel = document.getElementById('nhcxFhirPickerPanel');
+        if (!panel) return;
+        renderFhirRecordsPicker();
+        panel.classList.toggle('d-none');
+    }
+
     async function handleShareFhirRecords() {
-        var btn = document.getElementById('nhcxBtnShareFhir');
-        btn.disabled = true;
-        setDocFeedback('Packaging and sharing HMIS FHIR R4 records...', 'info');
+        var btn = document.getElementById('nhcxBtnConfirmShareFhir') || document.getElementById('nhcxBtnShareFhir');
+        var checked = [];
+        document.querySelectorAll('.nhcx-fhir-rec-chk:checked').forEach(function (chk) {
+            if (chk.value) checked.push(chk.value);
+        });
+        if (!checked.length) {
+            setDocFeedback('Please select at least one HMIS record to share.', 'warning');
+            return;
+        }
+        if (btn) btn.disabled = true;
+        setDocFeedback('Packaging and sharing selected HMIS records (' + checked.length + ')...', 'info');
         try {
             var res = await apiRequest(CASE_API_BASE + '/' + encodeURIComponent(state.caseId) + '/share-fhir-record', {
                 method: 'POST',
-                json: { stage: state.mode || 'preauth', include_bill: true }
+                json: { stage: state.mode || 'claim', record_types: checked, include_bill: checked.indexOf('ipd_final_bill') !== -1 }
             });
             if (Array.isArray(res.documents)) {
                 state.documents = res.documents;
@@ -3415,21 +3561,15 @@ $nhcxCsrfHash            = csrf_hash();
                     }
                 } catch (_e) {}
             }
-            var sharedList = Array.isArray(res.shared_records) ? res.shared_records : (Array.isArray(res.records) ? res.records : []);
-            var msg = res.message || 'HMIS FHIR R4 clinical records shared successfully.';
-            if (sharedList.length) {
-                var names = sharedList.map(function (r) {
-                    return typeof r === 'string' ? r : (r.title || r.label || r.record_type || r.doc_code || 'FHIR Record');
-                });
-                msg += ' Shared: ' + names.join(', ');
-            }
+            var msg = res.message || 'HMIS FHIR R4 & billing records shared successfully.';
             setDocFeedback(msg, 'success');
-            showToast('FHIR R4 records shared with NHCX.', 'success');
+            showToast('Selected HMIS records shared with NHCX.', 'success');
+            renderFhirRecordsPicker();
             refreshNhcxReadinessBar();
         } catch (err) {
             setDocFeedback(err.message || 'Failed to share HMIS FHIR R4 records.', 'danger');
         } finally {
-            btn.disabled = false;
+            if (btn) btn.disabled = false;
         }
     }
 
@@ -4534,7 +4674,25 @@ $nhcxCsrfHash            = csrf_hash();
     document.getElementById('nhcxQWeight').addEventListener('input', recalcBmi);
 
     document.getElementById('nhcxBtnUploadDoc').addEventListener('click', handleUploadDocument);
-    document.getElementById('nhcxBtnShareFhir').addEventListener('click', handleShareFhirRecords);
+    document.getElementById('nhcxBtnShareFhir').addEventListener('click', toggleFhirRecordsPicker);
+    var btnConfirmShareFhir = document.getElementById('nhcxBtnConfirmShareFhir');
+    if (btnConfirmShareFhir) {
+        btnConfirmShareFhir.addEventListener('click', handleShareFhirRecords);
+    }
+    var btnCloseFhirPicker = document.getElementById('nhcxBtnCloseFhirPicker');
+    if (btnCloseFhirPicker) {
+        btnCloseFhirPicker.addEventListener('click', function () {
+            var p = document.getElementById('nhcxFhirPickerPanel');
+            if (p) p.classList.add('d-none');
+        });
+    }
+    var btnTogglePreauthLock = document.getElementById('nhcxBtnTogglePreauthLock');
+    if (btnTogglePreauthLock) {
+        btnTogglePreauthLock.addEventListener('click', function () {
+            state.preauthLocked = !state.preauthLocked;
+            applyPreauthLockState();
+        });
+    }
 
     // Item #6: Check Procedure Set with Payer (NHCX Pre-Determination)
     async function handleCheckPredetermination() {
@@ -4687,6 +4845,12 @@ $nhcxCsrfHash            = csrf_hash();
             predetBox.className = 'd-none mt-2';
             predetBox.innerHTML = '';
         }
+        var fhirPickerPanel = document.getElementById('nhcxFhirPickerPanel');
+        if (fhirPickerPanel) {
+            fhirPickerPanel.classList.add('d-none');
+        }
+        state.preauthLocked = (state.mode === 'claim');
+        state.availableFhirRecords = [];
 
         document.getElementById('nhcxWizardLoader').classList.remove('d-none');
         document.getElementById('nhcxWizardContent').classList.add('d-none');

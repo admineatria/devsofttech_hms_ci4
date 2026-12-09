@@ -2182,7 +2182,11 @@ class NhcxWorkspace extends BaseController
 
     /**
      * Route: POST nhcx/api/case/(:segment)/share-fhir-record
-     * Proxies: POST /api/v3/nhcx/case/{id}/share-fhir-record
+     * Shares selected HMIS FHIR R4 / Clinical / Billing records to ABDM & NHCX:
+     *   - discharge_summary -> Bridge POST /api/v3/nhcx/case/{id}/share-fhir-record (FHIR_DischargeSummary / MAND0006)
+     *   - ipd_final_bill    -> Generates HMIS IPD Final Bill PDF & uploads to Bridge as FINAL_BILL (MAND0005)
+     *   - lab_reports       -> Generates HMIS Lab Investigation Summary PDF & uploads as LAB_REPORT (MAND0015)
+     *   - opd_consult       -> Generates HMIS OPD Clinical Summary PDF & uploads as CLINICAL_NOTES (MAND0003)
      */
     public function shareFhirRecord(string $id): ResponseInterface
     {
@@ -2197,8 +2201,371 @@ class NhcxWorkspace extends BaseController
         }
 
         $payload = $this->readRequestPayload();
+        $rawTypes = $payload['record_types'] ?? null;
+        if (! is_array($rawTypes) || $rawTypes === []) {
+            $recordTypes = ['discharge_summary'];
+        } else {
+            $recordTypes = array_values(array_unique(array_map(static fn($v) => strtolower(trim((string) $v)), $rawTypes)));
+        }
 
-        return $this->proxyJsonRequest('POST', '/api/v3/nhcx/case/' . $encodedId . '/share-fhir-record', $payload);
+        $stage = strtolower(trim((string) ($payload['stage'] ?? $payload['mode'] ?? 'claim')));
+        if ($stage === '') {
+            $stage = 'claim';
+        }
+
+        $sharedRecords = [];
+        $errors        = [];
+
+        // 1. Discharge Summary (FHIR R4 via Bridge)
+        if (in_array('discharge_summary', $recordTypes, true)) {
+            $dsResp = $this->proxyJsonRequest('POST', '/api/v3/nhcx/case/' . $encodedId . '/share-fhir-record', $payload);
+            $dsBody = json_decode((string) $dsResp->getBody(), true);
+            if ($dsResp->getStatusCode() >= 200 && $dsResp->getStatusCode() < 300 && (! is_array($dsBody) || ($dsBody['status'] ?? '') !== 'error')) {
+                $sharedRecords[] = [
+                    'type'    => 'discharge_summary',
+                    'label'   => 'FHIR R4 Discharge Summary (MAND0006)',
+                    'message' => is_array($dsBody) ? (string) ($dsBody['message'] ?? 'Shared & linked to ABDM') : 'Shared',
+                ];
+            } else {
+                $errors[] = 'Discharge Summary: ' . (is_array($dsBody) ? (string) ($dsBody['message'] ?? ('HTTP ' . $dsResp->getStatusCode())) : ('HTTP ' . $dsResp->getStatusCode()));
+            }
+        }
+
+        // Resolve HMIS IPD + Patient context for PDF attachments (IPD Final Bill / Lab / OPD)
+        $needsHmisAttach = array_intersect(['ipd_final_bill', 'lab_reports', 'opd_consult'], $recordTypes) !== [];
+        if ($needsHmisAttach) {
+            $snapResp = $this->proxyJsonRequest('GET', '/api/v3/nhcx/case/' . $encodedId . '/snapshot');
+            $snapDecoded = $snapResp->getStatusCode() === 200 ? (json_decode((string) $snapResp->getBody(), true) ?: []) : [];
+            if (is_array($snapDecoded) && $snapDecoded !== []) {
+                $snapDecoded = $this->enrichSnapshotWithHmisPatient($snapDecoded);
+                $snapDecoded = $this->attachHmisOrgCaseToSnapshot($snapDecoded, $id);
+                $snapDecoded = $this->attachHmisIpdToSnapshot($snapDecoded, $id);
+            }
+            $snap = is_array($snapDecoded['snapshot'] ?? null)
+                ? $snapDecoded['snapshot']
+                : (is_array($snapDecoded['data'] ?? null) ? $snapDecoded['data'] : $snapDecoded);
+            $hmisIpd = is_array($snap['hmis_ipd'] ?? null) ? $snap['hmis_ipd'] : [];
+            $hmisPat = is_array($snap['hmis_patient'] ?? null) ? $snap['hmis_patient'] : [];
+
+            if (in_array('ipd_final_bill', $recordTypes, true)) {
+                $res = $this->generateAndUploadIpdBillPdf($encodedId, $hmisIpd, $hmisPat, $stage);
+                if ($res['ok']) {
+                    $sharedRecords[] = [
+                        'type'    => 'ipd_final_bill',
+                        'label'   => 'IPD Final Bill (MAND0005)',
+                        'message' => $res['message'],
+                    ];
+                } else {
+                    $errors[] = 'IPD Final Bill: ' . $res['message'];
+                }
+            }
+
+            if (in_array('lab_reports', $recordTypes, true)) {
+                $res = $this->generateAndUploadLabSummaryPdf($encodedId, $hmisIpd, $hmisPat, $stage);
+                if ($res['ok']) {
+                    $sharedRecords[] = [
+                        'type'    => 'lab_reports',
+                        'label'   => 'HMIS Lab / Pathology Summary (MAND0015)',
+                        'message' => $res['message'],
+                    ];
+                } else {
+                    $errors[] = 'Lab Reports: ' . $res['message'];
+                }
+            }
+
+            if (in_array('opd_consult', $recordTypes, true)) {
+                $res = $this->generateAndUploadOpdSummaryPdf($encodedId, $hmisPat, $stage);
+                if ($res['ok']) {
+                    $sharedRecords[] = [
+                        'type'    => 'opd_consult',
+                        'label'   => 'OPD Clinical Consultation Summary (MAND0003)',
+                        'message' => $res['message'],
+                    ];
+                } else {
+                    $errors[] = 'OPD Consult: ' . $res['message'];
+                }
+            }
+        }
+
+        // Fetch updated documents list from Bridge snapshot
+        $documents = [];
+        try {
+            $freshSnap = $this->proxyJsonRequest('GET', '/api/v3/nhcx/case/' . $encodedId . '/snapshot');
+            if ($freshSnap->getStatusCode() === 200) {
+                $freshBody = json_decode((string) $freshSnap->getBody(), true);
+                $fData     = is_array($freshBody['snapshot'] ?? null) ? $freshBody['snapshot'] : (is_array($freshBody['data'] ?? null) ? $freshBody['data'] : $freshBody);
+                if (is_array($fData['documents'] ?? null)) {
+                    $documents = $fData['documents'];
+                }
+            }
+        } catch (\Throwable $e) {
+            // Non-fatal
+        }
+
+        if ($sharedRecords === [] && $errors !== []) {
+            return $this->jsonError(422, implode(' | ', $errors));
+        }
+
+        $labels = array_map(static fn($r) => (string) ($r['label'] ?? ''), $sharedRecords);
+        $summaryMsg = 'Shared ' . count($sharedRecords) . ' HMIS record(s): ' . implode(', ', $labels) . '.';
+        if ($errors !== []) {
+            $summaryMsg .= ' Skipped/Issues: ' . implode(' | ', $errors);
+        }
+
+        return $this->response
+            ->setStatusCode(200)
+            ->setHeader(csrf_header(), csrf_hash())
+            ->setJSON([
+                'status'         => 'success',
+                'message'        => $summaryMsg,
+                'shared_records' => $sharedRecords,
+                'errors'         => $errors,
+                'documents'      => $documents,
+                'csrf_hash'      => csrf_hash(),
+            ]);
+    }
+
+    /**
+     * Generates a compact HMIS IPD Final Bill PDF and uploads it to Bridge NHCX documents.
+     *
+     * @param array<string, mixed> $hmisIpd
+     * @param array<string, mixed> $hmisPat
+     * @return array{ok: bool, message: string}
+     */
+    private function generateAndUploadIpdBillPdf(string $encodedCaseId, array $hmisIpd, array $hmisPat, string $stage): array
+    {
+        $ipdId = (int) ($hmisIpd['ipd_id'] ?? 0);
+        if ($ipdId <= 0 || ! $this->db || ! $this->db->tableExists('ipd_master')) {
+            return ['ok' => false, 'message' => 'No linked HMIS IPD admission found for this case.'];
+        }
+
+        $ipdRow = $this->db->table('ipd_master')->where('id', $ipdId)->get(1)->getRowArray();
+        if (! is_array($ipdRow)) {
+            return ['ok' => false, 'message' => 'Linked IPD record not found in HMIS.'];
+        }
+
+        $ipdCode   = trim((string) ($ipdRow['ipd_code'] ?? ('IPD-' . $ipdId)));
+        $patName   = trim((string) ($hmisPat['name'] ?? 'Patient'));
+        $patUhid   = trim((string) ($hmisPat['uhid'] ?? ''));
+        $hospName  = function_exists('hospital_setting_value') ? trim((string) hospital_setting_value('H_Name', 'Hospital')) : 'Hospital';
+        $hospAddr  = function_exists('hospital_setting_value') ? trim((string) hospital_setting_value('H_address_1', '')) : '';
+
+        $packages = [];
+        if ($this->db->tableExists('ipd_package')) {
+            $packages = $this->db->table('ipd_package')->where('ipd_id', $ipdId)->get()->getResultArray() ?: [];
+        }
+        $items = [];
+        if ($this->db->tableExists('ipd_invoice_item')) {
+            $items = $this->db->table('ipd_invoice_item')->where('ipd_id', $ipdId)->get()->getResultArray() ?: [];
+        }
+
+        $rowsHtml = '';
+        $sr = 1;
+        foreach ($packages as $pkg) {
+            $pName = trim((string) ($pkg['package_name'] ?? 'IPD Package'));
+            $pAmt  = (float) ($pkg['package_Amount'] ?? $pkg['package_amount'] ?? 0);
+            $rowsHtml .= '<tr><td>' . ($sr++) . '</td><td>Package</td><td>' . esc($pName) . '</td><td style="text-align:center;">1</td><td style="text-align:right;">' . number_format($pAmt, 2) . '</td></tr>';
+        }
+        foreach ($items as $it) {
+            $iName = trim((string) ($it['item_name'] ?? $it['comment'] ?? 'IPD Charge'));
+            $iQty  = (float) ($it['item_qty'] ?? 1);
+            $iAmt  = (float) ($it['item_amount'] ?? 0);
+            $rowsHtml .= '<tr><td>' . ($sr++) . '</td><td>Charge</td><td>' . esc($iName) . '</td><td style="text-align:center;">' . rtrim(rtrim(number_format($iQty, 2), '0'), '.') . '</td><td style="text-align:right;">' . number_format($iAmt, 2) . '</td></tr>';
+        }
+        if ($rowsHtml === '') {
+            $netFallback = (float) ($ipdRow['net_amount'] ?? $ipdRow['gross_amount'] ?? $ipdRow['charge_amount'] ?? 0);
+            $rowsHtml = '<tr><td>1</td><td>IPD Bill</td><td>Consolidated IPD Treatment Charges (' . esc($ipdCode) . ')</td><td style="text-align:center;">1</td><td style="text-align:right;">' . number_format($netFallback, 2) . '</td></tr>';
+        }
+
+        $grossAmt = (float) ($ipdRow['gross_amount'] ?? $ipdRow['charge_amount'] ?? 0);
+        $discAmt  = (float) ($ipdRow['Discount'] ?? 0) + (float) ($ipdRow['Discount2'] ?? 0) + (float) ($ipdRow['Discount3'] ?? 0);
+        $netAmt   = (float) ($ipdRow['net_amount'] ?? max(0, $grossAmt - $discAmt));
+        $paidAmt  = (float) ($ipdRow['total_paid_amount'] ?? 0);
+        $balAmt   = (float) ($ipdRow['balance_amount'] ?? max(0, $netAmt - $paidAmt));
+
+        $html = '<style>body{font-family:sans-serif;font-size:11px;color:#1e293b;}h2{margin:0 0 2px;font-size:15px;}table{width:100%;border-collapse:collapse;margin-top:8px;}th,td{border:1px solid #cbd5e1;padding:5px 6px;}th{background:#f1f5f9;text-align:left;}</style>'
+            . '<div style="border-bottom:2px solid #0f172a;padding-bottom:6px;margin-bottom:8px;">'
+            . '<h2>' . esc($hospName) . '</h2>'
+            . ($hospAddr !== '' ? '<div style="font-size:10px;color:#475569;">' . esc($hospAddr) . '</div>' : '')
+            . '<div style="font-size:12px;font-weight:bold;margin-top:4px;">IPD FINAL BILL / INVOICE</div>'
+            . '</div>'
+            . '<table><tr><td><b>Bill / IPD No:</b> ' . esc($ipdCode) . '</td><td><b>Patient:</b> ' . esc($patName) . '</td><td><b>UHID:</b> ' . esc($patUhid) . '</td></tr>'
+            . '<tr><td><b>Admission Date:</b> ' . esc((string) ($hmisIpd['admission_date'] ?? '')) . '</td><td><b>Discharge Date:</b> ' . esc((string) ($hmisIpd['discharge_date'] ?? '')) . '</td><td><b>Room / Ward:</b> ' . esc((string) ($hmisIpd['room_type'] ?: ($hmisIpd['ward_name'] ?? 'General Ward'))) . '</td></tr></table>'
+            . '<table><thead><tr><th style="width:6%;">#</th><th style="width:14%;">Type</th><th>Particulars</th><th style="width:10%;text-align:center;">Qty</th><th style="width:18%;text-align:right;">Amount (INR)</th></tr></thead><tbody>'
+            . $rowsHtml
+            . '</tbody></table>'
+            . '<table style="width:55%;margin-left:auto;margin-top:10px;">'
+            . '<tr><td><b>Gross Amount</b></td><td style="text-align:right;">INR ' . number_format($grossAmt, 2) . '</td></tr>'
+            . ($discAmt > 0 ? '<tr><td><b>Discount</b></td><td style="text-align:right;">- INR ' . number_format($discAmt, 2) . '</td></tr>' : '')
+            . '<tr style="background:#f8fafc;"><td><b>Net Payable / Claimed</b></td><td style="text-align:right;"><b>INR ' . number_format($netAmt, 2) . '</b></td></tr>'
+            . '<tr><td><b>Paid</b></td><td style="text-align:right;">INR ' . number_format($paidAmt, 2) . '</td></tr>'
+            . '<tr><td><b>Balance</b></td><td style="text-align:right;"><b>INR ' . number_format($balAmt, 2) . '</b></td></tr>'
+            . '</table>';
+
+        return $this->renderHtmlPdfAndUploadToBridge(
+            $encodedCaseId,
+            $html,
+            'IPD_Final_Bill_' . preg_replace('/[^A-Za-z0-9_-]/', '', $ipdCode) . '.pdf',
+            'FINAL_BILL',
+            'IPD Final Bill - ' . $ipdCode,
+            $stage
+        );
+    }
+
+    /**
+     * Generates a compact HMIS Lab Investigation Summary PDF and uploads it to Bridge.
+     *
+     * @param array<string, mixed> $hmisIpd
+     * @param array<string, mixed> $hmisPat
+     * @return array{ok: bool, message: string}
+     */
+    private function generateAndUploadLabSummaryPdf(string $encodedCaseId, array $hmisIpd, array $hmisPat, string $stage): array
+    {
+        $patId = (int) ($hmisPat['id'] ?? 0);
+        if ($patId <= 0 || ! $this->db || ! $this->db->tableExists('lab_request')) {
+            return ['ok' => false, 'message' => 'No HMIS lab requests available for this patient.'];
+        }
+
+        $rows = $this->db->table('lab_request')
+            ->where('patient_id', $patId)
+            ->orderBy('id', 'DESC')
+            ->limit(20)
+            ->get()
+            ->getResultArray() ?: [];
+
+        if ($rows === []) {
+            return ['ok' => false, 'message' => 'No lab investigation records found for this patient.'];
+        }
+
+        $patName  = trim((string) ($hmisPat['name'] ?? 'Patient'));
+        $patUhid  = trim((string) ($hmisPat['uhid'] ?? ''));
+        $hospName = function_exists('hospital_setting_value') ? trim((string) hospital_setting_value('H_Name', 'Hospital')) : 'Hospital';
+        $trs = '';
+        $sr = 1;
+        foreach ($rows as $r) {
+            $dt   = trim((string) ($r['Request_Date'] ?? $r['request_date'] ?? $r['created_at'] ?? ''));
+            $name = trim((string) ($r['lab_test_name'] ?? $r['test_name'] ?? $r['group_name'] ?? 'Lab Investigation'));
+            $res  = trim((string) ($r['lab_test_value'] ?? $r['result_value'] ?? $r['report_status'] ?? 'Completed'));
+            $trs .= '<tr><td>' . ($sr++) . '</td><td>' . esc($dt) . '</td><td>' . esc($name) . '</td><td>' . esc($res) . '</td></tr>';
+        }
+
+        $html = '<style>body{font-family:sans-serif;font-size:11px;color:#1e293b;}table{width:100%;border-collapse:collapse;margin-top:8px;}th,td{border:1px solid #cbd5e1;padding:5px 6px;}th{background:#f1f5f9;text-align:left;}</style>'
+            . '<h3>' . esc($hospName) . ' — Lab / Pathology Investigations Summary</h3>'
+            . '<div><b>Patient:</b> ' . esc($patName) . ' &nbsp;|&nbsp; <b>UHID:</b> ' . esc($patUhid) . '</div>'
+            . '<table><thead><tr><th>#</th><th>Date</th><th>Investigation</th><th>Result / Status</th></tr></thead><tbody>' . $trs . '</tbody></table>';
+
+        return $this->renderHtmlPdfAndUploadToBridge(
+            $encodedCaseId,
+            $html,
+            'Lab_Summary_' . ($patUhid ?: $patId) . '.pdf',
+            'LAB_REPORT',
+            'HMIS Lab Investigations Summary',
+            $stage
+        );
+    }
+
+    /**
+     * Generates a compact HMIS OPD Clinical Consultation Summary PDF and uploads it to Bridge.
+     *
+     * @param array<string, mixed> $hmisPat
+     * @return array{ok: bool, message: string}
+     */
+    private function generateAndUploadOpdSummaryPdf(string $encodedCaseId, array $hmisPat, string $stage): array
+    {
+        $patId = (int) ($hmisPat['id'] ?? 0);
+        if ($patId <= 0 || ! $this->db || ! $this->db->tableExists('opd_master')) {
+            return ['ok' => false, 'message' => 'No HMIS OPD records available for this patient.'];
+        }
+
+        $rows = $this->db->table('opd_master')
+            ->where('p_id', $patId)
+            ->orderBy('opd_id', 'DESC')
+            ->limit(5)
+            ->get()
+            ->getResultArray() ?: [];
+
+        if ($rows === []) {
+            return ['ok' => false, 'message' => 'No OPD consultation records found for this patient.'];
+        }
+
+        $patName  = trim((string) ($hmisPat['name'] ?? 'Patient'));
+        $patUhid  = trim((string) ($hmisPat['uhid'] ?? ''));
+        $hospName = function_exists('hospital_setting_value') ? trim((string) hospital_setting_value('H_Name', 'Hospital')) : 'Hospital';
+        $trs = '';
+        $sr = 1;
+        foreach ($rows as $r) {
+            $dt  = trim((string) ($r['apointment_date'] ?? $r['opd_date'] ?? ''));
+            $doc = trim((string) ($r['doc_name'] ?? ''));
+            $c   = trim((string) ($r['opd_code'] ?? ('OPD-' . ($r['opd_id'] ?? ''))));
+            $trs .= '<tr><td>' . ($sr++) . '</td><td>' . esc($c) . '</td><td>' . esc($dt) . '</td><td>' . esc($doc) . '</td></tr>';
+        }
+
+        $html = '<style>body{font-family:sans-serif;font-size:11px;color:#1e293b;}table{width:100%;border-collapse:collapse;margin-top:8px;}th,td{border:1px solid #cbd5e1;padding:5px 6px;}th{background:#f1f5f9;text-align:left;}</style>'
+            . '<h3>' . esc($hospName) . ' — OPD Clinical Consultation Summary</h3>'
+            . '<div><b>Patient:</b> ' . esc($patName) . ' &nbsp;|&nbsp; <b>UHID:</b> ' . esc($patUhid) . '</div>'
+            . '<table><thead><tr><th>#</th><th>OPD No</th><th>Date</th><th>Doctor</th></tr></thead><tbody>' . $trs . '</tbody></table>';
+
+        return $this->renderHtmlPdfAndUploadToBridge(
+            $encodedCaseId,
+            $html,
+            'OPD_Consult_Summary_' . ($patUhid ?: $patId) . '.pdf',
+            'CLINICAL_NOTES',
+            'HMIS OPD Consultation Summary',
+            $stage
+        );
+    }
+
+    /**
+     * Renders HTML to a temporary PDF via mPDF and uploads it to Bridge NHCX documents.
+     *
+     * @return array{ok: bool, message: string}
+     */
+    private function renderHtmlPdfAndUploadToBridge(
+        string $encodedCaseId,
+        string $html,
+        string $filename,
+        string $docCode,
+        string $docLabel,
+        string $stage
+    ): array {
+        $tmpPath = rtrim(sys_get_temp_dir(), '\\/') . DIRECTORY_SEPARATOR . 'nhcx_' . uniqid('', true) . '.pdf';
+        try {
+            $mpdf = new \Mpdf\Mpdf([
+                'tempDir'       => WRITEPATH . 'cache',
+                'format'        => 'A4',
+                'margin_top'    => 10,
+                'margin_bottom' => 10,
+                'margin_left'   => 10,
+                'margin_right'  => 10,
+            ]);
+            $mpdf->WriteHTML($html);
+            $mpdf->Output($tmpPath, \Mpdf\Output\Destination::FILE);
+
+            if (! is_file($tmpPath) || filesize($tmpPath) <= 0) {
+                return ['ok' => false, 'message' => 'Failed to render PDF document.'];
+            }
+
+            $postFields = [
+                'doc_code'  => $docCode,
+                'doc_label' => $docLabel,
+                'doc_title' => $docLabel,
+                'stage'     => $stage,
+                'file'      => new \CURLFile($tmpPath, 'application/pdf', $filename),
+            ];
+
+            $resp = $this->proxyMultipartRequest('POST', '/api/v3/nhcx/case/' . $encodedCaseId . '/documents/upload', $postFields);
+            $body = json_decode((string) $resp->getBody(), true);
+            if ($resp->getStatusCode() >= 200 && $resp->getStatusCode() < 300 && (! is_array($body) || ($body['status'] ?? '') !== 'error')) {
+                return ['ok' => true, 'message' => $docLabel . ' attached.'];
+            }
+            return ['ok' => false, 'message' => is_array($body) ? (string) ($body['message'] ?? ('HTTP ' . $resp->getStatusCode())) : ('HTTP ' . $resp->getStatusCode())];
+        } catch (\Throwable $e) {
+            return ['ok' => false, 'message' => $e->getMessage()];
+        } finally {
+            if (is_file($tmpPath)) {
+                @unlink($tmpPath);
+            }
+        }
     }
 
     /**
@@ -3066,6 +3433,58 @@ class NhcxWorkspace extends BaseController
                 $billAmt = (float) ($ipdRow['gross_amount'] ?? $ipdRow['charge_amount'] ?? 0);
             }
 
+            // Detect available HMIS records for selectable FHIR / Document sharing
+            $patIdInt = (int) ($hmisPat['id'] ?? ($ipdRow['p_id'] ?? 0));
+            $labCount = 0;
+            $opdCount = 0;
+            if ($patIdInt > 0) {
+                if ($this->db->tableExists('lab_request')) {
+                    try {
+                        $labCount = (int) $this->db->table('lab_request')->where('patient_id', $patIdInt)->countAllResults();
+                    } catch (\Throwable $e) {}
+                }
+                if ($this->db->tableExists('opd_master')) {
+                    try {
+                        $opdCount = (int) $this->db->table('opd_master')->where('p_id', $patIdInt)->countAllResults();
+                    } catch (\Throwable $e) {}
+                }
+            }
+
+            $availableRecords = [
+                [
+                    'key'             => 'discharge_summary',
+                    'label'           => 'FHIR R4 Discharge Summary',
+                    'doc_code'        => 'MAND0006',
+                    'detail'          => $isDischarged ? ('Discharged ' . $disDate . ' · ' . $billNo) : ('IPD ' . $billNo),
+                    'available'       => true,
+                    'default_checked' => true,
+                ],
+                [
+                    'key'             => 'ipd_final_bill',
+                    'label'           => 'IPD Final Bill / Invoice',
+                    'doc_code'        => 'MAND0005',
+                    'detail'          => $billNo . ($billAmt > 0 ? (' · ₹' . number_format($billAmt, 2)) : ''),
+                    'available'       => $billAmt > 0 || $billNo !== '',
+                    'default_checked' => $billAmt > 0 || $isDischarged,
+                ],
+                [
+                    'key'             => 'lab_reports',
+                    'label'           => 'Lab / Pathology Reports Summary',
+                    'doc_code'        => 'MAND0015',
+                    'detail'          => $labCount > 0 ? ($labCount . ' lab record(s) found') : 'No lab records',
+                    'available'       => $labCount > 0,
+                    'default_checked' => false,
+                ],
+                [
+                    'key'             => 'opd_consult',
+                    'label'           => 'OPD Clinical Consultation Summary',
+                    'doc_code'        => 'MAND0003',
+                    'detail'          => $opdCount > 0 ? ($opdCount . ' OPD visit(s) found') : 'No OPD visits',
+                    'available'       => $opdCount > 0,
+                    'default_checked' => false,
+                ],
+            ];
+
             $hmisIpd = [
                 'ipd_id'                 => $resolvedIpdId,
                 'ipd_code'               => $billNo,
@@ -3083,6 +3502,7 @@ class NhcxWorkspace extends BaseController
                 'discharge_stage'        => $disStage,
                 'bill_number'            => $billNo,
                 'bill_amount'            => $billAmt > 0 ? round($billAmt, 2) : null,
+                'available_records'      => $availableRecords,
             ];
 
             $applyTo = static function (array &$target) use ($hmisIpd): void {
