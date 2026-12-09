@@ -2553,7 +2553,7 @@ class NhcxWorkspace extends BaseController
                 'file'      => new \CURLFile($tmpPath, 'application/pdf', $filename),
             ];
 
-            $resp = $this->proxyMultipartRequest('POST', '/api/v3/nhcx/case/' . $encodedCaseId . '/documents/upload', $postFields);
+            $resp = $this->proxyMultipartRequest('/api/v3/nhcx/case/' . $encodedCaseId . '/documents/upload', $postFields);
             $body = json_decode((string) $resp->getBody(), true);
             if ($resp->getStatusCode() >= 200 && $resp->getStatusCode() < 300 && (! is_array($body) || ($body['status'] ?? '') !== 'error')) {
                 return ['ok' => true, 'message' => $docLabel . ' attached.'];
