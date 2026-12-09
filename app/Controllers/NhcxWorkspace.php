@@ -3130,6 +3130,9 @@ class NhcxWorkspace extends BaseController
 
         return $decoded;
     }
+
+    /**
+     * Batch-enriches workspace rows with linked HMIS organization_case_master records
      * (`hmis_org_case`) matched by nhcx_claim_id or nhcx_claim_no.
      *
      * @param array<int, mixed> $rows
