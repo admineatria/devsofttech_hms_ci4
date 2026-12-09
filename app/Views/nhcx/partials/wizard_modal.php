@@ -2863,29 +2863,38 @@ $nhcxCsrfHash            = csrf_hash();
         document.getElementById('nhcxKycIdentifier').value = abhaPrefill || mobilePrefill || '';
         document.getElementById('nhcxKycOtpMobile').value = mobilePrefill || '';
 
-        // Admission (clinical_flags + claim + admission)
+        // Admission (clinical_flags + claim + admission + hmis_ipd)
         setSelectValueCaseInsensitive(
             document.getElementById('nhcxAdmissionType'),
             pickFrom(sources, ['clinical_flags.admission_type', 'admission_type', 'admission.admission_type'], '')
         );
         setSelectValueCaseInsensitive(
             document.getElementById('nhcxRoomType'),
-            pickFrom(sources, ['clinical_flags.room_type', 'room_type', 'claim.room_type', 'admission.room_type'], '')
+            pickFrom(sources, ['clinical_flags.room_type', 'room_type', 'claim.room_type', 'admission.room_type', 'hmis_ipd.room_type'], '')
         );
-        document.getElementById('nhcxAdmissionDate').value = normalizeDate(pickFrom(sources, ['claim.admission_date', 'admission_date', 'expected_admission_date', 'admission_state_date', 'admission.admission_date'], ''));
-        document.getElementById('nhcxExpectedTime').value = pickFrom(sources, ['clinical_flags.expected_time', 'expected_time', 'expected_los', 'admission.expected_time'], '');
+        document.getElementById('nhcxAdmissionDate').value = normalizeDate(pickFrom(sources, ['claim.admission_date', 'admission_date', 'hmis_ipd.admission_date', 'expected_admission_date', 'admission_state_date', 'admission.admission_date'], ''));
+        document.getElementById('nhcxExpectedTime').value = pickFrom(sources, ['clinical_flags.expected_time', 'expected_time', 'hmis_ipd.expected_stay', 'expected_los', 'admission.expected_time'], '');
 
         // Discharge & Billing (only populated if claim mode, always cleared otherwise)
         if (state.mode === 'claim') {
-            document.getElementById('nhcxDischargeDate').value = normalizeDate(pickFrom(sources, ['claim.discharge_date', 'discharge_date', 'admission.discharge_date'], ''));
-            document.getElementById('nhcxDischargeTime').value = pickFrom(sources, ['clinical_flags.discharge_time', 'discharge_time', 'admission.discharge_time'], '');
+            document.getElementById('nhcxDischargeDate').value = normalizeDate(pickFrom(sources, ['claim.discharge_date', 'discharge_date', 'hmis_ipd.discharge_date', 'admission.discharge_date'], ''));
+            document.getElementById('nhcxDischargeTime').value = pickFrom(sources, ['clinical_flags.discharge_time', 'discharge_time', 'claim.discharge_time', 'hmis_ipd.discharge_time', 'admission.discharge_time'], '');
+            var rawDisMode = String(pickFrom(sources, ['clinical_flags.discharge_mode', 'discharge_mode', 'claim.discharge_mode', 'hmis_ipd.discharge_mode', 'clinical_flags.discharge_type', 'discharge_type', 'admission.discharge_type'], '')).trim();
+            var normDisMode = rawDisMode;
+            if (rawDisMode) {
+                var dmLow = rawDisMode.toLowerCase();
+                if (dmLow.indexOf('death') !== -1 || dmLow.indexOf('expir') !== -1 || dmLow.indexOf('died') !== -1) normDisMode = 'death';
+                else if (dmLow.indexOf('dama') !== -1) normDisMode = 'dama';
+                else if (dmLow.indexOf('lama') !== -1 || dmLow.indexOf('against medical') !== -1 || dmLow.indexOf('abscond') !== -1) normDisMode = 'lama';
+                else if (dmLow.indexOf('home') !== -1 || dmLow.indexOf('normal') !== -1 || dmLow.indexOf('improv') !== -1 || dmLow.indexOf('cure') !== -1 || dmLow.indexOf('recover') !== -1) normDisMode = 'normal';
+            }
             setSelectValueCaseInsensitive(
                 document.getElementById('nhcxDischargeType'),
-                pickFrom(sources, ['clinical_flags.discharge_mode', 'discharge_mode', 'clinical_flags.discharge_type', 'discharge_type', 'admission.discharge_type'], '')
+                normDisMode
             );
             setSelectValueCaseInsensitive(
                 document.getElementById('nhcxTreatmentStageAtDischarge'),
-                pickFrom(sources, ['claim.discharge_stage', 'discharge_stage', 'claim.treatment_stage_at_discharge', 'treatment_stage_at_discharge', 'admission.treatment_stage_at_discharge'], '')
+                pickFrom(sources, ['claim.discharge_stage', 'discharge_stage', 'hmis_ipd.discharge_stage', 'claim.treatment_stage_at_discharge', 'treatment_stage_at_discharge', 'admission.treatment_stage_at_discharge'], '')
             );
             var deathEl = document.getElementById('nhcxDeathDate');
             if (deathEl) {
@@ -2893,11 +2902,11 @@ $nhcxCsrfHash            = csrf_hash();
             }
             var billNoEl = document.getElementById('nhcxBillNumber');
             if (billNoEl) {
-                billNoEl.value = pickFrom(sources, ['claim.bill_number', 'bill_number', 'ipd_no', 'claim.ipd_admission_number'], '');
+                billNoEl.value = pickFrom(sources, ['claim.bill_number', 'bill_number', 'hmis_ipd.bill_number', 'ipd_no', 'claim.ipd_admission_number'], '');
             }
             var billAmtEl = document.getElementById('nhcxBillAmount');
             if (billAmtEl) {
-                var bAmt = pickFrom(sources, ['claim.bill_amount', 'bill_amount', 'claimed_amount', 'approved_amount'], '');
+                var bAmt = pickFrom(sources, ['claim.bill_amount', 'bill_amount', 'hmis_ipd.bill_amount', 'claimed_amount', 'approved_amount'], '');
                 billAmtEl.value = bAmt !== '' ? bAmt : '';
             }
             toggleDeathDateVisibility();

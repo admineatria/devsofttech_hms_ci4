@@ -1632,6 +1632,7 @@ class NhcxWorkspace extends BaseController
             if (is_array($decoded)) {
                 $enriched = $this->enrichSnapshotWithHmisPatient($decoded);
                 $enriched = $this->attachHmisOrgCaseToSnapshot($enriched, $id);
+                $enriched = $this->attachHmisIpdToSnapshot($enriched, $id);
                 $encoded  = json_encode($enriched, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
                 if ($encoded !== false) {
                     return $this->buildProxyResponse(200, $encoded, $path);
@@ -2862,7 +2863,273 @@ class NhcxWorkspace extends BaseController
     }
 
     /**
-     * Batch-enriches workspace rows with linked HMIS organization_case_master records
+     * Enriches a Bridge case snapshot with HMIS IPD Admission, Ward/Room Type,
+     * Discharge Date/Time/Mode/Stage, and Final Bill details from `ipd_master`,
+     * `bed_master`/`bed_assignment_history`, `ward_master`, and `ipd_discharg_status`.
+     *
+     * Never overwrites non-empty Bridge values except normalizing verbose discharge labels.
+     *
+     * @param array<string, mixed> $decoded
+     * @return array<string, mixed>
+     */
+    private function attachHmisIpdToSnapshot(array $decoded, string $caseId): array
+    {
+        try {
+            if (! $this->db || ! $this->db->tableExists('ipd_master')) {
+                return $decoded;
+            }
+
+            $snap = is_array($decoded['snapshot'] ?? null)
+                ? $decoded['snapshot']
+                : (is_array($decoded['data'] ?? null) ? $decoded['data'] : $decoded);
+
+            $claim     = is_array($snap['claim'] ?? null) ? $snap['claim'] : [];
+            $orgCase   = is_array($snap['hmis_org_case'] ?? null) ? $snap['hmis_org_case'] : [];
+            $hmisPat   = is_array($snap['hmis_patient'] ?? null) ? $snap['hmis_patient'] : [];
+
+            $ipdId = (int) ($orgCase['ipd_id'] ?? 0);
+            $ipdCodeCandidates = array_values(array_filter(array_unique([
+                trim((string) ($claim['ipd_admission_number'] ?? '')),
+                trim((string) ($snap['ipd_admission_number'] ?? '')),
+                trim((string) ($snap['ipd_no'] ?? '')),
+                trim((string) ($claim['bill_number'] ?? '')),
+                trim((string) ($snap['bill_number'] ?? '')),
+            ])));
+
+            $ipdRow = null;
+            if ($ipdId > 0) {
+                $ipdRow = $this->db->table('ipd_master')->where('id', $ipdId)->get(1)->getRowArray();
+            }
+            if (! is_array($ipdRow) && $ipdCodeCandidates !== []) {
+                foreach ($ipdCodeCandidates as $code) {
+                    $found = $this->db->table('ipd_master')->where('ipd_code', $code)->orderBy('id', 'DESC')->get(1)->getRowArray();
+                    if (is_array($found) && ! empty($found['id'])) {
+                        $ipdRow = $found;
+                        break;
+                    }
+                }
+            }
+            if (! is_array($ipdRow) && ! empty($hmisPat['id'])) {
+                $ipdRow = $this->db->table('ipd_master')
+                    ->where('p_id', (int) $hmisPat['id'])
+                    ->orderBy('id', 'DESC')
+                    ->get(1)
+                    ->getRowArray();
+            }
+
+            if (! is_array($ipdRow) || empty($ipdRow['id'])) {
+                return $decoded;
+            }
+
+            $resolvedIpdId = (int) $ipdRow['id'];
+            $formatDate = static function ($raw): string {
+                $v = trim((string) ($raw ?? ''));
+                if ($v === '' || $v === '0000-00-00' || strpos($v, '0000-00-00') === 0 || $v === '1900-01-01') {
+                    return '';
+                }
+                if (preg_match('/^(\d{4}-\d{2}-\d{2})/', $v, $m)) {
+                    return $m[1];
+                }
+                $ts = strtotime($v);
+                return $ts !== false ? date('Y-m-d', $ts) : '';
+            };
+
+            $formatTime = static function ($raw): string {
+                $v = trim((string) ($raw ?? ''));
+                if ($v === '' || $v === '00:00:00' || $v === '00:00') {
+                    return '';
+                }
+                if (preg_match('/^(\d{1,2}:\d{2})/', $v, $m)) {
+                    return $m[1];
+                }
+                return $v;
+            };
+
+            $admitDate = $formatDate($ipdRow['register_date'] ?? '');
+            $admitTime = $formatTime($ipdRow['reg_time'] ?? ($ipdRow['register_time'] ?? ''));
+            $isDischarged = ((int) ($ipdRow['ipd_status'] ?? 0) === 1);
+            $disDate = $isDischarged ? $formatDate($ipdRow['discharge_date'] ?? '') : '';
+            $disTime = $isDischarged ? $formatTime($ipdRow['discharge_time'] ?? '') : '';
+
+            // Compute stay duration in days if both dates exist
+            $stayText = '';
+            if ($admitDate !== '' && $disDate !== '') {
+                $d1 = strtotime($admitDate);
+                $d2 = strtotime($disDate);
+                if ($d1 !== false && $d2 !== false) {
+                    $days = max(1, (int) round(($d2 - $d1) / 86400));
+                    $stayText = $days . ($days === 1 ? ' Day' : ' Days');
+                }
+            } elseif ($admitTime !== '') {
+                $stayText = $admitTime;
+            }
+
+            // Resolve Ward / Bed → Room Type
+            $wardName = '';
+            $wardType = '';
+            $bedNo    = '';
+            if ($this->db->tableExists('bed_master')) {
+                $b = $this->db->table('bed_master bm')->select('bm.bed_number');
+                if ($this->db->tableExists('ward_master')) {
+                    $b->select('wm.ward_name, wm.ward_type')->join('ward_master wm', 'wm.id = bm.ward_id', 'left');
+                }
+                $bRow = $b->where('bm.current_ipd_id', $resolvedIpdId)->get(1)->getRowArray();
+                if (is_array($bRow)) {
+                    $bedNo    = trim((string) ($bRow['bed_number'] ?? ''));
+                    $wardName = trim((string) ($bRow['ward_name'] ?? ''));
+                    $wardType = trim((string) ($bRow['ward_type'] ?? ''));
+                }
+            }
+            if ($wardName === '' && $this->db->tableExists('bed_assignment_history')) {
+                $b = $this->db->table('bed_assignment_history bah');
+                if ($this->db->tableExists('bed_master')) {
+                    $b->select('bm.bed_number')->join('bed_master bm', 'bm.id = bah.bed_id', 'left');
+                }
+                if ($this->db->tableExists('ward_master')) {
+                    $b->select('wm.ward_name, wm.ward_type')->join('ward_master wm', 'wm.id = bah.ward_id', 'left');
+                }
+                $bahRow = $b->where('bah.ipd_id', $resolvedIpdId)->orderBy('bah.id', 'DESC')->get(1)->getRowArray();
+                if (is_array($bahRow)) {
+                    $bedNo    = trim((string) ($bahRow['bed_number'] ?? $bedNo));
+                    $wardName = trim((string) ($bahRow['ward_name'] ?? ''));
+                    $wardType = trim((string) ($bahRow['ward_type'] ?? ''));
+                }
+            }
+
+            $roomType = '';
+            $wardProbe = strtolower(trim($wardName . ' ' . $wardType));
+            if ($wardProbe !== '') {
+                if (strpos($wardProbe, 'nicu') !== false) {
+                    $roomType = 'NICU';
+                } elseif (strpos($wardProbe, 'picu') !== false) {
+                    $roomType = 'PICU';
+                } elseif (strpos($wardProbe, 'icu') !== false || strpos($wardProbe, 'intensive') !== false) {
+                    $roomType = 'ICU';
+                } elseif (strpos($wardProbe, 'hdu') !== false) {
+                    $roomType = 'HDU';
+                } elseif (strpos($wardProbe, 'day') !== false && strpos($wardProbe, 'care') !== false) {
+                    $roomType = 'Day Care';
+                } elseif (strpos($wardProbe, 'deluxe') !== false || strpos($wardProbe, 'suite') !== false || strpos($wardProbe, 'vip') !== false) {
+                    $roomType = 'Deluxe';
+                } elseif (strpos($wardProbe, 'semi') !== false || strpos($wardProbe, 'twin') !== false) {
+                    $roomType = 'Semi-Private';
+                } elseif (strpos($wardProbe, 'private') !== false || strpos($wardProbe, 'single') !== false || strpos($wardProbe, 'cabin') !== false) {
+                    $roomType = 'Private Room';
+                } else {
+                    $roomType = 'General Ward';
+                }
+            }
+
+            // Resolve Discharge Mode & Stage from discarge_patient_status
+            $disStatusId    = (int) ($ipdRow['discarge_patient_status'] ?? 0);
+            $disStatusLabel = '';
+            if ($disStatusId > 0) {
+                $stTable = $this->db->tableExists('ipd_discharg_status')
+                    ? 'ipd_discharg_status'
+                    : ($this->db->tableExists('ipd_discharge_status') ? 'ipd_discharge_status' : '');
+                if ($stTable !== '') {
+                    $stRow = $this->db->table($stTable)->select('status_desc, status_details')->where('id', $disStatusId)->get(1)->getRowArray();
+                    if (is_array($stRow)) {
+                        $disStatusLabel = trim((string) ($stRow['status_desc'] ?? $stRow['status_details'] ?? ''));
+                    }
+                }
+            }
+
+            $disMode  = '';
+            $disStage = '';
+            if ($isDischarged) {
+                $lblLow = strtolower($disStatusLabel);
+                if (strpos($lblLow, 'death') !== false || strpos($lblLow, 'expir') !== false || strpos($lblLow, 'died') !== false) {
+                    $disMode  = 'death';
+                    $disStage = 'Expired';
+                } elseif (strpos($lblLow, 'dama') !== false) {
+                    $disMode  = 'dama';
+                    $disStage = 'LAMA';
+                } elseif (strpos($lblLow, 'lama') !== false || strpos($lblLow, 'against medical') !== false || strpos($lblLow, 'abscond') !== false) {
+                    $disMode  = 'lama';
+                    $disStage = 'LAMA';
+                } else {
+                    $disMode = 'normal';
+                    if (strpos($lblLow, 'refer') !== false) {
+                        $disStage = 'Referred';
+                    } elseif ((int) ($ipdRow['issurgery'] ?? 0) === 1) {
+                        $disStage = 'After Surgery';
+                    } else {
+                        $disStage = 'Recovered';
+                    }
+                }
+            }
+
+            $billNo = trim((string) ($ipdRow['ipd_code'] ?? ''));
+            $billAmt = (float) ($ipdRow['net_amount'] ?? 0);
+            if ($billAmt <= 0) {
+                $billAmt = (float) ($ipdRow['gross_amount'] ?? $ipdRow['charge_amount'] ?? 0);
+            }
+
+            $hmisIpd = [
+                'ipd_id'                 => $resolvedIpdId,
+                'ipd_code'               => $billNo,
+                'admission_date'         => $admitDate,
+                'admission_time'         => $admitTime,
+                'expected_stay'          => $stayText,
+                'room_type'              => $roomType,
+                'ward_name'              => $wardName,
+                'bed_number'             => $bedNo,
+                'ipd_status'             => (int) ($ipdRow['ipd_status'] ?? 0),
+                'discharge_date'         => $disDate,
+                'discharge_time'         => $disTime,
+                'discharge_mode'         => $disMode,
+                'discharge_status_label' => $disStatusLabel,
+                'discharge_stage'        => $disStage,
+                'bill_number'            => $billNo,
+                'bill_amount'            => $billAmt > 0 ? round($billAmt, 2) : null,
+            ];
+
+            $applyTo = static function (array &$target) use ($hmisIpd): void {
+                $target['hmis_ipd'] = $hmisIpd;
+                $fill = static function (array &$arr, string $k, $val): void {
+                    if ($val !== '' && $val !== null && (! isset($arr[$k]) || $arr[$k] === '' || $arr[$k] === null || $arr[$k] === '0000-00-00')) {
+                        $arr[$k] = $val;
+                    }
+                };
+                $fill($target, 'admission_date', $hmisIpd['admission_date']);
+                $fill($target, 'expected_time', $hmisIpd['expected_stay']);
+                $fill($target, 'room_type', $hmisIpd['room_type']);
+                $fill($target, 'discharge_date', $hmisIpd['discharge_date']);
+                $fill($target, 'discharge_time', $hmisIpd['discharge_time']);
+                $fill($target, 'discharge_mode', $hmisIpd['discharge_mode']);
+                $fill($target, 'discharge_stage', $hmisIpd['discharge_stage']);
+                $fill($target, 'bill_number', $hmisIpd['bill_number']);
+                if ($hmisIpd['bill_amount'] !== null && empty($target['bill_amount'])) {
+                    $target['bill_amount'] = $hmisIpd['bill_amount'];
+                }
+                if (isset($target['claim']) && is_array($target['claim'])) {
+                    $fill($target['claim'], 'admission_date', $hmisIpd['admission_date']);
+                    $fill($target['claim'], 'room_type', $hmisIpd['room_type']);
+                    $fill($target['claim'], 'discharge_date', $hmisIpd['discharge_date']);
+                    $fill($target['claim'], 'discharge_time', $hmisIpd['discharge_time']);
+                    $fill($target['claim'], 'discharge_mode', $hmisIpd['discharge_mode']);
+                    $fill($target['claim'], 'discharge_stage', $hmisIpd['discharge_stage']);
+                    $fill($target['claim'], 'bill_number', $hmisIpd['bill_number']);
+                    if ($hmisIpd['bill_amount'] !== null && empty($target['claim']['bill_amount'])) {
+                        $target['claim']['bill_amount'] = $hmisIpd['bill_amount'];
+                    }
+                }
+            };
+
+            if (isset($decoded['snapshot']) && is_array($decoded['snapshot'])) {
+                $applyTo($decoded['snapshot']);
+            } elseif (isset($decoded['data']) && is_array($decoded['data'])) {
+                $applyTo($decoded['data']);
+            } else {
+                $applyTo($decoded);
+            }
+        } catch (\Throwable $e) {
+            // Non-fatal
+        }
+
+        return $decoded;
+    }
      * (`hmis_org_case`) matched by nhcx_claim_id or nhcx_claim_no.
      *
      * @param array<int, mixed> $rows
