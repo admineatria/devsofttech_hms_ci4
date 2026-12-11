@@ -377,13 +377,41 @@ $caseApiBaseUrl = base_url('nhcx/api/case');
         else if (stLower.indexOf('initiat') !== -1) nextHint = 'Payment initiated by insurer — awaiting bank UTR confirmation';
         else if (stLower.indexOf('settl') !== -1 || stLower.indexOf('paid') !== -1) nextHint = 'UTR received — post insurer settlement & close Org Case';
 
-        html += '<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 px-3 py-2 mb-3 rounded-3 border bg-light small">' +
+        html += '<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 px-3 py-2 mb-2 rounded-3 border bg-light small">' +
             '<div class="d-flex flex-wrap align-items-center gap-2">' +
                 (statusBadge ? renderBadge(statusBadge) : '<span class="badge bg-primary">' + esc(stLbl) + '</span>') +
                 (openedAt ? '<span class="text-muted">Opened ' + esc(openedAt) + '</span>' : '') +
             '</div>' +
             '<div class="text-end"><span class="text-muted fw-semibold me-1">Next:</span><span class="fw-semibold text-dark">' + esc(nextHint) + '</span></div>' +
         '</div>';
+
+        // UAT Traceability & Protocol / Delivery Error Visibility Strip
+        var activeCorrId = String(pickVal(sources, ['correlation_id', 'last_correlation_id', 'x_hcx_correlation_id', 'api_call_id']) || '').trim();
+        var activeWfId = String(pickVal(sources, ['workflow_id', 'last_workflow_id']) || '').trim();
+        var delivErrFlag = pickFlag(sources, ['delivery_error_flag', 'has_delivery_error', 'protocol_error_flag']);
+        var errDetailsRaw = pickVal(sources, ['error_details', 'x_hcx_error_details', 'protocol_error', 'delivery_error', 'last_error', 'rejection_reason']);
+        var errDetailsObj = pickObj(sources, ['error_details', 'x_hcx_error_details', 'protocol_error']);
+        var errText = errDetailsRaw || (errDetailsObj ? (errDetailsObj.message || errDetailsObj.code || JSON.stringify(errDetailsObj)) : '');
+
+        if (activeCorrId || activeWfId) {
+            html += '<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 px-3 py-1 mb-2 rounded border bg-white small">' +
+                '<div class="d-flex flex-wrap align-items-center gap-2">' +
+                    '<span class="text-muted fw-semibold"><i class="bi bi-fingerprint me-1 text-primary"></i>Correlation ID:</span>' +
+                    (activeCorrId ? '<code id="nhcxDrawerActiveCorr">' + esc(activeCorrId) + '</code> ' +
+                        '<button type="button" class="btn btn-link btn-sm p-0 text-secondary nhcx-copy-corr" data-copy="' + esc(activeCorrId) + '" title="Copy Correlation ID"><i class="bi bi-clipboard"></i></button>' : '<span class="text-muted">—</span>') +
+                '</div>' +
+                (activeWfId ? '<span class="badge bg-info-subtle text-info-emphasis border border-info-subtle">Workflow ' + esc(activeWfId) + '</span>' : '') +
+            '</div>';
+        }
+        if (delivErrFlag || errText) {
+            html += '<div class="alert alert-danger py-2 px-3 mb-3 small d-flex align-items-start gap-2">' +
+                '<i class="bi bi-exclamation-octagon-fill fs-6 mt-1"></i>' +
+                '<div>' +
+                    '<div class="fw-bold">NHCX Delivery / ProtocolResponse Error' + (delivErrFlag ? ' (delivery_error_flag)' : '') + '</div>' +
+                    '<div>' + esc(errText || 'Undeliverable or protocol error reported by NHCX gateway.') + '</div>' +
+                '</div>' +
+            '</div>';
+        }
         html += '<div class="nhcx-drawer-section">' +
             '<div class="nhcx-drawer-section-hdr">' +
                 '<span><i class="bi bi-person-vcard me-1 text-primary"></i>Patient &amp; KYC Details</span>' +
@@ -435,8 +463,12 @@ $caseApiBaseUrl = base_url('nhcx/api/case');
         html += '<div class="nhcx-drawer-section">' +
             '<div class="nhcx-drawer-section-hdr">' +
                 '<span><i class="bi bi-shield-check me-1 text-success"></i>Policy, Admission &amp; Financials</span>' +
-                (payerRef ? '<span class="small text-muted">Payer Ref: <code>' + esc(payerRef) + '</code></span>' : '') +
+                '<div class="d-flex align-items-center gap-2">' +
+                    (payerRef ? '<span class="small text-muted">Payer Ref: <code>' + esc(payerRef) + '</code></span>' : '') +
+                    '<button type="button" class="btn btn-xs btn-outline-primary py-0 px-2" id="nhcxBtnFetchPlan" style="font-size:11.5px;" title="UC-6: Fetch Insurance Plan from Payer over NHCX"><i class="bi bi-cloud-download me-1"></i>Fetch Plan</button>' +
+                '</div>' +
             '</div>' +
+            '<div id="nhcxDrawerPlanBox" class="d-none px-3 py-2 bg-light border-bottom small"></div>' +
             '<div class="nhcx-drawer-section-body">' +
                 '<div class="row">' +
                     kvCol('Scheme', scheme) +
@@ -751,9 +783,11 @@ $caseApiBaseUrl = base_url('nhcx/api/case');
                         '<th>UTR Number</th>' +
                         '<th>Pay Date</th>' +
                         '<th>Ack / Status</th>' +
+                        '<th class="text-center">UC-11 Actions</th>' +
                     '</tr></thead>' +
                     '<tbody>' +
                     payments.map(function (pm) {
+                        var payRowId = pm.id || pm.payment_id || pm.payment_notice_id || '';
                         var noticeId = pm.payment_notice_id || pm.notice_id || pm.id || '—';
                         var amt = Number(pm.amount !== undefined ? pm.amount : (pm.paid_amount || pm.net_amount || 0)) || 0;
                         var tds = Number(pm.tds_amount !== undefined ? pm.tds_amount : (pm.tds || 0)) || 0;
@@ -763,10 +797,18 @@ $caseApiBaseUrl = base_url('nhcx/api/case');
                         var utr = String(pm.utr_number || pm.utr || '').trim();
                         var pDt = pm.payment_date || pm.paid_at || pm.created_at || '—';
                         var ack = pm.ack_status || pm.payment_status || pm.status || (utr ? 'Cleared' : 'Initiated');
+                        var isAcked = Boolean(pm.acknowledged || pm.acknowledged_at || /ack/i.test(String(pm.ack_status || '')));
+                        var isPosted = Boolean(pm.posted || pm.posted_at || /post/i.test(String(pm.post_status || '')));
                         var disp = String(pm.disposition || pm.payment_disposition || pm.remarks || '').trim();
                         var ackBadge = /clear|settle|paid|ack/i.test(String(ack))
                             ? '<span class="badge bg-success-subtle text-success-emphasis border border-success-subtle">' + esc(ack) + '</span>'
                             : '<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">' + esc(ack) + '</span>';
+                        var rowActs = payRowId
+                            ? '<div class="d-flex justify-content-center gap-1">' +
+                                '<button type="button" class="btn btn-xs btn-outline-primary py-0 px-1 nhcx-btn-pay-ack" data-pay-id="' + esc(payRowId) + '" style="font-size:10.5px;"' + (isAcked ? ' disabled title="Already acknowledged"' : ' title="Acknowledge Payment Notice on NHCX"') + '>' + (isAcked ? 'Acked' : 'Ack') + '</button>' +
+                                '<button type="button" class="btn btn-xs btn-outline-success py-0 px-1 nhcx-btn-pay-post" data-pay-id="' + esc(payRowId) + '" style="font-size:10.5px;"' + (isPosted ? ' disabled title="Already posted"' : ' title="Post Payment to Gateway Ledger"') + '>' + (isPosted ? 'Posted' : 'Post') + '</button>' +
+                              '</div>'
+                            : '<span class="text-muted">—</span>';
                         return '<tr>' +
                             '<td><code>' + esc(noticeId) + '</code></td>' +
                             '<td class="text-end fw-semibold">' + fmtMoney(amt) + '</td>' +
@@ -775,11 +817,13 @@ $caseApiBaseUrl = base_url('nhcx/api/case');
                             '<td>' + (utr ? '<code class="fw-bold text-success">' + esc(utr) + '</code>' : '<span class="badge bg-warning-subtle text-warning-emphasis">Awaiting UTR</span>') + '</td>' +
                             '<td class="text-nowrap">' + esc(pDt) + '</td>' +
                             '<td>' + ackBadge + '</td>' +
+                            '<td class="text-center text-nowrap">' + rowActs + '</td>' +
                         '</tr>' +
-                        (disp ? '<tr class="table-light"><td colspan="7" class="small text-muted py-1"><i class="bi bi-chat-left-text me-1"></i>' + esc(disp) + '</td></tr>' : '');
+                        (disp ? '<tr class="table-light"><td colspan="8" class="small text-muted py-1"><i class="bi bi-chat-left-text me-1"></i>' + esc(disp) + '</td></tr>' : '');
                     }).join('') +
                     '</tbody>' +
                 '</table>' +
+                '<div id="nhcxPayActionFeedback" class="d-none m-2"></div>' +
             '</div>';
         } else if (hasAnyPaymentInfo) {
             payRowsHtml = '<div class="nhcx-drawer-section-body">' +
@@ -823,8 +867,33 @@ $caseApiBaseUrl = base_url('nhcx/api/case');
                 '<div class="d-flex flex-wrap align-items-center gap-2 mb-2">' +
                     '<button type="button" class="btn btn-sm btn-outline-primary" id="nhcxBtnPollExchange"><i class="bi bi-globe2 me-1"></i>Check on the exchange</button>' +
                     '<button type="button" class="btn btn-sm btn-outline-secondary" id="nhcxBtnCheckStatus"><i class="bi bi-question-circle me-1"></i>Ask where it stands</button>' +
-                    (canWithdraw ? '<button type="button" class="btn btn-sm btn-outline-danger" id="nhcxBtnWithdrawCase"><i class="bi bi-slash-circle me-1"></i>Withdraw</button>' : '') +
+                    '<button type="button" class="btn btn-sm btn-outline-info" id="nhcxBtnClaimStatus" title="UC-13: Claim Status Check"><i class="bi bi-activity me-1"></i>Claim Status</button>' +
+                    '<button type="button" class="btn btn-sm btn-outline-success" id="nhcxBtnToggleClaimSearch" title="UC-10: Search Claim on NHCX"><i class="bi bi-search me-1"></i>Search Claim on NHCX</button>' +
                     '<button type="button" class="btn btn-sm btn-outline-dark ms-auto" id="nhcxBtnViewFhirBundles"><i class="bi bi-braces me-1"></i>View FHIR bundles</button>' +
+                '</div>' +
+                // UC-12 Task Actions Bar
+                '<div class="d-flex flex-wrap align-items-center gap-2 mb-2 pt-2 border-top">' +
+                    '<span class="small fw-semibold text-muted me-1">Task Actions (UC-12):</span>' +
+                    (canWithdraw ? '<button type="button" class="btn btn-xs btn-outline-danger py-0 px-2" id="nhcxBtnCancelPreauth" style="font-size:11.5px;"><i class="bi bi-x-circle me-1"></i>Cancel Pre-Auth</button>' : '') +
+                    (canWithdraw ? '<button type="button" class="btn btn-xs btn-outline-danger py-0 px-2" id="nhcxBtnWithdrawCase" style="font-size:11.5px;"><i class="bi bi-slash-circle me-1"></i>Withdraw</button>' : '') +
+                    '<button type="button" class="btn btn-xs btn-outline-warning text-dark py-0 px-2" id="nhcxBtnReprocessClaim" style="font-size:11.5px;"><i class="bi bi-arrow-counterclockwise me-1"></i>Reprocess / Appeal Claim</button>' +
+                    '<button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2" id="nhcxBtnReleaseBalance" style="font-size:11.5px;"><i class="bi bi-unlock me-1"></i>Release Balance</button>' +
+                '</div>' +
+                // UC-10 Collapsible Claim Search Form & Async Callback Box
+                '<div id="nhcxClaimSearchPanel" class="d-none border rounded p-2 mb-2 bg-light small">' +
+                    '<div class="fw-bold text-success-emphasis mb-2"><i class="bi bi-search me-1"></i>Search Claim on NHCX (UC-10)</div>' +
+                    '<div class="row g-2 mb-2">' +
+                        '<div class="col-md-4"><input type="text" class="form-control form-control-sm" id="nhcxCsClaimNo" placeholder="Claim No (optional)" value="' + esc(claimNo || '') + '"></div>' +
+                        '<div class="col-md-4"><input type="text" class="form-control form-control-sm" id="nhcxCsPolicyNo" placeholder="Policy No (optional)" value="' + esc(pickVal(sources, ['policy_number', 'policy_no', 'member_id']) || '') + '"></div>' +
+                        '<div class="col-md-4"><input type="text" class="form-control form-control-sm" id="nhcxCsProductNo" placeholder="Product No (optional)"></div>' +
+                        '<div class="col-md-4"><input type="date" class="form-control form-control-sm" id="nhcxCsFromDate" title="From Date"></div>' +
+                        '<div class="col-md-4"><input type="date" class="form-control form-control-sm" id="nhcxCsToDate" title="To Date"></div>' +
+                        '<div class="col-md-4 d-flex gap-1">' +
+                            '<button type="button" class="btn btn-sm btn-success flex-grow-1" id="nhcxBtnRunClaimSearch"><i class="bi bi-send me-1"></i>Run Search</button>' +
+                            '<button type="button" class="btn btn-sm btn-outline-secondary" id="nhcxBtnPollSearchState" title="Poll /state for async search callback"><i class="bi bi-arrow-clockwise"></i></button>' +
+                        '</div>' +
+                    '</div>' +
+                    '<div id="nhcxClaimSearchResult" class="d-none"></div>' +
                 '</div>' +
                 '<div id="nhcxExchangeFeedback" class="d-none mb-2"></div>' +
                 '<div id="nhcxExchangeLogList">' + renderExchangeLogHtml(exchangeLog) + '</div>' +
@@ -970,6 +1039,248 @@ $caseApiBaseUrl = base_url('nhcx/api/case');
                 }
             });
         });
+
+        // 0A. UC-6 Fetch Insurance Plan
+        var btnFetchPlan = document.getElementById('nhcxBtnFetchPlan');
+        var planBox = document.getElementById('nhcxDrawerPlanBox');
+        if (btnFetchPlan && planBox) {
+            btnFetchPlan.addEventListener('click', function () {
+                var orig = btnFetchPlan.innerHTML;
+                btnFetchPlan.disabled = true;
+                btnFetchPlan.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Fetching...';
+                planBox.classList.remove('d-none');
+                planBox.innerHTML = '<span class="text-muted"><span class="spinner-border spinner-border-sm me-1"></span>Requesting Insurance Plan over NHCX...</span>';
+                fetch(CASE_API_BASE + '/' + encodeURIComponent(caseId) + '/plan/fetch', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                    credentials: 'same-origin',
+                    body: JSON.stringify({})
+                })
+                .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, status: r.status, data: d }; }); })
+                .then(function (res) {
+                    var p = res.data || {};
+                    if (!res.ok || p.status === 'error') {
+                        planBox.innerHTML = '<div class="text-danger">' + esc(p.message || ('Insurance Plan fetch failed (HTTP ' + res.status + ')')) + '</div>';
+                        return;
+                    }
+                    var corr = p.correlation_id ? (' · Correlation: <code>' + esc(p.correlation_id) + '</code>') : '';
+                    planBox.innerHTML = '<div class="text-success fw-semibold"><i class="bi bi-check-circle me-1"></i>' + esc(p.message || 'Insurance Plan requested from payer.') + corr + '</div>';
+                    // Also fetch cached /plan summary
+                    fetch(CASE_API_BASE + '/' + encodeURIComponent(caseId) + '/plan', { headers: { 'Accept': 'application/json' }, credentials: 'same-origin' })
+                        .then(function (r2) { return r2.json(); })
+                        .then(function (p2) {
+                            if (p2 && p2.status !== 'error') {
+                                var planData = p2.plan || p2.data || p2;
+                                var pkgCount = Array.isArray(planData.packages) ? planData.packages.length : (Array.isArray(planData.plans) ? planData.plans.length : 0);
+                                var pName = planData.plan_name || planData.name || '';
+                                if (pName || pkgCount > 0) {
+                                    planBox.innerHTML += '<div class="mt-1 text-dark">Plan: <strong>' + esc(pName || 'Active Plan') + '</strong>' + (pkgCount ? (' · ' + pkgCount + ' package(s) loaded') : '') + '</div>';
+                                }
+                            }
+                        }).catch(function () {});
+                })
+                .catch(function () {
+                    planBox.innerHTML = '<div class="text-danger">Network error while fetching Insurance Plan.</div>';
+                })
+                .finally(function () {
+                    btnFetchPlan.disabled = false;
+                    btnFetchPlan.innerHTML = orig;
+                });
+            });
+        }
+
+        // 0B. UC-11 Payment Notice Ack & Post buttons
+        pane.querySelectorAll('.nhcx-btn-pay-ack, .nhcx-btn-pay-post').forEach(function (pBtn) {
+            pBtn.addEventListener('click', function () {
+                var pid = pBtn.getAttribute('data-pay-id');
+                if (!pid) return;
+                var isAck = pBtn.classList.contains('nhcx-btn-pay-ack');
+                var ep = isAck ? 'ack' : 'post';
+                var orig = pBtn.innerHTML;
+                pBtn.disabled = true;
+                pBtn.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
+                fetch(CASE_API_BASE + '/' + encodeURIComponent(caseId) + '/payments/' + encodeURIComponent(pid) + '/' + ep, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                    credentials: 'same-origin',
+                    body: JSON.stringify({})
+                })
+                .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, status: r.status, data: d }; }); })
+                .then(function (res) {
+                    var p = res.data || {};
+                    if (!res.ok || p.status === 'error') {
+                        showDrawerBoxFeedback('nhcxPayActionFeedback', 'danger', p.message || ('Payment ' + ep + ' failed (HTTP ' + res.status + ')'));
+                        pBtn.disabled = false;
+                        pBtn.innerHTML = orig;
+                        return;
+                    }
+                    showDrawerBoxFeedback('nhcxPayActionFeedback', 'success', p.message || ('Payment notice ' + (isAck ? 'acknowledged' : 'posted') + ' successfully.'));
+                    pBtn.innerHTML = isAck ? 'Acked' : 'Posted';
+                    setTimeout(function () {
+                        loadCaseSnapshot(caseId);
+                        if (typeof window.refreshNhcxWorkspace === 'function') window.refreshNhcxWorkspace();
+                    }, 500);
+                })
+                .catch(function () {
+                    showDrawerBoxFeedback('nhcxPayActionFeedback', 'danger', 'Network error while updating payment notice.');
+                    pBtn.disabled = false;
+                    pBtn.innerHTML = orig;
+                });
+            });
+        });
+
+        // 0C. UC-10 Claim Search Panel + /state Async Callback Poller
+        var btnToggleCs = document.getElementById('nhcxBtnToggleClaimSearch');
+        var csPanel = document.getElementById('nhcxClaimSearchPanel');
+        var btnRunCs = document.getElementById('nhcxBtnRunClaimSearch');
+        var btnPollCs = document.getElementById('nhcxBtnPollSearchState');
+        var csResBox = document.getElementById('nhcxClaimSearchResult');
+
+        function pollClaimSearchState(expectedCorrId, attempt) {
+            if (!csResBox) return;
+            fetch(CASE_API_BASE + '/' + encodeURIComponent(caseId) + '/state', {
+                headers: { 'Accept': 'application/json' },
+                credentials: 'same-origin'
+            })
+            .then(function (r) { return r.json(); })
+            .then(function (st) {
+                var root = (st && st.data && typeof st.data === 'object') ? st.data : (st || {});
+                var callbacks = Array.isArray(root.callbacks) ? root.callbacks : (Array.isArray(root.events) ? root.events : (Array.isArray(root.exchange_log) ? root.exchange_log : []));
+                var searchCb = null;
+                for (var i = 0; i < callbacks.length; i++) {
+                    var cb = callbacks[i] || {};
+                    var k = String(cb.kind || cb.type || cb.event_type || '').toLowerCase();
+                    if (k === 'search' || k.indexOf('search') !== -1) {
+                        searchCb = cb;
+                        break;
+                    }
+                }
+                if (!searchCb && root.search_result) {
+                    searchCb = { kind: 'search', payload: root.search_result, status: 'received' };
+                }
+                if (searchCb) {
+                    csResBox.className = 'mt-2 p-2 rounded border border-success-subtle bg-white small';
+                    csResBox.innerHTML = '<div class="fw-semibold text-success mb-1"><i class="bi bi-check-circle-fill me-1"></i>Async Search Callback Received (kind=search)</div>' +
+                        (expectedCorrId ? '<div class="text-muted mb-1">Correlation ID: <code>' + esc(expectedCorrId) + '</code></div>' : '') +
+                        '<pre class="nhcx-fhir-pre" style="max-height:200px;">' + esc(JSON.stringify(searchCb, null, 2)) + '</pre>';
+                } else if (attempt < 3) {
+                    setTimeout(function () { pollClaimSearchState(expectedCorrId, attempt + 1); }, 2500);
+                }
+            })
+            .catch(function () {});
+        }
+
+        if (btnToggleCs && csPanel) {
+            btnToggleCs.addEventListener('click', function () {
+                csPanel.classList.toggle('d-none');
+            });
+        }
+        if (btnPollCs) {
+            btnPollCs.addEventListener('click', function () {
+                pollClaimSearchState('', 3);
+            });
+        }
+        if (btnRunCs && csResBox) {
+            btnRunCs.addEventListener('click', function () {
+                var body = {};
+                var cNo = (document.getElementById('nhcxCsClaimNo') || {}).value || '';
+                var pNo = (document.getElementById('nhcxCsPolicyNo') || {}).value || '';
+                var prNo = (document.getElementById('nhcxCsProductNo') || {}).value || '';
+                var fDt = (document.getElementById('nhcxCsFromDate') || {}).value || '';
+                var tDt = (document.getElementById('nhcxCsToDate') || {}).value || '';
+                if (cNo.trim()) body.claim_number = cNo.trim();
+                if (pNo.trim()) body.policy_number = pNo.trim();
+                if (prNo.trim()) body.product_number = prNo.trim();
+                if (fDt.trim()) body.from_date = fDt.trim();
+                if (tDt.trim()) body.to_date = tDt.trim();
+
+                var orig = btnRunCs.innerHTML;
+                btnRunCs.disabled = true;
+                btnRunCs.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Searching...';
+                csResBox.className = 'alert alert-info py-1 px-2 small mt-2 mb-0';
+                csResBox.textContent = 'Sending Claim Search request to NHCX...';
+
+                fetch(CASE_API_BASE + '/' + encodeURIComponent(caseId) + '/claim/search', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                    credentials: 'same-origin',
+                    body: JSON.stringify(body)
+                })
+                .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, status: r.status, data: d }; }); })
+                .then(function (res) {
+                    var p = res.data || {};
+                    if (!res.ok || p.status === 'error') {
+                        csResBox.className = 'alert alert-danger py-1 px-2 small mt-2 mb-0';
+                        csResBox.textContent = p.message || ('Claim Search failed (HTTP ' + res.status + ')');
+                        return;
+                    }
+                    var corr = p.correlation_id || '';
+                    csResBox.className = 'alert alert-success py-1 px-2 small mt-2 mb-0';
+                    csResBox.innerHTML = '<strong>Claim Search sent!</strong> ' +
+                        (corr ? 'Correlation ID: <code>' + esc(corr) + '</code> ' : '') +
+                        '<span class="text-muted">Polling case state for async callback...</span>';
+                    setTimeout(function () { pollClaimSearchState(corr, 1); }, 2000);
+                })
+                .catch(function () {
+                    csResBox.className = 'alert alert-danger py-1 px-2 small mt-2 mb-0';
+                    csResBox.textContent = 'Network error while running Claim Search.';
+                })
+                .finally(function () {
+                    btnRunCs.disabled = false;
+                    btnRunCs.innerHTML = orig;
+                });
+            });
+        }
+
+        // 0D. UC-13 Claim Status Check & UC-12 Task Actions (Cancel Pre-Auth, Reprocess, Release Balance)
+        function bindSimplePostAction(btnId, endpoint, promptLabel, defaultReason, successLabel) {
+            var bEl = document.getElementById(btnId);
+            if (!bEl) return;
+            bEl.addEventListener('click', function () {
+                var payload = {};
+                if (promptLabel) {
+                    var r = window.prompt(promptLabel, defaultReason || '');
+                    if (r === null) return;
+                    payload.reason = String(r).trim() || defaultReason || 'Requested by hospital desk';
+                    payload.remarks = payload.reason;
+                }
+                var orig = bEl.innerHTML;
+                bEl.disabled = true;
+                bEl.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Sending...';
+                fetch(CASE_API_BASE + '/' + encodeURIComponent(caseId) + '/' + endpoint, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                    credentials: 'same-origin',
+                    body: JSON.stringify(payload)
+                })
+                .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, status: r.status, data: d }; }); })
+                .then(function (res) {
+                    var p = res.data || {};
+                    if (!res.ok || p.status === 'error') {
+                        showDrawerBoxFeedback('nhcxExchangeFeedback', 'danger', p.message || ('Action failed (HTTP ' + res.status + ')'));
+                        return;
+                    }
+                    var corr = p.correlation_id ? (' (Correlation ID: ' + p.correlation_id + ')') : '';
+                    showDrawerBoxFeedback('nhcxExchangeFeedback', 'success', (p.message || successLabel) + corr);
+                    setTimeout(function () {
+                        loadCaseSnapshot(caseId);
+                        if (typeof window.refreshNhcxWorkspace === 'function') window.refreshNhcxWorkspace();
+                    }, 700);
+                })
+                .catch(function () {
+                    showDrawerBoxFeedback('nhcxExchangeFeedback', 'danger', 'Network error while sending NHCX request.');
+                })
+                .finally(function () {
+                    bEl.disabled = false;
+                    bEl.innerHTML = orig;
+                });
+            });
+        }
+
+        bindSimplePostAction('nhcxBtnClaimStatus', 'claim/status', null, '', 'Claim status inquiry sent over NHCX.');
+        bindSimplePostAction('nhcxBtnCancelPreauth', 'preauth/cancel', 'Enter reason to cancel this Pre-Auth (UC-12):', 'Patient cancelled planned admission', 'Pre-Auth cancellation task sent over NHCX.');
+        bindSimplePostAction('nhcxBtnReprocessClaim', 'claim/reprocess', 'Enter justification to reprocess / appeal this Claim (UC-12):', 'Additional clinical justification submitted for review', 'Claim reprocess task sent over NHCX.');
+        bindSimplePostAction('nhcxBtnReleaseBalance', 'claim/release', 'Enter reason to release remaining balance / shortfall (UC-12):', 'Requesting balance release after settlement', 'Balance release task sent over NHCX.');
 
         // 1. Poll Exchange
         var btnPoll = document.getElementById('nhcxBtnPollExchange');

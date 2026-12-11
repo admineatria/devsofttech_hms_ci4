@@ -804,6 +804,15 @@ $csrfTokenName       = csrf_token();
             subMeta = '<div class="nhcx-age-meta"><i class="bi bi-clock-history me-1"></i>' + esc(ageLabel) + '</div>';
         }
 
+        if (row && (row.delivery_error_flag || row.protocol_error || row.x_hcx_error_details)) {
+            var errTitle = typeof row.error_details === 'string' ? row.error_details : (row.protocol_error || 'NHCX Delivery / Protocol Error');
+            subMeta = '<div class="nhcx-age-meta text-danger fw-semibold" title="' + esc(errTitle) + '"><i class="bi bi-exclamation-octagon-fill me-1"></i>Delivery Error</div>' + subMeta;
+        }
+        var rowCorr = row ? String(row.correlation_id || row.last_correlation_id || '').trim() : '';
+        if (rowCorr) {
+            subMeta += '<div class="nhcx-age-meta font-monospace text-muted" style="font-size:9.5px;" title="Correlation ID: ' + esc(rowCorr) + '">Corr: ' + esc(rowCorr.slice(0, 12)) + '…</div>';
+        }
+
         return '<div>' +
             '<span class="nhcx-status-pill" style="background-color:' + esc(safeBg) + ';color:' + esc(safeFg) + ';">' +
                 esc(label) +
@@ -877,8 +886,19 @@ $csrfTokenName       = csrf_token();
                 return { key: key, label: customLabel || 'Continue Pre-Auth', cls: 'btn-primary', target: 'wizard', mode: 'preauth' };
             case 'edit_preauth':
                 return { key: key, label: customLabel || 'Edit Pre-Auth', cls: 'btn-primary', target: 'wizard', mode: 'preauth' };
-            default:
+            case 'resubmit':
+            case 'resubmit_preauth':
+                return { key: key, label: customLabel || 'Resubmit Pre-Auth →', cls: 'btn-warning text-dark', target: 'wizard', mode: 'preauth' };
+            case 'resubmit_claim':
+                return { key: key, label: customLabel || 'Resubmit Claim →', cls: 'btn-warning text-dark', target: 'wizard', mode: 'claim' };
+            default: {
+                var rowSt = String((row && (row.status || (row.status_badge && row.status_badge.label))) || '').toLowerCase();
+                if (rowSt.indexOf('reject') !== -1) {
+                    var isClmStage = String((row && row.stage) || '').toLowerCase() === 'claim';
+                    return { key: 'resubmit', label: isClmStage ? 'Resubmit Claim →' : 'Resubmit Pre-Auth →', cls: 'btn-warning text-dark', target: 'wizard', mode: isClmStage ? 'claim' : 'preauth' };
+                }
                 return null;
+            }
         }
     }
 

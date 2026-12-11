@@ -1034,8 +1034,8 @@ $nhcxCsrfHash            = csrf_hash();
                                         <input type="text" class="form-control form-control-sm" id="nhcxDocTitle" placeholder="e.g. CBC Report / USG Abdomen">
                                     </div>
                                     <div class="col-md-4">
-                                        <label class="form-label small fw-semibold mb-1" for="nhcxDocFile">Select File (PDF / Image / TIFF / DICOM, max 2 MB)</label>
-                                        <input type="file" class="form-control form-control-sm" id="nhcxDocFile" accept=".pdf,.jpg,.jpeg,.png,.tif,.tiff,.dcm">
+                                        <label class="form-label small fw-semibold mb-1" for="nhcxDocFile">Select File (PDF / JPG / PNG, max 2 MB)</label>
+                                        <input type="file" class="form-control form-control-sm" id="nhcxDocFile" accept=".pdf,.jpg,.jpeg,.png">
                                     </div>
                                     <div class="col-md-2">
                                         <button type="button" class="btn btn-sm btn-primary w-100" id="nhcxBtnUploadDoc">
@@ -3469,11 +3469,17 @@ $nhcxCsrfHash            = csrf_hash();
         var lockBar = document.getElementById('nhcxPreauthLockBar');
         var toggleBtn = document.getElementById('nhcxBtnTogglePreauthLock');
         var isClaim = (state.mode === 'claim');
+        var snapClaimSt = String((state.snapshot && (state.snapshot.status || (state.snapshot.claim && state.snapshot.claim.status))) || '').toLowerCase();
+        var isFinalApproved = isClaim && /approved|settled|paid|cleared/.test(snapClaimSt);
+        if (isFinalApproved) {
+            state.preauthLocked = true;
+        }
         if (lockBar) {
             lockBar.classList.toggle('d-none', !isClaim);
         }
         var shouldLock = isClaim && Boolean(state.preauthLocked);
         if (toggleBtn) {
+            toggleBtn.classList.toggle('d-none', isFinalApproved);
             toggleBtn.innerHTML = shouldLock
                 ? '<i class="bi bi-unlock me-1"></i>Unlock Pre-Auth Fields'
                 : '<i class="bi bi-lock me-1"></i>Re-Lock Pre-Auth Fields';

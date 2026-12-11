@@ -907,6 +907,17 @@ $routes->post('nhcx/api/case/(:segment)/withdraw', 'NhcxWorkspace::withdrawCase/
 $routes->get('nhcx/api/case/(:segment)/fhir-bundles', 'NhcxWorkspace::fhirBundles/$1');
 $routes->post('nhcx/api/case/(:segment)/manual-decision', 'NhcxWorkspace::manualDecision/$1');
 $routes->post('nhcx/api/case/(:segment)/predetermination', 'NhcxWorkspace::predetermination/$1');
+$routes->post('nhcx/api/case/(:segment)/plan/fetch', 'NhcxWorkspace::planFetch/$1');
+$routes->get('nhcx/api/case/(:segment)/plan', 'NhcxWorkspace::planGet/$1');
+$routes->post('nhcx/api/case/(:segment)/claim/search', 'NhcxWorkspace::claimSearch/$1');
+$routes->get('nhcx/api/case/(:segment)/state', 'NhcxWorkspace::caseState/$1');
+$routes->get('nhcx/api/case/(:segment)/payments', 'NhcxWorkspace::casePayments/$1');
+$routes->post('nhcx/api/case/(:segment)/payments/(:segment)/ack', 'NhcxWorkspace::paymentAck/$1/$2');
+$routes->post('nhcx/api/case/(:segment)/payments/(:segment)/post', 'NhcxWorkspace::paymentPost/$1/$2');
+$routes->post('nhcx/api/case/(:segment)/preauth/cancel', 'NhcxWorkspace::preauthCancel/$1');
+$routes->post('nhcx/api/case/(:segment)/claim/reprocess', 'NhcxWorkspace::claimReprocess/$1');
+$routes->post('nhcx/api/case/(:segment)/claim/release', 'NhcxWorkspace::claimRelease/$1');
+$routes->post('nhcx/api/case/(:segment)/claim/status', 'NhcxWorkspace::claimStatus/$1');
 $routes->post('AbdmTaskBoard/performAction', 'AbdmTaskBoard::performAction', ['filter' => $abdmPermFilter]);
 $routes->get('Immunization', 'Immunization::index', ['filter' => 'permission:doctor_work.immunization.access']);
 $routes->get('Immunization/schedule_master', 'Immunization::scheduleMaster', ['filter' => 'permission:doctor_work.immunization.schedule-manage']);

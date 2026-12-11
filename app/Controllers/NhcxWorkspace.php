@@ -2016,6 +2016,219 @@ class NhcxWorkspace extends BaseController
     }
 
     /**
+     * UC-6: Fetch Insurance Plan from Payer over NHCX
+     * Route: POST nhcx/api/case/(:segment)/plan/fetch
+     */
+    public function planFetch(string $id): ResponseInterface
+    {
+        $denied = $this->authorizeAccess(true);
+        if ($denied !== null) {
+            return $denied;
+        }
+        $encodedId = $this->encodeCaseId($id);
+        if ($encodedId === null) {
+            return $this->jsonError(400, 'Invalid case ID.');
+        }
+
+        return $this->proxyJsonRequest('POST', '/api/v3/nhcx/case/' . $encodedId . '/plan/fetch', $this->readRequestPayload());
+    }
+
+    /**
+     * UC-6: Get cached Insurance Plan details for a case
+     * Route: GET nhcx/api/case/(:segment)/plan
+     */
+    public function planGet(string $id): ResponseInterface
+    {
+        $denied = $this->authorizeAccess(true);
+        if ($denied !== null) {
+            return $denied;
+        }
+        $encodedId = $this->encodeCaseId($id);
+        if ($encodedId === null) {
+            return $this->jsonError(400, 'Invalid case ID.');
+        }
+
+        return $this->proxyJsonRequest('GET', '/api/v3/nhcx/case/' . $encodedId . '/plan');
+    }
+
+    /**
+     * UC-10: Search Claim on NHCX Exchange
+     * Route: POST nhcx/api/case/(:segment)/claim/search
+     */
+    public function claimSearch(string $id): ResponseInterface
+    {
+        $denied = $this->authorizeAccess(true);
+        if ($denied !== null) {
+            return $denied;
+        }
+        $encodedId = $this->encodeCaseId($id);
+        if ($encodedId === null) {
+            return $this->jsonError(400, 'Invalid case ID.');
+        }
+
+        $raw = $this->readRequestPayload();
+        $allowed = ['claim_number', 'policy_number', 'product_number', 'from_date', 'to_date'];
+        $clean   = [];
+        foreach ($allowed as $k) {
+            if (isset($raw[$k]) && trim((string) $raw[$k]) !== '') {
+                $val = trim((string) $raw[$k]);
+                if (in_array($k, ['from_date', 'to_date'], true) && ! preg_match('/^\d{4}-\d{2}-\d{2}$/', $val)) {
+                    return $this->jsonError(422, 'Invalid date format for ' . $k . '. Expected YYYY-MM-DD.');
+                }
+                $clean[$k] = substr($val, 0, 100);
+            }
+        }
+
+        return $this->proxyJsonRequest('POST', '/api/v3/nhcx/case/' . $encodedId . '/claim/search', $clean);
+    }
+
+    /**
+     * UC-10: Poll live case state (including async search callbacks)
+     * Route: GET nhcx/api/case/(:segment)/state
+     */
+    public function caseState(string $id): ResponseInterface
+    {
+        $denied = $this->authorizeAccess(true);
+        if ($denied !== null) {
+            return $denied;
+        }
+        $encodedId = $this->encodeCaseId($id);
+        if ($encodedId === null) {
+            return $this->jsonError(400, 'Invalid case ID.');
+        }
+
+        return $this->proxyJsonRequest('GET', '/api/v3/nhcx/case/' . $encodedId . '/state');
+    }
+
+    /**
+     * UC-11: List Payment Notices for a case
+     * Route: GET nhcx/api/case/(:segment)/payments
+     */
+    public function casePayments(string $id): ResponseInterface
+    {
+        $denied = $this->authorizeAccess(true);
+        if ($denied !== null) {
+            return $denied;
+        }
+        $encodedId = $this->encodeCaseId($id);
+        if ($encodedId === null) {
+            return $this->jsonError(400, 'Invalid case ID.');
+        }
+
+        return $this->proxyJsonRequest('GET', '/api/v3/nhcx/case/' . $encodedId . '/payments');
+    }
+
+    /**
+     * UC-11: Acknowledge a Payment Notice on NHCX
+     * Route: POST nhcx/api/case/(:segment)/payments/(:segment)/ack
+     */
+    public function paymentAck(string $id, string $paymentId): ResponseInterface
+    {
+        $denied = $this->authorizeAccess(true);
+        if ($denied !== null) {
+            return $denied;
+        }
+        $encodedId  = $this->encodeCaseId($id);
+        $encodedPid = $this->encodeCaseId($paymentId);
+        if ($encodedId === null || $encodedPid === null) {
+            return $this->jsonError(400, 'Invalid case ID or payment ID.');
+        }
+
+        return $this->proxyJsonRequest('POST', '/api/v3/nhcx/case/' . $encodedId . '/payments/' . $encodedPid . '/ack', $this->readRequestPayload());
+    }
+
+    /**
+     * UC-11: Post Payment Notice to Gateway billing ledger
+     * Route: POST nhcx/api/case/(:segment)/payments/(:segment)/post
+     */
+    public function paymentPost(string $id, string $paymentId): ResponseInterface
+    {
+        $denied = $this->authorizeAccess(true);
+        if ($denied !== null) {
+            return $denied;
+        }
+        $encodedId  = $this->encodeCaseId($id);
+        $encodedPid = $this->encodeCaseId($paymentId);
+        if ($encodedId === null || $encodedPid === null) {
+            return $this->jsonError(400, 'Invalid case ID or payment ID.');
+        }
+
+        return $this->proxyJsonRequest('POST', '/api/v3/nhcx/case/' . $encodedId . '/payments/' . $encodedPid . '/post', $this->readRequestPayload());
+    }
+
+    /**
+     * UC-12: Task Action — Cancel Pre-Auth
+     * Route: POST nhcx/api/case/(:segment)/preauth/cancel
+     */
+    public function preauthCancel(string $id): ResponseInterface
+    {
+        $denied = $this->authorizeAccess(true);
+        if ($denied !== null) {
+            return $denied;
+        }
+        $encodedId = $this->encodeCaseId($id);
+        if ($encodedId === null) {
+            return $this->jsonError(400, 'Invalid case ID.');
+        }
+
+        return $this->proxyJsonRequest('POST', '/api/v3/nhcx/case/' . $encodedId . '/preauth/cancel', $this->readRequestPayload());
+    }
+
+    /**
+     * UC-12: Task Action — Reprocess / Appeal Claim
+     * Route: POST nhcx/api/case/(:segment)/claim/reprocess
+     */
+    public function claimReprocess(string $id): ResponseInterface
+    {
+        $denied = $this->authorizeAccess(true);
+        if ($denied !== null) {
+            return $denied;
+        }
+        $encodedId = $this->encodeCaseId($id);
+        if ($encodedId === null) {
+            return $this->jsonError(400, 'Invalid case ID.');
+        }
+
+        return $this->proxyJsonRequest('POST', '/api/v3/nhcx/case/' . $encodedId . '/claim/reprocess', $this->readRequestPayload());
+    }
+
+    /**
+     * UC-12: Task Action — Release Balance / Shortfall
+     * Route: POST nhcx/api/case/(:segment)/claim/release
+     */
+    public function claimRelease(string $id): ResponseInterface
+    {
+        $denied = $this->authorizeAccess(true);
+        if ($denied !== null) {
+            return $denied;
+        }
+        $encodedId = $this->encodeCaseId($id);
+        if ($encodedId === null) {
+            return $this->jsonError(400, 'Invalid case ID.');
+        }
+
+        return $this->proxyJsonRequest('POST', '/api/v3/nhcx/case/' . $encodedId . '/claim/release', $this->readRequestPayload());
+    }
+
+    /**
+     * UC-13: Claim Status Check
+     * Route: POST nhcx/api/case/(:segment)/claim/status
+     */
+    public function claimStatus(string $id): ResponseInterface
+    {
+        $denied = $this->authorizeAccess(true);
+        if ($denied !== null) {
+            return $denied;
+        }
+        $encodedId = $this->encodeCaseId($id);
+        if ($encodedId === null) {
+            return $this->jsonError(400, 'Invalid case ID.');
+        }
+
+        return $this->proxyJsonRequest('POST', '/api/v3/nhcx/case/' . $encodedId . '/claim/status', $this->readRequestPayload());
+    }
+
+    /**
      * Route: POST nhcx/api/case/(:segment)/kyc/search
      * Proxies: POST /api/v3/nhcx/case/{id}/kyc/search
      */
@@ -2151,19 +2364,19 @@ class NhcxWorkspace extends BaseController
             return $this->jsonError(422, 'Invalid document upload: ' . $file->getErrorString());
         }
 
-        // PAYR-1008 Document File Size (<= 2 MB) & MIME Type Guard
+        // WASA & PAYR-1008 Document File Size (<= 2 MB) & Server-Side Magic-Byte MIME Guard (PDF / JPG / PNG only)
         $maxBytes = 2097152; // 2 MB
         $fileSize = (int) $file->getSize();
-        if ($fileSize > $maxBytes) {
-            return $this->jsonError(422, 'Document exceeds the 2 MB NHCX limit (PAYR-1008). Uploaded file size: ' . number_format($fileSize / 1048576, 2) . ' MB.');
+        if ($fileSize <= 0 || $fileSize > $maxBytes) {
+            return $this->jsonError(422, 'Document must be non-empty and <= 2 MB (PAYR-1008). Uploaded file size: ' . number_format($fileSize / 1048576, 2) . ' MB.');
         }
 
-        $allowedMimes = ['application/pdf', 'image/jpeg', 'image/jpg', 'image/png', 'image/tiff', 'application/dicom'];
-        $allowedExts  = ['pdf', 'jpg', 'jpeg', 'png', 'tif', 'tiff', 'dcm'];
-        $clientMime   = strtolower(trim((string) $file->getClientMimeType()));
+        $allowedMimes = ['application/pdf', 'image/jpeg', 'image/png'];
+        $allowedExts  = ['pdf', 'jpg', 'jpeg', 'png'];
+        $detectedMime = strtolower(trim((string) $file->getMimeType()));
         $clientExt    = strtolower(pathinfo((string) $file->getClientName(), PATHINFO_EXTENSION));
-        if (! in_array($clientMime, $allowedMimes, true) && ! in_array($clientExt, $allowedExts, true)) {
-            return $this->jsonError(422, 'Unsupported file type (' . ($clientMime ?: $clientExt) . '). Allowed NHCX types: PDF, JPEG, PNG, TIFF, DICOM.');
+        if (! in_array($detectedMime, $allowedMimes, true) || ! in_array($clientExt, $allowedExts, true)) {
+            return $this->jsonError(422, 'Unsupported file type. Only PDF, JPG, and PNG files (max 2 MB) are allowed.');
         }
 
         $postFields = $this->flattenMultipartFields($this->stripCsrfFields((array) ($this->request->getPost() ?? [])));
@@ -2239,11 +2452,12 @@ class NhcxWorkspace extends BaseController
                     break;
                 }
             } catch (\Throwable $e) {
-                return $this->jsonError(502, 'Unable to reach ABDM Bridge: ' . $e->getMessage());
+                log_message('error', '[NhcxWorkspace::viewDocument] Bridge fetch failed: {msg}', ['msg' => $e->getMessage()]);
+                return $this->jsonError(502, 'Unable to reach ABDM Bridge Gateway right now.');
             }
         }
 
-        return $this->jsonError($lastStatus, 'Unable to load document from ABDM Bridge (HTTP ' . $lastStatus . ').' . ($lastBody !== '' ? ' ' . substr(strip_tags($lastBody), 0, 140) : ''));
+        return $this->jsonError($lastStatus, 'Unable to load document from ABDM Bridge (HTTP ' . $lastStatus . ').');
     }
 
     /**
@@ -2857,7 +3071,8 @@ class NhcxWorkspace extends BaseController
             }
             return ['ok' => false, 'message' => is_array($body) ? (string) ($body['message'] ?? ('HTTP ' . $resp->getStatusCode())) : ('HTTP ' . $resp->getStatusCode())];
         } catch (\Throwable $e) {
-            return ['ok' => false, 'message' => $e->getMessage()];
+            log_message('error', '[NhcxWorkspace::documentUpload] {msg}', ['msg' => $e->getMessage()]);
+            return ['ok' => false, 'message' => 'Unable to process or upload document right now.'];
         } finally {
             if (is_file($tmpPath)) {
                 @unlink($tmpPath);
@@ -2910,7 +3125,8 @@ class NhcxWorkspace extends BaseController
             }
             return ['ok' => false, 'message' => is_array($body) ? (string) ($body['message'] ?? ('HTTP ' . $resp->getStatusCode())) : ('HTTP ' . $resp->getStatusCode())];
         } catch (\Throwable $e) {
-            return ['ok' => false, 'message' => $e->getMessage()];
+            log_message('error', '[NhcxWorkspace::documentUpload] {msg}', ['msg' => $e->getMessage()]);
+            return ['ok' => false, 'message' => 'Unable to process or upload document right now.'];
         } finally {
             if (is_file($tmpPath)) {
                 @unlink($tmpPath);
@@ -4669,7 +4885,7 @@ class NhcxWorkspace extends BaseController
     private function encodeCaseId(string $id): ?string
     {
         $clean = trim($id);
-        if ($clean === '' || str_contains($clean, '/') || str_contains($clean, '\\')) {
+        if ($clean === '' || ! preg_match('/^[A-Za-z0-9_-]{1,64}$/', $clean)) {
             return null;
         }
 
