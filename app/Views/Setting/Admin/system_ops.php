@@ -76,20 +76,35 @@
             });
         }
 
+        var sysOpsCsrf = {
+            name: '<?= csrf_token() ?>',
+            hash: '<?= csrf_hash() ?>'
+        };
+
         function postAction(url, data, button) {
             if (typeof $ === 'undefined') return;
             var originalHtml = '';
             if (button) {
                 originalHtml = button.innerHTML;
                 button.disabled = true;
-                button.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Deploying... Please wait';
+                button.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Working... Please wait';
             }
+            var payload = Object.assign({}, data || {});
+            payload[sysOpsCsrf.name] = sysOpsCsrf.hash;
+
             $.ajax({
                 url: url,
                 type: 'POST',
                 dataType: 'json',
-                data: data,
+                headers: {
+                    'X-CSRF-TOKEN': sysOpsCsrf.hash
+                },
+                data: payload,
                 success: function (response) {
+                    if (response && response.csrfName && response.csrfHash) {
+                        sysOpsCsrf.name = response.csrfName;
+                        sysOpsCsrf.hash = response.csrfHash;
+                    }
                     if (response && response.ok) {
                         var msg = response.message || 'Completed';
                         if (response.commit) {
@@ -97,11 +112,17 @@
                         }
                         notify('success', 'Success', msg);
                     } else {
-                        notify('error', 'Attention', response.message || 'Action could not be completed');
+                        notify('error', 'Attention', (response && response.message) ? response.message : 'Action could not be completed');
                     }
                 },
-                error: function () {
-                    notify('error', 'Attention', 'Request failed');
+                error: function (xhr, status, err) {
+                    var errMsg = 'Request failed';
+                    if (xhr && xhr.responseJSON && (xhr.responseJSON.message || xhr.responseJSON.error)) {
+                        errMsg = xhr.responseJSON.message || xhr.responseJSON.error;
+                    } else if (xhr && xhr.status) {
+                        errMsg = 'HTTP ' + xhr.status + (err ? ' (' + err + ')' : '');
+                    }
+                    notify('error', 'Attention', errMsg);
                 },
                 complete: function () {
                     if (button) {

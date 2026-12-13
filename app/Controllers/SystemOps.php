@@ -72,8 +72,14 @@ class SystemOps extends BaseController
             return $deny;
         }
 
-        $ops = new SystemOperations();
-        $result = $ops->runUpdateDirect();
+        try {
+            $ops = new SystemOperations();
+            $result = $ops->runUpdateDirect();
+        } catch (\Throwable $e) {
+            $result = ['ok' => false, 'message' => $e->getMessage()];
+        }
+        $result['csrfName'] = csrf_token();
+        $result['csrfHash'] = csrf_hash();
 
         return $this->response->setJSON($result);
     }
@@ -84,8 +90,14 @@ class SystemOps extends BaseController
             return $deny;
         }
 
-        $ops = new SystemOperations();
-        $result = $ops->runUpdateGitPull();
+        try {
+            $ops = new SystemOperations();
+            $result = $ops->runUpdateGitPull();
+        } catch (\Throwable $e) {
+            $result = ['ok' => false, 'message' => $e->getMessage()];
+        }
+        $result['csrfName'] = csrf_token();
+        $result['csrfHash'] = csrf_hash();
 
         return $this->response->setJSON($result);
     }
@@ -96,8 +108,14 @@ class SystemOps extends BaseController
             return $deny;
         }
 
-        $ops = new SystemOperations();
-        $result = $ops->runPostDeployOnly();
+        try {
+            $ops = new SystemOperations();
+            $result = $ops->runPostDeployOnly();
+        } catch (\Throwable $e) {
+            $result = ['ok' => false, 'message' => $e->getMessage()];
+        }
+        $result['csrfName'] = csrf_token();
+        $result['csrfHash'] = csrf_hash();
 
         return $this->response->setJSON($result);
     }

@@ -360,26 +360,36 @@ class SystemOperations
     {
         $logFile = WRITEPATH . 'system_update.log';
         @set_time_limit(180);
-        $result = $this->runPostDeployPipeline($logFile);
-        $completedAt = date('Y-m-d H:i:s');
+        try {
+            $result = $this->runPostDeployPipeline($logFile);
+            $completedAt = date('Y-m-d H:i:s');
 
-        $msg = $result['ok']
-            ? 'Migrations & post-update scripts completed successfully'
-            : 'Post-deploy tasks completed with warnings (check details)';
+            $msg = $result['ok']
+                ? 'Migrations & post-update scripts completed successfully'
+                : 'Post-deploy tasks completed with warnings (check details)';
 
-        $this->appendHistory([
-            'timestamp' => $completedAt,
-            'type'      => 'migrate',
-            'status'    => $result['ok'] ? 'success' : 'warning',
-            'message'   => $msg,
-            'detail'    => $result['log'],
-        ]);
+            $this->appendHistory([
+                'timestamp' => $completedAt,
+                'type'      => 'migrate',
+                'status'    => $result['ok'] ? 'success' : 'warning',
+                'message'   => $msg,
+                'detail'    => $result['log'],
+            ]);
 
-        return [
-            'ok'      => $result['ok'],
-            'message' => $msg,
-            'log'     => $result['log'],
-        ];
+            return [
+                'ok'      => $result['ok'],
+                'message' => $msg,
+                'log'     => $result['log'],
+            ];
+        } catch (\Throwable $e) {
+            $errorMsg = 'Post-deploy failed: ' . $e->getMessage();
+            @file_put_contents($logFile, '[' . date('Y-m-d H:i:s') . "] ERROR: {$errorMsg}\n", FILE_APPEND);
+            return [
+                'ok'      => false,
+                'message' => $errorMsg,
+                'log'     => $errorMsg,
+            ];
+        }
     }
 
     public function runPostDeployPipeline(string $logFile): array
@@ -428,28 +438,28 @@ class SystemOperations
 
     private function runDatabaseMigrations(): array
     {
-        $repoPath = rtrim(ROOTPATH, '/\\');
-        $phpBin = $this->findPhpCliBinary();
-
-        if ($phpBin !== null && function_exists('exec') && file_exists($repoPath . DIRECTORY_SEPARATOR . 'spark')) {
-            $cmd = escapeshellarg($phpBin) . ' ' . escapeshellarg($repoPath . DIRECTORY_SEPARATOR . 'spark') . ' migrate 2>&1';
-            $lines = [];
-            $code = 0;
-            @exec($cmd, $lines, $code);
-            $out = trim(implode("\n", $lines));
-            if ($code === 0) {
-                return ['ok' => true, 'message' => $out !== '' ? $out : 'Database is up to date.'];
-            }
-            return ['ok' => false, 'message' => "spark migrate exited with code {$code}: {$out}"];
-        }
-
-        // Fallback: in-process CI4 MigrationRunner
+        // Primary: in-process CI4 MigrationRunner (uses the exact same PHP version & DB extensions as the web app)
         try {
             $migrations = \Config\Services::migrations();
+            $migrations->setNamespace(null);
             $migrations->latest();
-            return ['ok' => true, 'message' => 'Migrations executed via CI4 MigrationRunner.'];
-        } catch (\Throwable $e) {
-            return ['ok' => false, 'message' => 'Migration failed: ' . $e->getMessage()];
+            return ['ok' => true, 'message' => 'All database migrations are up to date (CI4 MigrationRunner).'];
+        } catch (\Throwable $inProcessErr) {
+            // Fallback: try CLI `php spark migrate`
+            $repoPath = rtrim(ROOTPATH, '/\\');
+            $phpBin = $this->findPhpCliBinary();
+            if ($phpBin !== null && function_exists('exec') && file_exists($repoPath . DIRECTORY_SEPARATOR . 'spark')) {
+                $cmd = escapeshellarg($phpBin) . ' ' . escapeshellarg($repoPath . DIRECTORY_SEPARATOR . 'spark') . ' migrate 2>&1';
+                $lines = [];
+                $code = 0;
+                @exec($cmd, $lines, $code);
+                $out = trim(preg_replace('/\x1b\[[0-9;]*m/', '', implode("\n", $lines)) ?? '');
+                if ($code === 0) {
+                    return ['ok' => true, 'message' => $out !== '' ? $out : 'Database is up to date (spark migrate).'];
+                }
+                return ['ok' => false, 'message' => 'Migration failed (in-process: ' . $inProcessErr->getMessage() . '; CLI exit ' . $code . ': ' . $out . ')'];
+            }
+            return ['ok' => false, 'message' => 'Migration failed: ' . $inProcessErr->getMessage()];
         }
     }
 
