@@ -1,11 +1,10 @@
 {
-  "version": "26.12.13.2",
-  "released_at": "2026-12-13 21:24:00",
-  "summary": "App-Namespace Migrations & In-Process PHP Post-Update Scripts",
+  "version": "26.12.13.3",
+  "released_at": "2026-12-13 22:37:00",
+  "summary": "Fix User Management Reset Password (Set Temporary PIN) 500 Error",
   "highlights": [
-    "Scoped automatic DB migrations to App namespace (prevents Shield users table conflict)",
-    "Enabled in-process execution of deploy/updates/*.php scripts on servers where PHP exec() is disabled",
-    "Added exec() availability check to Git Pull auto-detection"
+    "Fixed HTTP 500 error after setting a user's temporary 6-digit PIN in User Management",
+    "Unified UserManagement index view data in resetPasswordForm() and resetPassword()"
   ],
   "run_migrations": true,
   "clear_cache": true

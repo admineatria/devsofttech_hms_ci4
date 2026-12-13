@@ -487,20 +487,13 @@ class UserManagement extends BaseController
         $user = $userModel->find($userId);
 
         if ($user === null) {
-            $users = $userModel
-                ->withIdentities()
-                ->withGroups()
-                ->findAll();
-
-            return view('Setting/Admin/UserManagement/index', [
-                'users' => $users,
+            return $this->renderUserListView([
                 'errors' => ['User not found.'],
             ]);
         }
 
         if ($this->isPrivilegedUser($user) && ! $this->canManageAdmins()) {
-            return view('Setting/Admin/UserManagement/index', [
-                'users' => $userModel->withIdentities()->withGroups()->findAll(),
+            return $this->renderUserListView([
                 'errors' => ['You cannot reset an administrator password.'],
             ]);
         }
@@ -515,19 +508,12 @@ class UserManagement extends BaseController
         $userModel = model(UserModel::class);
         $user = $userModel->withGroups()->find($userId);
         if ($user === null) {
-            $users = $userModel
-                ->withIdentities()
-                ->withGroups()
-                ->findAll();
-
-            return view('Setting/Admin/UserManagement/index', [
-                'users' => $users,
+            return $this->renderUserListView([
                 'errors' => ['User not found.'],
             ]);
         }
         if ($this->isPrivilegedUser($user) && ! $this->canManageAdmins()) {
-            return view('Setting/Admin/UserManagement/index', [
-                'users' => $userModel->withIdentities()->withGroups()->findAll(),
+            return $this->renderUserListView([
                 'errors' => ['You cannot reset an administrator password.'],
             ]);
         }
@@ -554,13 +540,7 @@ class UserManagement extends BaseController
         $tables = config('Auth')->tables;
         $identitiesTable = (string) ($tables['identities'] ?? 'auth_identities');
         if (! $this->db->tableExists($identitiesTable)) {
-            $users = $userModel
-                ->withIdentities()
-                ->withGroups()
-                ->findAll();
-
-            return view('Setting/Admin/UserManagement/index', [
-                'users' => $users,
+            return $this->renderUserListView([
                 'errors' => ['Auth identity table not found.'],
             ]);
         }
@@ -573,13 +553,7 @@ class UserManagement extends BaseController
             ->getRowArray();
 
         if (empty($identity['id'])) {
-            $users = $userModel
-                ->withIdentities()
-                ->withGroups()
-                ->findAll();
-
-            return view('Setting/Admin/UserManagement/index', [
-                'users' => $users,
+            return $this->renderUserListView([
                 'errors' => ['User login identity not found.'],
             ]);
         }
@@ -594,15 +568,19 @@ class UserManagement extends BaseController
         (new UserSessionRegistry($this->db))->revokeUser($userId, $this->currentUserId(), 'password_reset');
         $this->auditClinicalUpdate('user_management', 'password_reset', $userId, null, ['force_reset' => 1]);
 
-        $users = $userModel
-            ->withIdentities()
-            ->withGroups()
-            ->findAll();
-
-        return view('Setting/Admin/UserManagement/index', [
-            'users' => $users,
+        return $this->renderUserListView([
             'message' => 'Temporary 6-digit PIN set successfully. User must change password on next login.',
         ]);
+    }
+
+    private function renderUserListView(array $extra = []): string
+    {
+        return view('Setting/Admin/UserManagement/index', array_merge([
+            'users'             => $this->profileModel()->getUsersList(),
+            'roles'             => $this->availableRoles(),
+            'idle_logoff_map'   => $this->idleLogoffMap(),
+            'can_manage_admins' => $this->canManageAdmins(),
+        ], $extra));
     }
 
     /**
