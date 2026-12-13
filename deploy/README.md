@@ -32,5 +32,5 @@ If a release requires extra one-time tasks (data backfill, config/permission syn
 1. Scripts execute in **alphabetical (chronological)** order.
 2. Each script runs **once** per server; successful runs are tracked in `writable/executed_deploy_scripts.json`.
 3. Scripts must be **idempotent** (safe if re-run).
-4. Exit with code `0` on success, non-zero on failure. Any stdout/stderr is captured into the Update History log.
-5. `.sh` scripts are automatically skipped on Windows servers and executed via `bash` on Linux servers.
+4. For `.php` scripts, use `return true;` on success (or `return false;` / throw an Exception on failure) — **avoid `exit()`/`die()`** so scripts also run safely in-process on servers where PHP `exec()` is disabled. Any stdout is captured into the Update History log.
+5. `.sh` scripts are automatically skipped on Windows servers and executed via `bash` on Linux servers (requires `exec()`).

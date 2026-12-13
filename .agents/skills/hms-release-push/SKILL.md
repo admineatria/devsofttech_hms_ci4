@@ -29,7 +29,7 @@ Client HMS servers automatically run migrations and post-update scripts after ev
    - Add a script in `deploy/updates/` using chronological naming:
      - `YYYYMMDD_NN_short_description.php` (preferred, cross-platform)
      - `YYYYMMDD_NN_short_description.sh` (Linux-only; automatically skipped on Windows)
-   - Every script MUST be **idempotent** and exit `0` on success (non-zero on failure).
+   - Every script MUST be **idempotent**; for `.php` scripts, use `return true;` / `return false;` (avoid `exit()`/`die()`) so they work both via CLI and in-process when `exec()` is disabled.
    - Executed scripts are tracked per server in `writable/executed_deploy_scripts.json` so each script runs only once.
    - See `deploy/README.md` for full conventions.
 

@@ -22,4 +22,4 @@ foreach ($writableDirs as $dir) {
 }
 
 echo "Verified writable directories ({$created} created).\n";
-exit(0);
+return true;

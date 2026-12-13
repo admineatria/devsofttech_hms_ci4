@@ -1,12 +1,11 @@
 {
-  "version": "26.12.13.1",
-  "released_at": "2026-12-13 20:43:00",
-  "summary": "System Operations CSRF & Auto-Migration Runner Fix",
+  "version": "26.12.13.2",
+  "released_at": "2026-12-13 21:24:00",
+  "summary": "App-Namespace Migrations & In-Process PHP Post-Update Scripts",
   "highlights": [
-    "Fixed CSRF token transmission on System Operations POST actions (Run Migrations & Scripts, Git Pull, ZIP Deploy)",
-    "Switched automatic DB migrations to CI4 in-process MigrationRunner with CLI spark fallback",
-    "Added detailed HTTP error reporting and exception safety to System Operations endpoints",
-    "Redesigned Doctor Master UI and added 15 industry-standard IPD Fee Types"
+    "Scoped automatic DB migrations to App namespace (prevents Shield users table conflict)",
+    "Enabled in-process execution of deploy/updates/*.php scripts on servers where PHP exec() is disabled",
+    "Added exec() availability check to Git Pull auto-detection"
   ],
   "run_migrations": true,
   "clear_cache": true

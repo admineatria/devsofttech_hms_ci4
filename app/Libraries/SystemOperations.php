@@ -196,6 +196,9 @@ class SystemOperations
 
     public function canUseGitPull(): array
     {
+        if (!function_exists('exec')) {
+            return ['available' => false, 'reason' => 'PHP exec() is disabled in php.ini'];
+        }
         $repoPath = rtrim(ROOTPATH, '/\\');
         $gitBin = $this->findGitCommand();
         if ($gitBin === null) {
@@ -449,12 +452,12 @@ class SystemOperations
 
     private function runDatabaseMigrations(): array
     {
-        // Primary: in-process CI4 MigrationRunner (uses the exact same PHP version & DB extensions as the web app)
+        // Primary: in-process CI4 MigrationRunner for the App namespace only (matches `php spark migrate`)
         try {
             $migrations = \Config\Services::migrations();
-            $migrations->setNamespace(null);
+            $migrations->setNamespace('App');
             $migrations->latest();
-            return ['ok' => true, 'message' => 'All database migrations are up to date (CI4 MigrationRunner).'];
+            return ['ok' => true, 'message' => 'All App database migrations are up to date (CI4 MigrationRunner).'];
         } catch (\Throwable $inProcessErr) {
             // Fallback: try CLI `php spark migrate`
             $repoPath = rtrim(ROOTPATH, '/\\');
@@ -486,6 +489,7 @@ class SystemOperations
         sort($files);
 
         $phpBin = $this->findPhpCliBinary();
+        $canExec = function_exists('exec');
         $ranCount = 0;
         $skippedCount = 0;
         $failedCount = 0;
@@ -509,32 +513,35 @@ class SystemOperations
                 continue;
             }
 
-            if ($ext === 'sh' && DIRECTORY_SEPARATOR === '\\') {
-                $detailLines[] = "  - {$file}: skipped (Linux shell script on Windows)";
-                continue;
-            }
-
-            if (!function_exists('exec')) {
-                $failedCount++;
-                $detailLines[] = "  - {$file}: FAILED (PHP exec() is disabled)";
-                continue;
-            }
-
-            if ($ext === 'php') {
-                if ($phpBin === null) {
-                    $failedCount++;
-                    $detailLines[] = "  - {$file}: FAILED (PHP CLI binary not found)";
+            if ($ext === 'sh') {
+                if (DIRECTORY_SEPARATOR === '\\') {
+                    $detailLines[] = "  - {$file}: skipped (Linux shell script on Windows)";
                     continue;
                 }
-                $cmd = escapeshellarg($phpBin) . ' ' . escapeshellarg($fullPath) . ' 2>&1';
-            } else {
+                if (!$canExec) {
+                    $failedCount++;
+                    $detailLines[] = "  - {$file}: FAILED (PHP exec() is disabled; cannot run .sh script)";
+                    continue;
+                }
                 $cmd = 'bash ' . escapeshellarg($fullPath) . ' 2>&1';
+                $lines = [];
+                $code = 0;
+                @exec($cmd, $lines, $code);
+                $output = trim(implode("\n", $lines));
+            } else {
+                // PHP script: prefer CLI exec() if available, otherwise run safely in-process
+                if ($canExec && $phpBin !== null) {
+                    $cmd = escapeshellarg($phpBin) . ' ' . escapeshellarg($fullPath) . ' 2>&1';
+                    $lines = [];
+                    $code = 0;
+                    @exec($cmd, $lines, $code);
+                    $output = trim(implode("\n", $lines));
+                } else {
+                    $inProc = $this->runPhpScriptInProcess($fullPath);
+                    $code = $inProc['ok'] ? 0 : 1;
+                    $output = $inProc['output'];
+                }
             }
-
-            $lines = [];
-            $code = 0;
-            @exec($cmd, $lines, $code);
-            $output = trim(implode("\n", $lines));
 
             if ($code === 0) {
                 $ranCount++;
@@ -560,6 +567,35 @@ class SystemOperations
             'summary' => $summary,
             'details' => implode("\n", $detailLines),
         ];
+    }
+
+    private function runPhpScriptInProcess(string $scriptPath): array
+    {
+        $source = @file_get_contents($scriptPath);
+        if ($source === false) {
+            return ['ok' => false, 'output' => 'Unable to read script file'];
+        }
+        // Guard against scripts calling exit() in-process which would kill the HTTP response
+        if (preg_match('/\b(exit|die)\s*\(/i', $source) === 1) {
+            return ['ok' => false, 'output' => 'Script contains exit()/die() and cannot run in-process when exec() is disabled'];
+        }
+
+        ob_start();
+        try {
+            $runner = static function (string $__scriptFile) {
+                return include $__scriptFile;
+            };
+            $ret = $runner($scriptPath);
+            $output = trim((string) ob_get_clean());
+            if ($ret === false) {
+                return ['ok' => false, 'output' => $output !== '' ? $output : 'Script returned false'];
+            }
+            return ['ok' => true, 'output' => $output];
+        } catch (\Throwable $e) {
+            $output = trim((string) ob_get_clean());
+            $err = $e->getMessage();
+            return ['ok' => false, 'output' => $output !== '' ? ($output . ' | ' . $err) : $err];
+        }
     }
 
     public function getPendingDeployScripts(): array
