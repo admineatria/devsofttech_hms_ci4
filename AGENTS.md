@@ -28,5 +28,6 @@ For all Hospital Management System (HMS) development, billing, diagnostics, inpa
 - [`hms-radiology`](file:///d:/Workplace/HMS_CI4_OLD/.agents/skills/hms-radiology/SKILL.md) — Imaging modalities, structured reporting, findings, and impressions.
 - [`hms-ipd`](file:///d:/Workplace/HMS_CI4_OLD/.agents/skills/hms-ipd/SKILL.md) — Inpatient admission, bed management, SOAP notes, and discharge workflows.
 - [`hms-nabh-compliance`](file:///d:/Workplace/HMS_CI4_OLD/.agents/skills/hms-nabh-compliance/SKILL.md) — NABH 5th edition consent forms, nursing handovers, and clinical governance.
+- [`hms-release-push`](file:///d:/Workplace/HMS_CI4_OLD/.agents/skills/hms-release-push/SKILL.md) — Standard HMS commit, release manifest (`deploy/release_manifest.json`), post-update scripts (`deploy/updates/`), and GitHub push workflow.
 
 
