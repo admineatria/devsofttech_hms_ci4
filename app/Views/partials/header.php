@@ -32,7 +32,7 @@
                         || $authUser->can('doctor_work.appointment.view')
                         || $authUser->can('doctor_work.*');
                     $hdrCanPharmacy = $authUser->can('pharmacy.access')
-                        || $authUser->can('billing.access');
+                        || $authUser->can('pharmacy.*');
                     $hdrCanManageSessions = $authUser->can('users.edit')
                         || $authUser->can('users.manage-admins')
                         || $authUser->can('users.*');

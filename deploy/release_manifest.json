@@ -1,10 +1,12 @@
 {
-  "version": "26.12.13.4",
-  "released_at": "2026-12-13 22:42:00",
-  "summary": "Allow Billing & Front-Desk Roles to Access ABDM OPD Queue and Scan & Share",
+  "version": "26.12.13.5",
+  "released_at": "2026-12-13 22:53:00",
+  "summary": "Role Management Overhaul & Cross-Module Permission Leak Fixes",
   "highlights": [
-    "Allowed Billing/Front-Desk permissions (billing.access, billing.opd.edit, billing.opd.pay, abdm.abha.create) on ABDM OPD Queue and Scan & Share lookup routes",
-    "Fixed User Management Reset Password (Set Temporary PIN) 500 error"
+    "Unified Role Master and Additional User Permissions UI with shared PermissionCatalog module cards, wildcard linking, search, and Role vs. Extra filters",
+    "Fixed RoleRegistry effective permission counts, soft-deleted user filtering, deactivation guards, and self-lockout protection",
+    "Added migration to unlock and deactivate unused/duplicate legacy roles (Beta User, Developer, Department Head, Stock Requester, Stock Issuer)",
+    "Removed cross-module permission leaks where billing.access unlocked Pharmacy and OPD Prescription access"
   ],
   "run_migrations": true,
   "clear_cache": true

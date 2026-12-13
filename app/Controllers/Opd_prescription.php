@@ -35,18 +35,22 @@ class Opd_prescription extends BaseController
     {
         $user = auth()->user();
         if (! $user) {
+            return false;
+        }
+
+        if (method_exists($user, 'inGroup') && $user->inGroup('superadmin', 'admin', 'developer', 'doctor')) {
             return true;
         }
 
-        if (method_exists($user, 'inGroup') && $user->inGroup('superadmin', 'admin', 'developer', 'doctor', 'OPDEdit')) {
+        if (method_exists($user, 'can') && (
+            $user->can('opd.doctor-panel.access')
+            || $user->can('doctor_work.access')
+            || $user->can('doctor_work.*')
+        )) {
             return true;
         }
 
-        if (method_exists($user, 'can') && ($user->can('opd.doctor-panel.access') || $user->can('billing.opd.edit') || $user->can('billing.access'))) {
-            return true;
-        }
-
-        return true;
+        return false;
     }
 
     public function Prescription(int $opdId)

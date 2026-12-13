@@ -96,19 +96,12 @@ class MedicalProcurement extends BaseController
         $allowed = false;
         if ($user && method_exists($user, 'can')) {
             $allowed = $user->can('pharmacy.access')
-                || $user->can('billing.access')
-                || $user->can('pharmacy.po.create');
+                || $user->can('pharmacy.*')
+                || $user->can('pharmacy.purchase.status-update');
         }
 
         if (! $allowed && $user && method_exists($user, 'inGroup')) {
-            $allowed = $user->inGroup('superadmin', 'admin', 'developer');
-        }
-
-        if (! $allowed) {
-            $sess = session();
-            if ($sess->get('logged_in') || $sess->get('user_id') || $sess->get('username') || $sess->get('agent_id')) {
-                $allowed = true;
-            }
+            $allowed = $user->inGroup('superadmin', 'admin', 'developer', 'pharmacy_admin');
         }
 
         if ($allowed) {

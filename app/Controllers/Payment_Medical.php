@@ -19,7 +19,7 @@ class Payment_Medical extends BaseController
 
         $allowed = false;
         if ($user && method_exists($user, 'can')) {
-            $allowed = $user->can('pharmacy.access') || $user->can('billing.access');
+            $allowed = $user->can('pharmacy.access') || $user->can('pharmacy.*');
         }
 
         if (! $allowed && $user && method_exists($user, 'inGroup')) {
