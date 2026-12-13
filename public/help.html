@@ -283,13 +283,14 @@
             <!-- ========================================================================= -->
             <section id="roles-access" class="guide-section searchable-section">
                 <h2><span class="section-number">02</span>Hospital Roles &amp; Permission Structure</h2>
-                <p>E-Atria HMIS enforces strict Role-Based Access Control (RBAC). What each user sees in the sidebar and which action buttons are clickable depend on their assigned roles and permissions:</p>
+                <p>E-Atria HMIS enforces strict Role-Based Access Control (RBAC). What each user sees in the sidebar, top shortcuts, and action buttons is controlled by their assigned role in <strong>Admin &rarr; User Management &rarr; Role Master</strong>, plus optional per-user overrides in <strong>Additional User Permissions</strong>.</p>
 
+                <h3>Active Core Hospital Roles</h3>
                 <div class="table-responsive">
                     <table class="table table-bordered table-guide">
                         <thead>
                             <tr>
-                                <th>Role / Staff Area</th>
+                                <th>Role (<code>Code</code>)</th>
                                 <th>Primary HMS Responsibilities</th>
                                 <th>Accessible Menu Modules</th>
                                 <th>Restricted Boundaries</th>
@@ -297,57 +298,77 @@
                         </thead>
                         <tbody>
                             <tr>
-                                <td><strong>Front Desk / Reception</strong></td>
-                                <td>Patient search, registration, ABHA creation/verification, OPD visit tokens, bed inquiries, basic receipt printing.</td>
-                                <td><code>Patient List</code>, <code>OPD Invoice</code>, <code>Bed Status</code>, <code>ABDM OPD Queue</code></td>
-                                <td>Cannot prescribe medications, sign diagnostic reports, or execute financial ledgers.</td>
+                                <td><strong>Super Admin</strong><br><code>superadmin</code></td>
+                                <td>Complete system governance, Role Master, Additional User Permissions, managing Admin accounts, site settings, and System Operations.</td>
+                                <td><code>All Menus</code>, <code>Admin Panel</code>, <code>Role Master</code>, <code>System Operations</code></td>
+                                <td>Protected against lockout in Role Master; all clinical and admin actions are audit-logged.</td>
                             </tr>
                             <tr>
-                                <td><strong>Doctor / Clinician</strong></td>
-                                <td>Consultations, vitals, clinical examination, e-Prescribing, investigations ordering, OT requests, discharge summaries.</td>
-                                <td><code>OPD Appointment List</code>, <code>Rx-Group</code>, <code>Clinical Templates</code>, <code>Doctor Documents</code>, <code>OT Queue</code>, <code>Discharge</code></td>
-                                <td>Cannot collect cash, modify billing tariffs, or approve pharmacy stock indents.</td>
+                                <td><strong>Admin</strong><br><code>admin</code></td>
+                                <td>Day-to-day hospital operations, staff user accounts, billing/tariff masters, templates, clinical &amp; diagnostic modules, and reports.</td>
+                                <td><code>All Operational Modules</code>, <code>User Management</code>, <code>Charges Master</code>, <code>Templates</code></td>
+                                <td>Cannot access <code>Role Master</code>, edit <code>Additional Permissions</code>, change core site settings, or modify Super Admin/Admin accounts.</td>
                             </tr>
                             <tr>
-                                <td><strong>Nursing Staff</strong></td>
-                                <td>Bedside care, vitals charting, medication administration, OT prep, nursing notes, pre-op safety checks.</td>
-                                <td><code>IPD Patient List</code>, <code>OT Surgery Queue</code>, <code>Doctor Documents</code></td>
-                                <td>Cannot discharge patient without doctor summary or edit finalized bills.</td>
+                                <td><strong>Doctor</strong><br><code>doctor</code></td>
+                                <td>OPD consultations, e-Prescribing, Rx-Groups, clinical templates, document issue, immunization, IPD nursing chart review, OT surgery workflow, and IPD discharge summaries.</td>
+                                <td><code>OPD Appointment List</code>, <code>Rx-Group</code>, <code>Clinical Templates</code>, <code>Document Issue</code>, <code>Immunization</code>, <code>IPD Patient List</code>, <code>OT Queue</code>, <code>Discharge</code>, <code>Diagnosis Report</code></td>
+                                <td>Default queue shows <strong>own linked doctor patients only</strong> (<code>view_self</code>). Cannot access Billing, Pharmacy, Finance, shared Medicine/Investigation masters, or Lab/Radiology entry unless assigned in <strong>Diagnosis Doctors Assign</strong>.</td>
                             </tr>
                             <tr>
-                                <td><strong>Pathologist / Radiologist</strong></td>
-                                <td>Sample tracking, parameter entry, imaging study review, findings drafting, digital signature.</td>
-                                <td><code>Diagnosis (Pathology, X-Ray, CT, MRI, USG, Echo)</code>, <code>Diagnosis Report</code></td>
-                                <td>Cannot modify verified reports without audited edit reason and permission.</td>
+                                <td><strong>Nurse</strong><br><code>nurse</code></td>
+                                <td>Bedside IPD nursing charting, vitals, medication notes, bed transfers, bedside nursing charges, MRD documents, OT requests/checklists/post-op handover, immunization, and ward stock indents.</td>
+                                <td><code>IPD Patient List</code>, <code>MRD &amp; Patient Documents</code>, <code>OT Surgery Queue</code>, <code>Discharge (View/Print)</code>, <code>Immunization</code>, <code>Hospital Stock (Indents)</code>, <code>Diagnosis Report (View)</code></td>
+                                <td>Cannot edit finalized discharge summaries, modify master bedside item rates, approve stock indents, or access Billing/Pharmacy/OPD appointments.</td>
                             </tr>
                             <tr>
-                                <td><strong>Pharmacist</strong></td>
-                                <td>Prescription dispensing, batch/expiry selection, counter sales, returns, stock indents, supplier receipts.</td>
-                                <td><code>Pharmacy (Medical Store)</code>, <code>Pharmacy Reports</code>, <code>Hospital Stock</code></td>
-                                <td>Cannot approve financial payouts or modify OPD consultation fees.</td>
+                                <td><strong>Billing Cashier</strong><br><code>billing_cashier</code></td>
+                                <td>Patient registration, ABHA creation/linking, OPD/Charges/IPD billing, payment collection, bill printing, cash statement submission, bank deposit register, and daily collection tally.</td>
+                                <td><code>Patient List</code>, <code>OPD Invoice</code>, <code>Charges Invoice</code>, <code>IPD Billing</code>, <code>Org. OPD Invoice</code>, <code>Org Packing</code>, <code>Cash Submission</code>, <code>Discharge (View)</code>, <code>Collection Report</code></td>
+                                <td>Cannot cancel/backdate invoices, edit patient names after 24h, unlock discharged IPD bills, change master item/package rates, approve refunds, or access Pharmacy, Doctor Work, or Payouts.</td>
                             </tr>
                             <tr>
-                                <td><strong>Billing Cashier</strong></td>
-                                <td>Diagnostic invoicing, bed charge billing, advance deposits, Ayushman/TPA claims, shift cash closure.</td>
-                                <td><code>Charges Invoice</code>, <code>IPD Billing</code>, <code>Org Packing</code>, <code>Cash Submission</code></td>
-                                <td>Cannot accept their own cash submission or edit doctor clinical notes.</td>
+                                <td><strong>Accounts Officer</strong><br><code>accounts_officer</code></td>
+                                <td>Cash statement accept &amp; verify, Payment Edit, Bank Audit &amp; statement reconciliation, Doctor OPD Consult Payouts, Vendors/PO/GRN/Payable invoices, compliance, refund/payment request approvals, and financial reports.</td>
+                                <td><code>Accounts And Finance</code>, <code>Accounts Verify Payment</code>, <code>Payment Edit</code>, <code>Bank Audit</code>, <code>Payouts</code>, <code>Collection / Insurance / Billing Reports</code></td>
+                                <td>Cannot submit counter billing cash statements (separation of duties with Billing Cashier) and cannot access clinical, pharmacy, or admin settings.</td>
                             </tr>
                             <tr>
-                                <td><strong>Accountant / Finance</strong></td>
-                                <td>Cashbook verification, shift acceptance, bank deposits, statement reconciliation, doctor consult payouts.</td>
-                                <td><code>Accounts And Finance</code>, <code>Payment Edit</code>, <code>Bank Audit</code>, <code>Payouts</code></td>
-                                <td>Cannot alter medical diagnosis or delete clinical encounter history.</td>
+                                <td><strong>Pharmacy Admin</strong><br><code>pharmacy_admin</code></td>
+                                <td>Full Pharmacy / Medical Store operations including counter sales, IPD/OPD dispensing, purchase status updates, old-bill edits, and discount overrides.</td>
+                                <td><code>Pharmacy (Medical Store)</code> &amp; top-bar Pharmacy shortcut</td>
+                                <td>Strictly isolated to the Pharmacy department; cannot access Hospital General Stock, Billing, Finance, Clinical, or Admin modules.</td>
                             </tr>
                             <tr>
-                                <td><strong>Administrator</strong></td>
-                                <td>User accounts, role permissions, tariff masters, template configuration, hospital settings, system audit.</td>
-                                <td><code>All Menus</code>, <code>Admin Panel</code>, <code>Template Workspace</code>, <code>Charges Master</code></td>
-                                <td>Clinical actions still record the administrator's individual audit footprint.</td>
+                                <td><strong>Stock Manager</strong><br><code>stock_manager</code></td>
+                                <td>Full Hospital General Stock administration: category/item/supplier masters, indent creation &amp; approval, stock issue, purchase orders/receiving, and stock reports.</td>
+                                <td><code>Hospital Stock</code> (all stock tabs &amp; reports)</td>
+                                <td>Strictly isolated to Hospital Stock; cannot access Pharmacy, Billing, Finance, or Clinical modules.</td>
+                            </tr>
+                            <tr>
+                                <td><strong>Storekeeper</strong><br><code>storekeeper</code></td>
+                                <td>Day-to-day store operations: receiving purchase stock, issuing items against approved department indents, and viewing stock alerts/reports.</td>
+                                <td><code>Hospital Stock</code> (Issue, Receiving, Reports)</td>
+                                <td>Cannot edit stock item/supplier masters or approve indents.</td>
                             </tr>
                         </tbody>
                     </table>
                 </div>
-                <div class="note"><strong>Access Denied Error:</strong> If an <code>"Access Denied: Missing Permission"</code> modal appears, note the exact module name and notify the Hospital System Administrator to review the user's role in <strong>Admin &rarr; User Management</strong>.</div>
+
+                <h3>Managing Roles &amp; Permissions</h3>
+                <ul>
+                    <li><strong>Role Master (<code>Admin &rarr; User Management &rarr; Role Master</code>):</strong> Create custom roles, edit role permissions using grouped module cards, search permissions, and filter between <em>Active</em> and <em>Inactive</em> roles. Selecting a module wildcard (e.g., <code>pharmacy.*</code>) automatically covers and locks all current and future permissions in that module. Roles with assigned users cannot be deactivated or deleted until users are reassigned.</li>
+                    <li><strong>Additional User Permissions (<code>User Management &rarr; Shield Icon</code>):</strong> Grant extra permissions to a single user on top of their role. Permissions already provided by the role display a <span class="badge bg-success-subtle text-success-emphasis border">From Role</span> badge; use the <strong>Available to Add (Not in Role)</strong> filter or <strong>Uncheck Redundant</strong> button to keep user grants clean.</li>
+                    <li><strong>OPD Doctor Queue Visibility Scope (<code>Doctor Work</code>):</strong>
+                        <ul>
+                            <li><code>doctor_work.appointment.view_self</code> &mdash; Doctor sees <strong>only their own</strong> patient queue (based on the Doctor Master linked in User Management). Enabled by default on the <code>Doctor</code> role.</li>
+                            <li><code>doctor_work.appointment.view_others</code> &mdash; Allows viewing <strong>other doctors'</strong> OPD appointment queues. Grant both rights to Senior Doctors / HODs who need to see all doctors' queues.</li>
+                        </ul>
+                    </li>
+                    <li><strong>Diagnosis Doctors Assign (<code>Admin &rarr; Diagnosis Doctors Assign</code>):</strong> Assign doctors to specific diagnostic modalities (<em>Pathology, Biopsy, X-Ray, CT Scan, Ultrasound, MRI, Echo, Radiology Default</em>). Any doctor assigned here (and linked to a user account) automatically gets sidebar &amp; workspace access to <strong>view and write Diagnosis Reports</strong> for their assigned modality, and is also used as the FHIR <code>Practitioner</code> for ABDM reports.</li>
+                </ul>
+
+                <div class="note"><strong>Access Denied Error:</strong> If an <code>"Access Denied"</code> message appears, note the exact module or action and ask a <strong>Super Admin</strong> to review the user's role in <strong>Admin &rarr; User Management</strong> or <strong>Role Master</strong>.</div>
                 <div class="back-top"><a href="#top"><i class="bi bi-arrow-up-circle me-1"></i>Back to Top</a></div>
             </section>
 

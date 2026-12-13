@@ -62,24 +62,50 @@ $(document).ready(function() {
         }
     });
 
+    var csrfName = '<?= csrf_token() ?>';
+    var csrfHash = '<?= csrf_hash() ?>';
+
+    function getLiveCsrf() {
+        var metaVal = $('meta[name="csrf-token"]').attr('content');
+        var inputVal = $('input[name="' + csrfName + '"]').first().val();
+        return metaVal || inputVal || csrfHash;
+    }
+
+    function renderLoadError(xhr) {
+        var status = xhr && xhr.status ? xhr.status : 0;
+        var detail = '';
+        if (xhr && xhr.responseText) {
+            var tmp = $('<div>').html(xhr.responseText).text().trim();
+            if (tmp.length > 220) tmp = tmp.substring(0, 220) + '...';
+            detail = tmp;
+        }
+        $('#searchresult').html(
+            '<div class="alert alert-danger mt-2"><strong>Error loading data'
+            + (status ? ' (HTTP ' + status + ')' : '')
+            + '</strong>'
+            + (detail ? '<div class="small mt-1">' + $('<div>').text(detail).html() + '</div>' : '')
+            + '</div>'
+        );
+    }
+
     function performSearch() {
         var lab_type = $('#lab_type').val();
         var txtsearch = $('#txtsearch').val();
+        var payload = { lab_type: lab_type, txtsearch: txtsearch };
+        payload[csrfName] = getLiveCsrf();
 
         $.ajax({
             url: '<?= base_url('diagnosis/search-lab') ?>',
             type: 'POST',
-            data: {
-                lab_type: lab_type,
-                txtsearch: txtsearch,
-                <?= csrf_token() ?>: '<?= csrf_hash() ?>'
-            },
-            success: function(data) {
+            data: payload,
+            success: function(data, _status, xhr) {
+                var freshToken = xhr && xhr.getResponseHeader ? xhr.getResponseHeader('X-CSRF-TOKEN') : '';
+                if (freshToken) csrfHash = freshToken;
                 $('#searchresult').html(data);
                 initializeDataTable();
             },
-            error: function() {
-                alert('Error loading data');
+            error: function(xhr) {
+                renderLoadError(xhr);
             }
         });
     }
@@ -88,21 +114,21 @@ $(document).ready(function() {
     $('#btn_srno').click(function() {
         var lab_type = $('#lab_type').val();
         var txtsearch_srno = $('#txtsearch_srno').val();
+        var payload = { lab_type: lab_type, txtsearch_srno: txtsearch_srno };
+        payload[csrfName] = getLiveCsrf();
 
         $.ajax({
             url: '<?= base_url('diagnosis/search-lab-srno') ?>',
             type: 'POST',
-            data: {
-                lab_type: lab_type,
-                txtsearch_srno: txtsearch_srno,
-                <?= csrf_token() ?>: '<?= csrf_hash() ?>'
-            },
-            success: function(data) {
+            data: payload,
+            success: function(data, _status, xhr) {
+                var freshToken = xhr && xhr.getResponseHeader ? xhr.getResponseHeader('X-CSRF-TOKEN') : '';
+                if (freshToken) csrfHash = freshToken;
                 $('#searchresult').html(data);
                 initializeDataTable();
             },
-            error: function() {
-                alert('Error loading data');
+            error: function(xhr) {
+                renderLoadError(xhr);
             }
         });
     });
@@ -118,21 +144,21 @@ $(document).ready(function() {
     $('#btn_labno').click(function() {
         var lab_type = $('#lab_type').val();
         var txtsearch_labno = $('#txtsearch_labno').val();
+        var payload = { lab_type: lab_type, txtsearch_labno: txtsearch_labno };
+        payload[csrfName] = getLiveCsrf();
 
         $.ajax({
             url: '<?= base_url('diagnosis/search-lab-labno') ?>',
             type: 'POST',
-            data: {
-                lab_type: lab_type,
-                txtsearch_labno: txtsearch_labno,
-                <?= csrf_token() ?>: '<?= csrf_hash() ?>'
-            },
-            success: function(data) {
+            data: payload,
+            success: function(data, _status, xhr) {
+                var freshToken = xhr && xhr.getResponseHeader ? xhr.getResponseHeader('X-CSRF-TOKEN') : '';
+                if (freshToken) csrfHash = freshToken;
                 $('#searchresult').html(data);
                 initializeDataTable();
             },
-            error: function() {
-                alert('Error loading data');
+            error: function(xhr) {
+                renderLoadError(xhr);
             }
         });
     });

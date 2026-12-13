@@ -1,13 +1,12 @@
 {
-  "version": "26.12.14.1",
-  "released_at": "2026-12-14 01:25:00",
-  "summary": "Per-Role Permission Hardening, OPD Doctor Queue Scoping & Diagnosis Doctors Assign",
+  "version": "26.12.14.2",
+  "released_at": "2026-12-14 01:39:00",
+  "summary": "Fix Diagnosis 'Error loading data' on Live Servers & Update Roles Help Guide",
   "highlights": [
-    "Added granular OPD queue permissions (doctor_work.appointment.view_self & view_others) so doctors can be restricted to their own patient queue or allowed to view other doctors' queues",
-    "Renamed ABDM Report Doctors to Diagnosis Doctors Assign (with Biopsy & Echo support) and automatically granted assigned doctors view/write Diagnosis Report access for their assigned modality",
-    "Hardened Accounts Officer (full Finance/Payables/Reports, locked OPD Consult Payout to finance.doctor_payout.manage) and Billing Cashier (removed high-risk overrides and master-rate editing)",
-    "Isolated Pharmacy Admin strictly to Pharmacy, upgraded Stock Manager to full hospital_stock.*, and updated Nurse with Ward Stock Indents, Immunization, and Diagnosis Report view (protecting bedside item master rates)"
+    "Replaced MySQL stored function check_item_request() in Diagnosis searchLab/SrNo/LabNo with ONLY_FULL_GROUP_BY-safe inline SQL (fixes 'Error loading data' on servers without DEFINER/stored function or with duplicate lab_request rows)",
+    "Updated Diagnosis request list AJAX to use live CSRF tokens and display clear inline error messages instead of generic browser alerts",
+    "Updated /help.html#roles-access with the new Role Management, OPD queue self/others scope, and Diagnosis Doctors Assign documentation"
   ],
-  "run_migrations": true,
+  "run_migrations": false,
   "clear_cache": true
 }

@@ -107,22 +107,38 @@ class Diagnosis extends BaseController
         ]);
     }
 
+    private function buildSearchLabSelectSql(): string
+    {
+        $itemStatusExpr = "CONCAT("
+            . "(SELECT COUNT(*) FROM lab_request lr WHERE lr.charge_id = m.id AND lr.charge_item_id = i.id),"
+            . "';',"
+            . "COALESCE((SELECT lr.status FROM lab_request lr WHERE lr.charge_id = m.id AND lr.charge_item_id = i.id ORDER BY lr.id DESC LIMIT 1), '0')"
+            . ")";
+
+        return "SELECT m.id as inv_id, MAX(m.invoice_code) as invoice_code, MAX(m.inv_date) as inv_date,
+                MAX(COALESCE(NULLIF(CONCAT_WS('/', NULLIF(TRIM(p.p_fname), ''), IF(p.gender=1,'M',IF(p.gender=2,'F',NULL)), NULLIF(TRIM(CONCAT_WS(' ', p.p_relative, p.p_rname)), '')), ''), NULLIF(TRIM(m.inv_name), ''), NULLIF(TRIM(p.p_fname), ''), '-')) as inv_name,
+                MAX(p.dob) as dob, MAX(p.age) as age, MAX(p.age_in_month) as age_in_month, MAX(p.estimate_dob) as estimate_dob,
+                GROUP_CONCAT(CONCAT_WS(';', i.item_name, i.item_name, i.id, " . $itemStatusExpr . ") SEPARATOR '#') as data_array,
+                MAX(r.daily_sr_no) as daily_sr_no, MAX(r.lab_test_no) as lab_test_no";
+    }
+
     public function searchLab($labType = null)
     {
         $labType = $labType !== null ? (int) $labType : (int) $this->request->getPost('lab_type');
-        $searchText = $this->request->getPost('txtsearch');
+        $user = service('auth')->user();
+        if (! DiagnosisDoctorAccess::canAccessLabType($labType, $user, $this->db)) {
+            return $this->response->setStatusCode(403)->setBody('<div class="alert alert-danger m-3">Access denied for this Diagnosis modality.</div>');
+        }
+
+        $searchText = (string) ($this->request->getPost('txtsearch') ?? '');
 
         // Sanitize input
         $searchText = preg_replace('/[^A-Za-z0-9_ \-]/', '', $searchText);
+        $selectSql = $this->buildSearchLabSelectSql();
 
-        if (trim($searchText) == '') {
+        if (trim($searchText) === '') {
             // Get recent 200 records
-            $sql = "SELECT m.id as inv_id, m.invoice_code, m.inv_date,
-                COALESCE(NULLIF(CONCAT_WS('/', NULLIF(TRIM(p.p_fname), ''), IF(p.gender=1,'M',IF(p.gender=2,'F',NULL)), NULLIF(TRIM(CONCAT_WS(' ', p.p_relative, p.p_rname)), '')), ''), NULLIF(TRIM(m.inv_name), ''), NULLIF(TRIM(p.p_fname), ''), '-') as inv_name,
-                p.dob, p.age, p.age_in_month, p.estimate_dob,
-                GROUP_CONCAT(CONCAT_WS(';', i.item_name, i.item_name, i.id, 
-                    check_item_request(m.id, i.id)) SEPARATOR '#') as data_array,
-                MAX(r.daily_sr_no) as daily_sr_no, MAX(r.lab_test_no) as lab_test_no
+            $sql = $selectSql . "
                 FROM invoice_item i
                 INNER JOIN invoice_master m ON m.id = i.inv_master_id
                 INNER JOIN hc_item_type y ON i.item_type = y.itype_id
@@ -136,12 +152,7 @@ class Diagnosis extends BaseController
             $query = $this->db->query($sql, [$labType]);
         } else {
             // Search with criteria
-            $sql = "SELECT m.id as inv_id, m.invoice_code, m.inv_date,
-                COALESCE(NULLIF(CONCAT_WS('/', NULLIF(TRIM(p.p_fname), ''), IF(p.gender=1,'M',IF(p.gender=2,'F',NULL)), NULLIF(TRIM(CONCAT_WS(' ', p.p_relative, p.p_rname)), '')), ''), NULLIF(TRIM(m.inv_name), ''), NULLIF(TRIM(p.p_fname), ''), '-') as inv_name,
-                p.dob, p.age, p.age_in_month, p.estimate_dob,
-                GROUP_CONCAT(CONCAT_WS(';', i.item_name, i.item_name, i.id, 
-                    check_item_request(m.id, i.id)) SEPARATOR '#') as data_array,
-                MAX(r.daily_sr_no) as daily_sr_no, MAX(r.lab_test_no) as lab_test_no
+            $sql = $selectSql . "
                 FROM invoice_item i
                 INNER JOIN invoice_master m ON m.id = i.inv_master_id
                 INNER JOIN hc_item_type y ON i.item_type = y.itype_id
@@ -179,25 +190,26 @@ class Diagnosis extends BaseController
     public function searchLabBySrno($labType = null)
     {
         $labType = $labType !== null ? (int) $labType : (int) $this->request->getPost('lab_type');
-        $srNo = $this->request->getPost('txtsearch_srno');
+        $user = service('auth')->user();
+        if (! DiagnosisDoctorAccess::canAccessLabType($labType, $user, $this->db)) {
+            return $this->response->setStatusCode(403)->setBody('<div class="alert alert-danger m-3">Access denied for this Diagnosis modality.</div>');
+        }
+
+        $srNo = (string) ($this->request->getPost('txtsearch_srno') ?? '');
 
         // Sanitize input
         $srNo = preg_replace('/[^A-Za-z0-9_ \-]/', '', $srNo);
+        $selectSql = $this->buildSearchLabSelectSql();
 
-        if (trim($srNo) == '') {
+        if (trim($srNo) === '') {
             // Get recent 3 days records with serial number
-            $sql = "SELECT m.id as inv_id, m.invoice_code, m.inv_date,
-                COALESCE(NULLIF(CONCAT_WS('/', NULLIF(TRIM(p.p_fname), ''), IF(p.gender=1,'M',IF(p.gender=2,'F',NULL)), NULLIF(TRIM(CONCAT_WS(' ', p.p_relative, p.p_rname)), '')), ''), NULLIF(TRIM(m.inv_name), ''), NULLIF(TRIM(p.p_fname), ''), '-') as inv_name,
-                p.dob, p.age, p.age_in_month, p.estimate_dob,
-                GROUP_CONCAT(CONCAT_WS(';', i.item_name, i.item_name, i.id, 
-                    check_item_request(m.id, i.id)) SEPARATOR '#') as data_array,
-                MAX(r.daily_sr_no) as daily_sr_no, MAX(r.lab_test_no) as lab_test_no
+            $sql = $selectSql . "
                 FROM invoice_item i
                 INNER JOIN invoice_master m ON m.id = i.inv_master_id
                 INNER JOIN hc_item_type y ON i.item_type = y.itype_id
                 INNER JOIN patient_master p ON p.id = m.attach_id
                 INNER JOIN lab_invoice_request r ON m.id = r.invoice_id AND r.daily_sr_no > 0
-                WHERE m.payment_status = 1 AND y.itype_id = ? 
+                WHERE m.payment_status = 1 AND y.itype_id = ?
                 AND m.inv_date >= DATE_ADD(CURDATE(), INTERVAL -3 DAY)
                 GROUP BY m.id
                 ORDER BY m.id DESC
@@ -206,12 +218,7 @@ class Diagnosis extends BaseController
             $query = $this->db->query($sql, [$labType]);
         } else {
             // Search by specific serial number
-            $sql = "SELECT m.id as inv_id, m.invoice_code, m.inv_date,
-                COALESCE(NULLIF(CONCAT_WS('/', NULLIF(TRIM(p.p_fname), ''), IF(p.gender=1,'M',IF(p.gender=2,'F',NULL)), NULLIF(TRIM(CONCAT_WS(' ', p.p_relative, p.p_rname)), '')), ''), NULLIF(TRIM(m.inv_name), ''), NULLIF(TRIM(p.p_fname), ''), '-') as inv_name,
-                p.dob, p.age, p.age_in_month, p.estimate_dob,
-                GROUP_CONCAT(CONCAT_WS(';', i.item_name, i.item_name, i.id, 
-                    check_item_request(m.id, i.id)) SEPARATOR '#') as data_array,
-                MAX(r.daily_sr_no) as daily_sr_no, MAX(r.lab_test_no) as lab_test_no
+            $sql = $selectSql . "
                 FROM invoice_item i
                 INNER JOIN invoice_master m ON m.id = i.inv_master_id
                 INNER JOIN hc_item_type y ON i.item_type = y.itype_id
@@ -242,25 +249,26 @@ class Diagnosis extends BaseController
     public function searchLabByLabno($labType = null)
     {
         $labType = $labType !== null ? (int) $labType : (int) $this->request->getPost('lab_type');
-        $labNo = $this->request->getPost('txtsearch_labno');
+        $user = service('auth')->user();
+        if (! DiagnosisDoctorAccess::canAccessLabType($labType, $user, $this->db)) {
+            return $this->response->setStatusCode(403)->setBody('<div class="alert alert-danger m-3">Access denied for this Diagnosis modality.</div>');
+        }
+
+        $labNo = (string) ($this->request->getPost('txtsearch_labno') ?? '');
 
         // Sanitize input
         $labNo = preg_replace('/[^A-Za-z0-9_ \-]/', '', $labNo);
+        $selectSql = $this->buildSearchLabSelectSql();
 
-        if (trim($labNo) == '') {
+        if (trim($labNo) === '') {
             // Get recent 3 days records with lab number
-            $sql = "SELECT m.id as inv_id, m.invoice_code, m.inv_date,
-                COALESCE(NULLIF(CONCAT_WS('/', NULLIF(TRIM(p.p_fname), ''), IF(p.gender=1,'M',IF(p.gender=2,'F',NULL)), NULLIF(TRIM(CONCAT_WS(' ', p.p_relative, p.p_rname)), '')), ''), NULLIF(TRIM(m.inv_name), ''), NULLIF(TRIM(p.p_fname), ''), '-') as inv_name,
-                p.dob, p.age, p.age_in_month, p.estimate_dob,
-                GROUP_CONCAT(CONCAT_WS(';', i.item_name, i.item_name, i.id, 
-                    check_item_request(m.id, i.id)) SEPARATOR '#') as data_array,
-                MAX(r.daily_sr_no) as daily_sr_no, MAX(r.lab_test_no) as lab_test_no
+            $sql = $selectSql . "
                 FROM invoice_item i
                 INNER JOIN invoice_master m ON m.id = i.inv_master_id
                 INNER JOIN hc_item_type y ON i.item_type = y.itype_id
                 INNER JOIN patient_master p ON p.id = m.attach_id
                 INNER JOIN lab_invoice_request r ON m.id = r.invoice_id AND r.lab_test_no > 0
-                WHERE m.payment_status = 1 AND y.itype_id = ? 
+                WHERE m.payment_status = 1 AND y.itype_id = ?
                 AND m.inv_date >= DATE_ADD(CURDATE(), INTERVAL -3 DAY)
                 GROUP BY m.id
                 ORDER BY m.id DESC
@@ -269,12 +277,7 @@ class Diagnosis extends BaseController
             $query = $this->db->query($sql, [$labType]);
         } else {
             // Search by specific lab number
-            $sql = "SELECT m.id as inv_id, m.invoice_code, m.inv_date,
-                COALESCE(NULLIF(CONCAT_WS('/', NULLIF(TRIM(p.p_fname), ''), IF(p.gender=1,'M',IF(p.gender=2,'F',NULL)), NULLIF(TRIM(CONCAT_WS(' ', p.p_relative, p.p_rname)), '')), ''), NULLIF(TRIM(m.inv_name), ''), NULLIF(TRIM(p.p_fname), ''), '-') as inv_name,
-                p.dob, p.age, p.age_in_month, p.estimate_dob,
-                GROUP_CONCAT(CONCAT_WS(';', i.item_name, i.item_name, i.id, 
-                    check_item_request(m.id, i.id)) SEPARATOR '#') as data_array,
-                MAX(r.daily_sr_no) as daily_sr_no, MAX(r.lab_test_no) as lab_test_no
+            $sql = $selectSql . "
                 FROM invoice_item i
                 INNER JOIN invoice_master m ON m.id = i.inv_master_id
                 INNER JOIN hc_item_type y ON i.item_type = y.itype_id
