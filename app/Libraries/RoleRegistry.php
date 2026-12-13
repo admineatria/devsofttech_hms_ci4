@@ -18,14 +18,35 @@ class RoleRegistry
     public function all(): array
     {
         $roles = $this->db->table('auth_roles r')
-            ->select('r.*, COUNT(DISTINCT rp.id) AS permission_count, COUNT(DISTINCT gu.id) AS user_count')
+            ->select('r.*, COUNT(DISTINCT rp.id) AS permission_count, COUNT(DISTINCT u.id) AS user_count')
             ->join('auth_role_permissions rp', 'rp.role_id = r.id', 'left')
             ->join('auth_groups_users gu', 'gu.group = r.alias', 'left')
+            ->join('users u', 'u.id = gu.user_id AND u.deleted_at IS NULL', 'left')
             ->groupBy('r.id')
+            ->orderBy('r.is_active', 'DESC')
             ->orderBy('r.is_builtin', 'DESC')
             ->orderBy('r.title', 'ASC')
             ->get()
             ->getResultArray();
+
+        $knownPermissions = PermissionCatalog::allPermissions();
+        $permsByRole = [];
+        $permRows = $this->db->table('auth_role_permissions')
+            ->select('role_id, permission')
+            ->get()
+            ->getResultArray();
+        foreach ($permRows as $permRow) {
+            $permsByRole[(int) $permRow['role_id']][] = (string) $permRow['permission'];
+        }
+
+        foreach ($roles as &$role) {
+            $rawPerms = $permsByRole[(int) $role['id']] ?? [];
+            $expanded = PermissionCatalog::expand($rawPerms, $knownPermissions);
+            $wildcards = array_values(array_filter($rawPerms, static fn (string $p): bool => str_ends_with($p, '.*')));
+            $role['effective_permission_count'] = count($expanded);
+            $role['wildcard_count'] = count($wildcards);
+        }
+        unset($role);
 
         return $roles;
     }
@@ -89,6 +110,12 @@ class RoleRegistry
         }
         if (($current['alias'] ?? '') === 'superadmin') {
             $permissions = $current['permissions'];
+        } else {
+            $permissions = PermissionCatalog::normalize($permissions);
+        }
+
+        if ($current !== null && $userId > 0 && ($current['alias'] ?? '') !== 'superadmin') {
+            $this->guardAgainstSelfLockout($current['alias'], $permissions, $userId);
         }
 
         $now = date('Y-m-d H:i:s');
@@ -142,6 +169,14 @@ class RoleRegistry
         if ((int) $role['is_builtin'] === 1) {
             throw new InvalidArgumentException('Built-in roles cannot be deactivated.');
         }
+        if (! $active) {
+            $assignedCount = $this->countAssignedUsers((string) $role['alias']);
+            if ($assignedCount > 0) {
+                throw new InvalidArgumentException(
+                    'This role is assigned to ' . $assignedCount . ' user' . ($assignedCount === 1 ? '' : 's') . '. Reassign them before deactivating.'
+                );
+            }
+        }
 
         $this->db->table('auth_roles')->where('id', $roleId)->update([
             'is_active' => $active ? 1 : 0,
@@ -163,7 +198,7 @@ class RoleRegistry
         if ((int) $role['is_active'] === 1) {
             throw new InvalidArgumentException('Deactivate the role before deleting it.');
         }
-        $assignments = $this->db->table('auth_groups_users')->where('group', $role['alias'])->countAllResults();
+        $assignments = $this->countAssignedUsers((string) $role['alias']);
         if ($assignments > 0) {
             throw new InvalidArgumentException('This role is assigned to users and cannot be deleted.');
         }
@@ -215,5 +250,67 @@ class RoleRegistry
         }
 
         return $permissions;
+    }
+
+    private function countAssignedUsers(string $alias): int
+    {
+        return (int) $this->db->table('auth_groups_users gu')
+            ->join('users u', 'u.id = gu.user_id')
+            ->where('gu.group', $alias)
+            ->where('u.deleted_at IS NULL')
+            ->countAllResults();
+    }
+
+    /**
+     * Prevent an admin from stripping users.manage-admins from their own active role
+     * unless they retain it through another role or direct permission.
+     *
+     * @param list<string> $newPermissions
+     */
+    private function guardAgainstSelfLockout(string $roleAlias, array $newPermissions, int $userId): void
+    {
+        $userGroups = array_column(
+            $this->db->table('auth_groups_users')->select('group')->where('user_id', $userId)->get()->getResultArray(),
+            'group'
+        );
+        if (! in_array($roleAlias, $userGroups, true)) {
+            return;
+        }
+
+        $expanded = PermissionCatalog::expand($newPermissions);
+        if (in_array('users.manage-admins', $expanded, true)) {
+            return;
+        }
+
+        // Check direct user permission
+        $hasDirect = $this->db->table('auth_permissions_users')
+            ->where('user_id', $userId)
+            ->where('permission', 'users.manage-admins')
+            ->countAllResults() > 0;
+        if ($hasDirect) {
+            return;
+        }
+
+        // Check other roles the user belongs to
+        foreach ($userGroups as $otherGroup) {
+            if ($otherGroup === $roleAlias) {
+                continue;
+            }
+            $otherPerms = array_column(
+                $this->db->table('auth_roles r')
+                    ->select('rp.permission')
+                    ->join('auth_role_permissions rp', 'rp.role_id = r.id')
+                    ->where('r.alias', $otherGroup)
+                    ->where('r.is_active', 1)
+                    ->get()
+                    ->getResultArray(),
+                'permission'
+            );
+            if (in_array('users.manage-admins', PermissionCatalog::expand($otherPerms), true)) {
+                return;
+            }
+        }
+
+        throw new InvalidArgumentException('You cannot remove Role & Admin Management (users.manage-admins) from your own role.');
     }
 }

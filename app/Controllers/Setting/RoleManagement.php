@@ -3,6 +3,7 @@
 namespace App\Controllers\Setting;
 
 use App\Controllers\BaseController;
+use App\Libraries\PermissionCatalog;
 use App\Libraries\RoleRegistry;
 use InvalidArgumentException;
 use Throwable;
@@ -108,20 +109,14 @@ class RoleManagement extends BaseController
 
     private function formView(?array $role = null, array $errors = []): string
     {
-        $permissions = (array) setting('AuthGroups.permissions');
-        $wildcards = [];
-        foreach (array_keys($permissions) as $permission) {
-            $scope = strstr($permission, '.', true);
-            if ($scope !== false) {
-                $wildcards[$scope . '.*'] = 'All ' . ucwords(str_replace('_', ' ', $scope)) . ' permissions';
-            }
-        }
+        $permissions = PermissionCatalog::allPermissions();
 
         return view('Setting/Admin/RoleManagement/form', [
-            'role' => $role,
-            'permissions' => $permissions,
-            'wildcards' => $wildcards,
-            'errors' => $errors,
+            'role'          => $role,
+            'permissions'   => $permissions,
+            'wildcards'     => PermissionCatalog::wildcards($permissions),
+            'groupedScopes' => PermissionCatalog::groupedByScope($permissions),
+            'errors'        => $errors,
         ]);
     }
 

@@ -171,9 +171,9 @@
         var role = ($('#role').val() || '').toLowerCase();
         $('.clinical-link-field').hide();
 
-        if (role === 'doctor') {
+        if (role === 'doctor' || role.indexOf('doctor') !== -1) {
             $('.clinical-doctor-link').fadeIn(150);
-        } else if (role === 'nurse') {
+        } else if (role === 'nurse' || role.indexOf('nurse') !== -1) {
             $('.clinical-nurse-link').fadeIn(150);
         }
     }

@@ -3,6 +3,7 @@
 namespace App\Controllers\Setting;
 
 use App\Controllers\BaseController;
+use App\Libraries\PermissionCatalog;
 use App\Libraries\UserSessionRegistry;
 use App\Models\UserProfileModel;
 use CodeIgniter\Shield\Entities\User;
@@ -76,10 +77,11 @@ class UserManagement extends BaseController
         $users = $profileModel->getUsersList($filters);
 
         return view('Setting/Admin/UserManagement/index', [
-            'users'           => $users,
-            'roles'           => $this->availableRoles(),
-            'filters'         => $filters,
-            'idle_logoff_map' => $this->idleLogoffMap(),
+            'users'             => $users,
+            'roles'             => $this->availableRoles(),
+            'filters'           => $filters,
+            'idle_logoff_map'   => $this->idleLogoffMap(),
+            'can_manage_admins' => $this->canManageAdmins(),
         ]);
     }
 
@@ -240,10 +242,12 @@ class UserManagement extends BaseController
         $roleContext = $this->rolePermissionContext($selectedUser);
 
         return view('Setting/Admin/UserManagement/permissions', [
-            'users' => $users,
-            'permissions' => setting('AuthGroups.permissions'),
-            'selectedUser' => $selectedUser,
-            'selectedRoleTitles' => $roleContext['titles'],
+            'users'                => $users,
+            'permissions'          => PermissionCatalog::allPermissions(),
+            'permissionGroups'     => PermissionCatalog::grouped(),
+            'groupedScopes'        => PermissionCatalog::groupedByScope(),
+            'selectedUser'         => $selectedUser,
+            'selectedRoleTitles'   => $roleContext['titles'],
             'inheritedPermissions' => $roleContext['permissions'],
         ]);
     }
@@ -469,10 +473,11 @@ class UserManagement extends BaseController
         }
 
         return view('Setting/Admin/UserManagement/index', [
-            'users'           => $profileModel->getUsersList(),
-            'roles'           => $this->availableRoles(),
-            'idle_logoff_map' => $this->idleLogoffMap(),
-            'message'         => 'User updated successfully.',
+            'users'             => $profileModel->getUsersList(),
+            'roles'             => $this->availableRoles(),
+            'idle_logoff_map'   => $this->idleLogoffMap(),
+            'can_manage_admins' => $this->canManageAdmins(),
+            'message'           => 'User updated successfully.',
         ]);
     }
 
@@ -723,12 +728,14 @@ class UserManagement extends BaseController
             $roleContext = $this->rolePermissionContext($selectedUser);
 
             return view('Setting/Admin/UserManagement/permissions', [
-                'users' => $users,
-                'permissions' => setting('AuthGroups.permissions'),
-                'selectedUser' => $selectedUser,
-                'selectedRoleTitles' => $roleContext['titles'],
+                'users'                => $users,
+                'permissions'          => PermissionCatalog::allPermissions(),
+                'permissionGroups'     => PermissionCatalog::grouped(),
+                'groupedScopes'        => PermissionCatalog::groupedByScope(),
+                'selectedUser'         => $selectedUser,
+                'selectedRoleTitles'   => $roleContext['titles'],
                 'inheritedPermissions' => $roleContext['permissions'],
-                'message' => 'Permissions updated successfully.',
+                'message'              => 'Permissions updated successfully.',
             ]);
         }
 
@@ -746,31 +753,21 @@ class UserManagement extends BaseController
             return ['titles' => [], 'permissions' => []];
         }
 
-        $availablePermissions = array_keys((array) setting('AuthGroups.permissions'));
         $groups = (array) setting('AuthGroups.groups');
         $matrix = (array) setting('AuthGroups.matrix');
-        $inheritedPermissions = [];
+        $rawGrants = [];
         $roleTitles = [];
 
         foreach ($user->getGroups() ?? [] as $role) {
             $roleTitles[] = (string) ($groups[$role]['title'] ?? $role);
             foreach ($matrix[$role] ?? [] as $grant) {
-                if (str_ends_with($grant, '.*')) {
-                    $prefix = substr($grant, 0, -1);
-                    foreach ($availablePermissions as $permission) {
-                        if (str_starts_with($permission, $prefix)) {
-                            $inheritedPermissions[] = $permission;
-                        }
-                    }
-                } elseif (in_array($grant, $availablePermissions, true)) {
-                    $inheritedPermissions[] = $grant;
-                }
+                $rawGrants[] = (string) $grant;
             }
         }
 
         return [
-            'titles' => array_values(array_unique($roleTitles)),
-            'permissions' => array_values(array_unique($inheritedPermissions)),
+            'titles'      => array_values(array_unique($roleTitles)),
+            'permissions' => PermissionCatalog::expand($rawGrants),
         ];
     }
 

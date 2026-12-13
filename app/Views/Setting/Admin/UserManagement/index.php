@@ -6,13 +6,16 @@
                 <div class="text-muted small">Manage hospital staff accounts, roles, clinical linkages, and credentials</div>
             </div>
 
+            <?php $canManageAdmins = $can_manage_admins ?? (function_exists('auth') && auth()->loggedIn() && auth()->user()->can('users.manage-admins')); ?>
             <div class="card-tools ms-auto d-flex align-items-center gap-2 flex-wrap">
                 <button class="btn btn-outline-info" type="button" onclick="load_form_div('<?= base_url('setting/admin/user-management/sessions') ?>','maindiv','Active Sessions');">
                     <i class="bi bi-broadcast"></i> Active Sessions
                 </button>
-                <button class="btn btn-outline-dark" type="button" onclick="load_form_div('<?= base_url('setting/admin/roles') ?>','maindiv','Role Master');">
-                    <i class="bi bi-shield-check"></i> Role Master
-                </button>
+                <?php if ($canManageAdmins) : ?>
+                    <button class="btn btn-outline-dark" type="button" onclick="load_form_div('<?= base_url('setting/admin/roles') ?>','maindiv','Role Master');">
+                        <i class="bi bi-shield-check"></i> Role Master
+                    </button>
+                <?php endif ?>
                 <button class="btn btn-primary" type="button" onclick="load_form_div('<?= base_url('setting/admin/user-management/new') ?>','maindiv','New User');">
                     <i class="bi bi-person-plus-fill"></i> New User
                 </button>
@@ -214,9 +217,11 @@
                                             <button type="button" class="btn btn-outline-warning" title="Set Temporary PIN" aria-label="Reset password" onclick="load_form_div('<?= base_url('setting/admin/user-management/reset-password/' . $userId) ?>','maindiv','Reset Password');">
                                                 <i class="bi bi-key-fill"></i>
                                             </button>
-                                            <button type="button" class="btn btn-outline-info" title="Additional permissions" aria-label="Additional permissions" onclick="load_form_div('<?= base_url('setting/admin/user-management/permissions?user_id=' . $userId) ?>','maindiv','Additional Permissions');">
-                                                <i class="bi bi-shield-lock"></i>
-                                            </button>
+                                            <?php if ($canManageAdmins) : ?>
+                                                <button type="button" class="btn btn-outline-info" title="Additional permissions" aria-label="Additional permissions" onclick="load_form_div('<?= base_url('setting/admin/user-management/permissions?user_id=' . $userId) ?>','maindiv','Additional Permissions');">
+                                                    <i class="bi bi-shield-lock"></i>
+                                                </button>
+                                            <?php endif ?>
                                             <?php if (! $isSelf) : ?>
                                                 <button type="button" class="btn btn-outline-danger btn-delete-user" title="Deactivate & remove user" aria-label="Delete user" data-user-id="<?= $userId ?>" data-username="<?= esc((string) ($user['username'] ?? ''), 'attr') ?>">
                                                     <i class="bi bi-trash"></i>
@@ -228,7 +233,7 @@
                             <?php endforeach ?>
                         <?php else : ?>
                             <tr>
-                                <td colspan="7" class="text-center text-muted py-4">No users found. Click <strong>New User</strong> to add your first staff member.</td>
+                                <td colspan="8" class="text-center text-muted py-4">No users found. Click <strong>New User</strong> to add your first staff member.</td>
                             </tr>
                         <?php endif ?>
                     </tbody>
@@ -263,7 +268,8 @@
                 (email.indexOf(query) !== -1) ||
                 (empCode.indexOf(query) !== -1);
 
-            var matchesRole = (selectedRole === '') || (roles.indexOf(selectedRole) !== -1);
+            var roleTokens = roles ? roles.split(/\s+/) : [];
+            var matchesRole = (selectedRole === '') || (roleTokens.indexOf(selectedRole) !== -1);
             var matchesStatus = (selectedStatus === '') || (status === selectedStatus);
 
             $row.toggle(matchesQuery && matchesRole && matchesStatus);

@@ -276,7 +276,6 @@ class AuthGroups extends ShieldAuthGroups
             'beta.access',
             'billing.*',
             'media.image.preupload-edit',
-            'billing.patient.edit-name-anytime',
             'opd.doctor-panel.access',
             'settings.bed_status.view',
             'settings.charges.access',

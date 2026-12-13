@@ -163,9 +163,13 @@
         var role = ($('#role').val() || '').toLowerCase();
         $('.clinical-link-field').hide();
 
-        if (role === 'doctor') {
+        var hasDoctor = parseInt($('#doctor_id').val() || '0', 10) > 0;
+        var hasNurse = parseInt($('#nurse_id').val() || '0', 10) > 0;
+
+        if (role === 'doctor' || role.indexOf('doctor') !== -1 || hasDoctor) {
             $('.clinical-doctor-link').fadeIn(150);
-        } else if (role === 'nurse') {
+        }
+        if (role === 'nurse' || role.indexOf('nurse') !== -1 || hasNurse) {
             $('.clinical-nurse-link').fadeIn(150);
         }
     }
