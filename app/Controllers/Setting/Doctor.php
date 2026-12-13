@@ -259,6 +259,8 @@ class Doctor extends BaseController
             'update' => $updated ? 1 : 0,
             'showcontent' => $updated ? 'Data Saved successfully' : '',
             'error_text' => $updated ? '' : 'Please Check',
+            'csrfName' => csrf_token(),
+            'csrfHash' => csrf_hash(),
         ]);
     }
 
@@ -273,7 +275,12 @@ class Doctor extends BaseController
         }
         $newCode = str_pad((string) random_int(100000, 999999), 6, '0', STR_PAD_LEFT);
         $this->db->table('doctor_master')->where('id', $id)->update(['device_code' => $newCode]);
-        return $this->response->setJSON(['ok' => true, 'device_code' => $newCode]);
+        return $this->response->setJSON([
+            'ok' => true,
+            'device_code' => $newCode,
+            'csrfName' => csrf_token(),
+            'csrfHash' => csrf_hash(),
+        ]);
     }
 
     public function doctorRecordSpec()
@@ -373,7 +380,7 @@ class Doctor extends BaseController
             'inser_id' => $insertId > 0 ? 1 : 0,
             'showcontent' => $insertId > 0 ? 'IPD Fee added successfully' : '',
             'error_text' => $insertId > 0 ? '' : 'Please Check',
-            'show_fee_list' => $this->renderFeeList($feeList),
+            'show_fee_list' => $this->renderFeeList($feeList, 'remove_ipd_fees'),
             'csrfName' => csrf_token(),
             'csrfHash' => csrf_hash(),
         ]);
@@ -421,7 +428,7 @@ class Doctor extends BaseController
             'update' => $deleted ? 1 : 0,
             'showcontent' => $deleted ? 'IPD Fee Removed successfully' : '',
             'error_text' => $deleted ? '' : 'Please Check',
-            'show_fee_list' => $this->renderFeeList($feeList),
+            'show_fee_list' => $this->renderFeeList($feeList, 'remove_ipd_fees'),
             'csrfName' => csrf_token(),
             'csrfHash' => csrf_hash(),
         ]);
@@ -527,35 +534,46 @@ class Doctor extends BaseController
 
     private function renderSpecList(array $specs): string
     {
-        $html = '';
+        if (empty($specs)) {
+            return '<div class="text-center text-muted small py-3 border rounded bg-light">No specialities assigned yet.</div>';
+        }
+
+        $html = '<div class="list-group list-group-flush border rounded">';
         foreach ($specs as $row) {
             $name = esc($row->SpecName ?? '');
             $docSpecId = (int) ($row->doc_spec_id ?? 0);
-            $html .= '<div class="input-group input-group-sm">';
-            $html .= '<input class="form-control" type="text" value="' . $name . '" readonly />';
-            $html .= '<span class="input-group-btn">';
-            $html .= '<button type="button" class="btn btn-info btn-flat" onclick="remove_doc_spec(' . $docSpecId . ')">Remove -</button>';
-            $html .= '</span>';
+            $html .= '<div class="list-group-item d-flex align-items-center justify-content-between py-2 px-3">';
+            $html .= '<span class="fw-medium text-dark small"><i class="bi bi-dot text-primary fs-5 align-middle"></i>' . $name . '</span>';
+            $html .= '<button type="button" class="btn btn-outline-danger btn-sm py-0 px-2" onclick="remove_doc_spec(' . $docSpecId . ')" title="Remove Speciality"><i class="bi bi-trash3"></i></button>';
             $html .= '</div>';
         }
+        $html .= '</div>';
 
         return $html;
     }
 
-    private function renderFeeList(array $feeList): string
+    private function renderFeeList(array $feeList, string $removeFn = 'remove_fees'): string
     {
-        $html = '<table class="table table-striped">';
-        $html .= '<thead><tr><th>Fee Type</th><th>Description</th><th>Amount</th><th></th></tr></thead>';
+        $html = '<table class="table table-hover table-sm align-middle mb-0 border">';
+        $html .= '<thead class="table-light"><tr><th>Fee Type</th><th>Description</th><th class="text-end" style="width: 120px;">Amount (₹)</th><th class="text-end" style="width: 100px;">Action</th></tr></thead>';
         $html .= '<tbody>';
         foreach ($feeList as $row) {
             $feeType = esc($row->fee_type ?? '');
-            $desc = esc($row->doc_fee_desc ?? '');
-            $amount = esc($row->amount ?? '');
-            $button = 'Not Define';
+            $descVal = trim((string) ($row->doc_fee_desc ?? ''));
+            $desc = $descVal !== '' ? esc($descVal) : '-';
+            $amountCell = ($row->amount !== null && $row->amount !== '')
+                ? esc(number_format((float) $row->amount, 2))
+                : '<span class="text-muted">-</span>';
+            $button = '<span class="badge bg-secondary-subtle text-secondary">Not Set</span>';
             if (! empty($row->id)) {
-                $button = '<a href="javascript:remove_fees(' . (int) $row->id . ')">Remove</a>';
+                $button = '<button type="button" class="btn btn-outline-danger btn-sm py-0 px-2" onclick="' . $removeFn . '(' . (int) $row->id . ')"><i class="bi bi-trash3"></i> Remove</button>';
             }
-            $html .= '<tr><td>' . $feeType . '</td><td>' . $desc . '</td><td>' . $amount . '</td><td>' . $button . '</td></tr>';
+            $html .= '<tr>';
+            $html .= '<td class="fw-medium">' . $feeType . '</td>';
+            $html .= '<td class="text-muted small">' . $desc . '</td>';
+            $html .= '<td class="text-end font-monospace fw-semibold">' . $amountCell . '</td>';
+            $html .= '<td class="text-end">' . $button . '</td>';
+            $html .= '</tr>';
         }
         $html .= '</tbody></table>';
 
