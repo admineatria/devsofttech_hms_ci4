@@ -1,11 +1,10 @@
 {
-  "version": "26.12.14.2",
-  "released_at": "2026-12-14 01:39:00",
-  "summary": "Fix Diagnosis 'Error loading data' on Live Servers & Update Roles Help Guide",
+  "version": "26.12.14.3",
+  "released_at": "2026-12-14 02:09:00",
+  "summary": "Fix Duplicate Test Badges & Wrong Day Sr.No. on Multi-Modality Diagnosis Invoices",
   "highlights": [
-    "Replaced MySQL stored function check_item_request() in Diagnosis searchLab/SrNo/LabNo with ONLY_FULL_GROUP_BY-safe inline SQL (fixes 'Error loading data' on servers without DEFINER/stored function or with duplicate lab_request rows)",
-    "Updated Diagnosis request list AJAX to use live CSRF tokens and display clear inline error messages instead of generic browser alerts",
-    "Updated /help.html#roles-access with the new Role Management, OPD queue self/others scope, and Diagnosis Doctors Assign documentation"
+    "Scoped lab_invoice_request join by lab_type = y.itype_id and added GROUP_CONCAT(DISTINCT ...) in Diagnosis searchLab, searchLabBySrno, and searchLabByLabno",
+    "Invoices containing multiple modalities (e.g. X-Ray + Pathology) now show each test once with its exact modality Day Sr.No."
   ],
   "run_migrations": false,
   "clear_cache": true

@@ -118,7 +118,7 @@ class Diagnosis extends BaseController
         return "SELECT m.id as inv_id, MAX(m.invoice_code) as invoice_code, MAX(m.inv_date) as inv_date,
                 MAX(COALESCE(NULLIF(CONCAT_WS('/', NULLIF(TRIM(p.p_fname), ''), IF(p.gender=1,'M',IF(p.gender=2,'F',NULL)), NULLIF(TRIM(CONCAT_WS(' ', p.p_relative, p.p_rname)), '')), ''), NULLIF(TRIM(m.inv_name), ''), NULLIF(TRIM(p.p_fname), ''), '-')) as inv_name,
                 MAX(p.dob) as dob, MAX(p.age) as age, MAX(p.age_in_month) as age_in_month, MAX(p.estimate_dob) as estimate_dob,
-                GROUP_CONCAT(CONCAT_WS(';', i.item_name, i.item_name, i.id, " . $itemStatusExpr . ") SEPARATOR '#') as data_array,
+                GROUP_CONCAT(DISTINCT CONCAT_WS(';', i.item_name, i.item_name, i.id, " . $itemStatusExpr . ") SEPARATOR '#') as data_array,
                 MAX(r.daily_sr_no) as daily_sr_no, MAX(r.lab_test_no) as lab_test_no";
     }
 
@@ -143,7 +143,7 @@ class Diagnosis extends BaseController
                 INNER JOIN invoice_master m ON m.id = i.inv_master_id
                 INNER JOIN hc_item_type y ON i.item_type = y.itype_id
                 INNER JOIN patient_master p ON p.id = m.attach_id
-                LEFT JOIN lab_invoice_request r ON m.id = r.invoice_id
+                LEFT JOIN lab_invoice_request r ON m.id = r.invoice_id AND r.lab_type = y.itype_id
                 WHERE m.payment_status = 1 AND y.itype_id = ?
                 GROUP BY m.id
                 ORDER BY m.id DESC
@@ -157,7 +157,7 @@ class Diagnosis extends BaseController
                 INNER JOIN invoice_master m ON m.id = i.inv_master_id
                 INNER JOIN hc_item_type y ON i.item_type = y.itype_id
                 INNER JOIN patient_master p ON p.id = m.attach_id
-                LEFT JOIN lab_invoice_request r ON m.id = r.invoice_id
+                LEFT JOIN lab_invoice_request r ON m.id = r.invoice_id AND r.lab_type = y.itype_id
                 WHERE m.payment_status = 1 AND y.itype_id = ?
                 AND (m.invoice_code LIKE ? OR p.p_fname LIKE ? OR p.p_code LIKE ?)
                 GROUP BY m.id
@@ -208,7 +208,7 @@ class Diagnosis extends BaseController
                 INNER JOIN invoice_master m ON m.id = i.inv_master_id
                 INNER JOIN hc_item_type y ON i.item_type = y.itype_id
                 INNER JOIN patient_master p ON p.id = m.attach_id
-                INNER JOIN lab_invoice_request r ON m.id = r.invoice_id AND r.daily_sr_no > 0
+                INNER JOIN lab_invoice_request r ON m.id = r.invoice_id AND r.lab_type = y.itype_id AND r.daily_sr_no > 0
                 WHERE m.payment_status = 1 AND y.itype_id = ?
                 AND m.inv_date >= DATE_ADD(CURDATE(), INTERVAL -3 DAY)
                 GROUP BY m.id
@@ -223,7 +223,7 @@ class Diagnosis extends BaseController
                 INNER JOIN invoice_master m ON m.id = i.inv_master_id
                 INNER JOIN hc_item_type y ON i.item_type = y.itype_id
                 INNER JOIN patient_master p ON p.id = m.attach_id
-                INNER JOIN lab_invoice_request r ON m.id = r.invoice_id AND r.daily_sr_no > 0
+                INNER JOIN lab_invoice_request r ON m.id = r.invoice_id AND r.lab_type = y.itype_id AND r.daily_sr_no > 0
                 WHERE m.payment_status = 1 AND y.itype_id = ? AND r.daily_sr_no = ?
                 GROUP BY m.id
                 ORDER BY m.id DESC
@@ -267,7 +267,7 @@ class Diagnosis extends BaseController
                 INNER JOIN invoice_master m ON m.id = i.inv_master_id
                 INNER JOIN hc_item_type y ON i.item_type = y.itype_id
                 INNER JOIN patient_master p ON p.id = m.attach_id
-                INNER JOIN lab_invoice_request r ON m.id = r.invoice_id AND r.lab_test_no > 0
+                INNER JOIN lab_invoice_request r ON m.id = r.invoice_id AND r.lab_type = y.itype_id AND r.lab_test_no > 0
                 WHERE m.payment_status = 1 AND y.itype_id = ?
                 AND m.inv_date >= DATE_ADD(CURDATE(), INTERVAL -3 DAY)
                 GROUP BY m.id
@@ -282,7 +282,7 @@ class Diagnosis extends BaseController
                 INNER JOIN invoice_master m ON m.id = i.inv_master_id
                 INNER JOIN hc_item_type y ON i.item_type = y.itype_id
                 INNER JOIN patient_master p ON p.id = m.attach_id
-                INNER JOIN lab_invoice_request r ON m.id = r.invoice_id AND r.lab_test_no > 0
+                INNER JOIN lab_invoice_request r ON m.id = r.invoice_id AND r.lab_type = y.itype_id AND r.lab_test_no > 0
                 WHERE m.payment_status = 1 AND y.itype_id = ? AND r.lab_test_no = ?
                 GROUP BY m.id
                 ORDER BY m.id DESC
