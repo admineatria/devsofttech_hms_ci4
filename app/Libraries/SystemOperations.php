@@ -8,21 +8,41 @@ class SystemOperations
 {
     private string $historyPath;
     private string $deployedShaPath;
+    private string $deployedMetaPath;
     private string $updateCachePath;
 
-    private const GITHUB_OWNER  = 'infodevsofttech-admin';
-    private const GITHUB_REPO   = 'devsofttech_hms_ci4';
-    private const GITHUB_BRANCH = 'main';
+    private const DEFAULT_GITHUB_OWNER  = 'admineatria';
+    private const DEFAULT_GITHUB_REPO   = 'devsofttech_hms_ci4';
+    private const DEFAULT_GITHUB_BRANCH = 'main';
     private const UPDATE_CACHE_TTL = 600; // 10 minutes
 
     public function __construct()
     {
-        $this->historyPath    = WRITEPATH . 'system_update_history.json';
-        $this->deployedShaPath = WRITEPATH . 'deployed_commit.txt';
-        $this->updateCachePath = WRITEPATH . 'github_update_cache.json';
+        $this->historyPath      = WRITEPATH . 'system_update_history.json';
+        $this->deployedShaPath  = WRITEPATH . 'deployed_commit.txt';
+        $this->deployedMetaPath = WRITEPATH . 'deployed_commit_meta.json';
+        $this->updateCachePath  = WRITEPATH . 'github_update_cache.json';
     }
 
-    public function collectStatus(): array
+    private function getGithubOwner(): string
+    {
+        $owner = trim((string) (function_exists('env') ? env('HMS_GITHUB_OWNER', '') : ''));
+        return $owner !== '' ? $owner : self::DEFAULT_GITHUB_OWNER;
+    }
+
+    private function getGithubRepo(): string
+    {
+        $repo = trim((string) (function_exists('env') ? env('HMS_GITHUB_REPO', '') : ''));
+        return $repo !== '' ? $repo : self::DEFAULT_GITHUB_REPO;
+    }
+
+    private function getGithubBranch(): string
+    {
+        $branch = trim((string) (function_exists('env') ? env('HMS_GITHUB_BRANCH', '') : ''));
+        return $branch !== '' ? $branch : self::DEFAULT_GITHUB_BRANCH;
+    }
+
+    public function collectStatus(bool $forceUpdateCheck = false): array
     {
         $status = [
             'hostname' => $this->getHostname(),
@@ -46,7 +66,7 @@ class SystemOperations
         $status['services'] = $this->readServiceStatus();
         $status['raid']        = $this->readRaidStatus();
         $status['last_update']  = $this->getLatestHistoryEntry();
-        $status['update_check'] = $this->checkForUpdates();
+        $status['update_check'] = $this->checkForUpdates($forceUpdateCheck);
 
         return $status;
     }
@@ -63,7 +83,7 @@ class SystemOperations
         $this->purgeStaleRunning();
 
         try {
-            $zipUrl  = "https://github.com/" . self::GITHUB_OWNER . "/" . self::GITHUB_REPO . "/archive/refs/heads/" . self::GITHUB_BRANCH . ".zip";
+            $zipUrl  = "https://github.com/" . $this->getGithubOwner() . "/" . $this->getGithubRepo() . "/archive/refs/heads/" . $this->getGithubBranch() . ".zip";
             $tempDir = sys_get_temp_dir();
             $zipFile = $tempDir . '/hms_update_' . time() . '.zip';
 
@@ -105,23 +125,39 @@ class SystemOperations
             @unlink($zipFile);
 
             $successMsg = 'HMS updated successfully from GitHub (direct deployment)';
+            $completedAt = date('Y-m-d H:i:s');
             $shaLine = !empty($latestInfo['sha']) ? "\nCommit: " . substr($latestInfo['sha'], 0, 7) . ($latestInfo['message'] ? ' — ' . $latestInfo['message'] : '') : '';
+            $commitDateFormatted = !empty($latestInfo['date']) ? $this->formatLocalDateTime($latestInfo['date']) : '';
+            $commitDateLine = $commitDateFormatted !== '' ? "\nCommit Date: {$commitDateFormatted}" : '';
             $this->appendHistory([
-                'timestamp' => date('Y-m-d H:i:s'),
+                'timestamp' => $completedAt,
                 'type'      => 'update',
                 'status'    => 'success',
                 'message'   => $successMsg,
-                'detail'    => "Downloaded: {$zipSize}\nSource: {$zipUrl}{$shaLine}\nCompleted: " . date('Y-m-d H:i:s'),
+                'detail'    => "Downloaded: {$zipSize}\nSource: {$zipUrl}{$shaLine}{$commitDateLine}\nCompleted: {$completedAt}",
             ]);
-            file_put_contents($logFile, '[' . date('Y-m-d H:i:s') . "] SUCCESS: {$successMsg}\n", FILE_APPEND);
+            file_put_contents($logFile, '[' . $completedAt . "] SUCCESS: {$successMsg}\n", FILE_APPEND);
 
-            // Save deployed SHA so update checker knows what version is live
+            // Save deployed SHA & metadata so update checker knows what version is live
             if (!empty($latestInfo['sha'])) {
                 file_put_contents($this->deployedShaPath, $latestInfo['sha']);
             }
+            @file_put_contents($this->deployedMetaPath, json_encode([
+                'sha'         => $latestInfo['sha'] ?? '',
+                'message'     => $latestInfo['message'] ?? '',
+                'author'      => $latestInfo['author'] ?? '',
+                'commit_date' => $latestInfo['date'] ?? '',
+                'deployed_at' => $completedAt,
+            ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
             @unlink($this->updateCachePath); // invalidate cache so next check is fresh
 
-            return ['ok' => true, 'message' => $successMsg];
+            return [
+                'ok'          => true,
+                'message'     => $successMsg,
+                'commit'      => !empty($latestInfo['sha']) ? substr($latestInfo['sha'], 0, 7) : '',
+                'commit_date' => $commitDateFormatted,
+                'deployed_at' => $completedAt,
+            ];
 
         } catch (\Throwable $e) {
             $errorMsg = $e->getMessage();
@@ -403,26 +439,49 @@ class SystemOperations
         return $info;
     }
 
-    public function checkForUpdates(): array
+    public function checkForUpdates(bool $forceRefresh = false): array
     {
+        $deployedMeta = $this->getDeployedMeta();
+        $deployedAt = $deployedMeta['deployed_at'] ?? '';
+        if ($deployedAt === '') {
+            $lastSuccess = $this->getLastSuccessfulUpdateEntry();
+            if ($lastSuccess !== null && !empty($lastSuccess['timestamp'])) {
+                $deployedAt = (string) $lastSuccess['timestamp'];
+            } elseif (file_exists($this->deployedShaPath)) {
+                $mtime = @filemtime($this->deployedShaPath);
+                if ($mtime !== false) {
+                    $deployedAt = date('Y-m-d H:i:s', $mtime);
+                }
+            }
+        }
+
         $result = [
-            'has_update'      => false,
-            'deployed_sha'    => '',
-            'latest_sha'      => '',
-            'latest_message'  => '',
-            'latest_date'     => '',
-            'error'           => '',
+            'has_update'            => false,
+            'deployed_sha'          => $this->getDeployedSha(),
+            'deployed_at'           => $deployedAt,
+            'deployed_at_formatted' => $deployedAt !== '' ? $this->formatLocalDateTime($deployedAt) : '',
+            'deployed_message'      => (string) ($deployedMeta['message'] ?? ''),
+            'latest_sha'            => '',
+            'latest_message'        => '',
+            'latest_author'         => '',
+            'latest_date'           => '',
+            'latest_date_formatted' => '',
+            'checked_at_formatted'  => '',
+            'repo'                  => $this->getGithubOwner() . '/' . $this->getGithubRepo() . ' (' . $this->getGithubBranch() . ')',
+            'error'                 => '',
         ];
 
-        // Read cached result if fresh enough
-        if (file_exists($this->updateCachePath)) {
+        // Read cached result if fresh enough and not forced
+        if (!$forceRefresh && file_exists($this->updateCachePath)) {
             $cached = @json_decode((string) file_get_contents($this->updateCachePath), true);
             if (is_array($cached) && isset($cached['fetched_at']) && (time() - (int)$cached['fetched_at']) < self::UPDATE_CACHE_TTL) {
-                $result['latest_sha']     = $cached['sha'] ?? '';
-                $result['latest_message'] = $cached['message'] ?? '';
-                $result['latest_date']    = $cached['date'] ?? '';
-                $result['deployed_sha']   = $this->getDeployedSha();
-                $result['has_update']     = $result['latest_sha'] !== '' && $result['latest_sha'] !== $result['deployed_sha'];
+                $result['latest_sha']            = (string) ($cached['sha'] ?? '');
+                $result['latest_message']        = (string) ($cached['message'] ?? '');
+                $result['latest_author']         = (string) ($cached['author'] ?? '');
+                $result['latest_date']           = (string) ($cached['date'] ?? '');
+                $result['latest_date_formatted'] = $result['latest_date'] !== '' ? $this->formatLocalDateTime($result['latest_date']) : '';
+                $result['checked_at_formatted']  = date('d M Y, h:i A', (int) $cached['fetched_at']);
+                $result['has_update']            = $result['latest_sha'] !== '' && $result['latest_sha'] !== $result['deployed_sha'];
                 return $result;
             }
         }
@@ -433,26 +492,31 @@ class SystemOperations
             return $result;
         }
 
+        $nowTs = time();
+
         // Cache the result
-        file_put_contents($this->updateCachePath, json_encode([
-            'fetched_at' => time(),
+        @file_put_contents($this->updateCachePath, json_encode([
+            'fetched_at' => $nowTs,
             'sha'        => $info['sha'],
             'message'    => $info['message'],
+            'author'     => $info['author'],
             'date'       => $info['date'],
         ]));
 
-        $result['latest_sha']     = $info['sha'];
-        $result['latest_message'] = $info['message'];
-        $result['latest_date']    = $info['date'];
-        $result['deployed_sha']   = $this->getDeployedSha();
-        $result['has_update']     = $result['latest_sha'] !== '' && $result['latest_sha'] !== $result['deployed_sha'];
+        $result['latest_sha']            = $info['sha'];
+        $result['latest_message']        = $info['message'];
+        $result['latest_author']         = $info['author'];
+        $result['latest_date']           = $info['date'];
+        $result['latest_date_formatted'] = $info['date'] !== '' ? $this->formatLocalDateTime($info['date']) : '';
+        $result['checked_at_formatted']  = date('d M Y, h:i A', $nowTs);
+        $result['has_update']            = $result['latest_sha'] !== '' && $result['latest_sha'] !== $result['deployed_sha'];
 
         return $result;
     }
 
     private function fetchLatestCommitInfo(): array
     {
-        $apiUrl = "https://api.github.com/repos/" . self::GITHUB_OWNER . "/" . self::GITHUB_REPO . "/commits/" . self::GITHUB_BRANCH;
+        $apiUrl = "https://api.github.com/repos/" . $this->getGithubOwner() . "/" . $this->getGithubRepo() . "/commits/" . $this->getGithubBranch();
         $ctx = stream_context_create(['http' => [
             'timeout' => 8,
             'header'  => "User-Agent: HMS-CI4-Updater/1.0\r\nAccept: application/vnd.github.v3+json\r\n",
@@ -460,20 +524,60 @@ class SystemOperations
         ]]);
         $body = @file_get_contents($apiUrl, false, $ctx);
         if ($body === false) {
-            return ['sha' => '', 'message' => '', 'date' => '', 'error' => 'Could not reach GitHub API'];
+            return ['sha' => '', 'message' => '', 'author' => '', 'date' => '', 'error' => 'Could not reach GitHub API'];
         }
         $data = json_decode($body, true);
         if (!is_array($data) || empty($data['sha'])) {
-            return ['sha' => '', 'message' => '', 'date' => '', 'error' => 'Unexpected GitHub API response'];
+            return ['sha' => '', 'message' => '', 'author' => '', 'date' => '', 'error' => 'Unexpected GitHub API response'];
         }
-        $message = substr((string)($data['commit']['message'] ?? ''), 0, 72);
-        $message = strtok($message, "\n"); // first line only
+        $firstLine = strtok((string) ($data['commit']['message'] ?? ''), "\r\n");
+        $message = mb_strlen((string) $firstLine) > 120 ? mb_substr((string) $firstLine, 0, 117) . '...' : (string) $firstLine;
+        $author = (string) ($data['commit']['author']['name'] ?? $data['commit']['committer']['name'] ?? '');
+        $date = (string) ($data['commit']['committer']['date'] ?? $data['commit']['author']['date'] ?? '');
+
         return [
-            'sha'     => (string)$data['sha'],
-            'message' => (string)$message,
-            'date'    => (string)($data['commit']['committer']['date'] ?? ''),
+            'sha'     => (string) $data['sha'],
+            'message' => $message,
+            'author'  => $author,
+            'date'    => $date,
             'error'   => '',
         ];
+    }
+
+    private function formatLocalDateTime(string $rawDate): string
+    {
+        $rawDate = trim($rawDate);
+        if ($rawDate === '') {
+            return '';
+        }
+        try {
+            $tzName = date_default_timezone_get() ?: 'Asia/Kolkata';
+            $dt = new \DateTimeImmutable($rawDate);
+            $dt = $dt->setTimezone(new \DateTimeZone($tzName));
+            return $dt->format('d M Y, h:i A');
+        } catch (\Throwable $e) {
+            return $rawDate;
+        }
+    }
+
+    private function getDeployedMeta(): array
+    {
+        if (!file_exists($this->deployedMetaPath)) {
+            return [];
+        }
+        $decoded = @json_decode((string) @file_get_contents($this->deployedMetaPath), true);
+        return is_array($decoded) ? $decoded : [];
+    }
+
+    private function getLastSuccessfulUpdateEntry(): ?array
+    {
+        $history = $this->getHistory();
+        for ($i = count($history) - 1; $i >= 0; $i--) {
+            if (($history[$i]['type'] ?? '') === 'update' && ($history[$i]['status'] ?? '') === 'success') {
+                return $history[$i];
+            }
+        }
+        return null;
     }
 
     private function getDeployedSha(): string

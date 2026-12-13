@@ -56,9 +56,10 @@ class SystemOps extends BaseController
             return $deny;
         }
 
+        $forceCheck = (string) $this->request->getGet('force_check') === '1';
         $ops = new SystemOperations();
         $data = [
-            'status' => $ops->collectStatus(),
+            'status' => $ops->collectStatus($forceCheck),
             'history' => $ops->getHistory(),
         ];
 

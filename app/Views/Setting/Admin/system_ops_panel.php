@@ -70,32 +70,105 @@
     </div>
     <div class="col-12 col-xl-4">
         <div class="card ops-card">
-            <div class="card-header">
+            <div class="card-header d-flex justify-content-between align-items-center">
                 <h5 class="mb-0">Maintenance Actions</h5>
+                <button type="button" class="btn btn-light btn-sm py-0 px-2" id="btnCheckUpdates" title="Check GitHub for latest updates now" style="font-size:12px;">
+                    <i class="bi bi-arrow-clockwise me-1"></i>Check Now
+                </button>
             </div>
             <div class="card-body d-grid gap-2">
                 <?php
                 $uc = $status['update_check'] ?? [];
                 $hasUpdate = !empty($uc['has_update']);
-                $latestMsg = esc($uc['latest_message'] ?? '');
-                $latestSha = substr($uc['latest_sha'] ?? '', 0, 7);
-                $deployedSha = substr($uc['deployed_sha'] ?? '', 0, 7);
+                $latestMsg = trim((string) ($uc['latest_message'] ?? ''));
+                $latestSha = substr((string) ($uc['latest_sha'] ?? ''), 0, 7);
+                $deployedSha = substr((string) ($uc['deployed_sha'] ?? ''), 0, 7);
+                $latestDate = trim((string) ($uc['latest_date_formatted'] ?? ''));
+                $latestAuthor = trim((string) ($uc['latest_author'] ?? ''));
+                $deployedAt = trim((string) ($uc['deployed_at_formatted'] ?? ''));
+                $checkedAt = trim((string) ($uc['checked_at_formatted'] ?? ''));
+                $repoLabel = trim((string) ($uc['repo'] ?? ''));
+                $updateError = trim((string) ($uc['error'] ?? ''));
                 ?>
                 <?php if ($hasUpdate): ?>
-                    <div class="alert alert-warning py-2 px-3 mb-1 d-flex align-items-center gap-2" style="font-size:13px;">
-                        <i class="bi bi-arrow-up-circle-fill text-warning fs-5"></i>
-                        <div>
-                            <strong>New update available!</strong>
-                            <?php if ($latestMsg): ?><br><span class="text-muted"><?= $latestMsg ?></span><?php endif; ?>
-                            <?php if ($latestSha): ?><br><code><?= esc($deployedSha ?: 'none') ?> → <?= esc($latestSha) ?></code><?php endif; ?>
+                    <div class="alert alert-warning py-2 px-3 mb-1" style="font-size:13px;">
+                        <div class="d-flex align-items-start gap-2">
+                            <i class="bi bi-arrow-up-circle-fill text-warning fs-5 mt-1"></i>
+                            <div class="flex-grow-1 min-w-0">
+                                <div class="d-flex justify-content-between align-items-center flex-wrap gap-1">
+                                    <strong>New update available!</strong>
+                                    <?php if ($latestSha): ?>
+                                        <code class="small"><?= esc($deployedSha ?: 'none') ?> → <?= esc($latestSha) ?></code>
+                                    <?php endif; ?>
+                                </div>
+                                <?php if ($latestMsg !== ''): ?>
+                                    <div class="text-dark mt-1" style="line-height:1.35;"><?= esc($latestMsg) ?></div>
+                                <?php endif; ?>
+                                <?php if ($latestDate !== ''): ?>
+                                    <div class="text-muted small mt-1">
+                                        <i class="bi bi-clock me-1"></i><strong>Latest Update:</strong> <?= esc($latestDate) ?>
+                                        <?php if ($latestAuthor !== ''): ?>
+                                            <span class="ms-1">by <?= esc($latestAuthor) ?></span>
+                                        <?php endif; ?>
+                                    </div>
+                                <?php endif; ?>
+                            </div>
                         </div>
                     </div>
-                <?php elseif (empty($uc['error']) && $deployedSha): ?>
-                    <div class="text-success small mb-1 d-flex align-items-center gap-1">
-                        <i class="bi bi-check-circle-fill"></i> Up to date <code class="ms-1"><?= esc($deployedSha) ?></code>
+                <?php elseif ($updateError === '' && $deployedSha !== ''): ?>
+                    <div class="alert alert-success py-2 px-3 mb-1" style="font-size:13px;">
+                        <div class="d-flex align-items-start gap-2">
+                            <i class="bi bi-check-circle-fill text-success fs-5 mt-1"></i>
+                            <div class="flex-grow-1 min-w-0">
+                                <div class="d-flex justify-content-between align-items-center flex-wrap gap-1">
+                                    <strong>Up to date</strong>
+                                    <code class="small"><?= esc($deployedSha) ?></code>
+                                </div>
+                                <?php if ($latestMsg !== ''): ?>
+                                    <div class="text-dark mt-1" style="line-height:1.35;"><?= esc($latestMsg) ?></div>
+                                <?php endif; ?>
+                                <?php if ($latestDate !== ''): ?>
+                                    <div class="text-muted small mt-1">
+                                        <i class="bi bi-clock me-1"></i><strong>Latest Update:</strong> <?= esc($latestDate) ?>
+                                    </div>
+                                <?php endif; ?>
+                            </div>
+                        </div>
+                    </div>
+                <?php elseif ($updateError !== ''): ?>
+                    <div class="alert alert-secondary py-2 px-3 mb-1 small">
+                        <i class="bi bi-info-circle me-1"></i><?= esc($updateError) ?>
                     </div>
                 <?php endif; ?>
-                <button class="btn <?= $hasUpdate ? 'btn-warning' : 'btn-success' ?> position-relative" id="btnUpdateDirectGithub" title="Download and deploy latest from GitHub">
+
+                <div class="border rounded bg-light px-3 py-2 small text-muted">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <span><i class="bi bi-calendar-check me-1"></i>Last Deployed:</span>
+                        <span class="fw-semibold text-dark"><?= $deployedAt !== '' ? esc($deployedAt) : 'Not deployed yet' ?></span>
+                    </div>
+                    <?php if ($latestDate !== ''): ?>
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <span><i class="bi bi-git me-1"></i>GitHub Latest:</span>
+                            <span class="fw-semibold text-dark"><?= esc($latestDate) ?></span>
+                        </div>
+                    <?php endif; ?>
+                    <?php if ($repoLabel !== ''): ?>
+                        <div class="d-flex justify-content-between align-items-center" style="font-size:11px;">
+                            <span><i class="bi bi-github me-1"></i>Source:</span>
+                            <span class="font-monospace text-truncate ms-2" title="<?= esc($repoLabel, 'attr') ?>"><?= esc($repoLabel) ?></span>
+                        </div>
+                    <?php endif; ?>
+                    <?php if ($checkedAt !== ''): ?>
+                        <div class="text-end mt-1" style="font-size:10px;">Checked: <?= esc($checkedAt) ?></div>
+                    <?php endif; ?>
+                </div>
+
+                <button class="btn <?= $hasUpdate ? 'btn-warning' : 'btn-success' ?> position-relative"
+                        id="btnUpdateDirectGithub"
+                        data-latest-sha="<?= esc($latestSha, 'attr') ?>"
+                        data-latest-date="<?= esc($latestDate, 'attr') ?>"
+                        data-latest-msg="<?= esc($latestMsg, 'attr') ?>"
+                        title="Download and deploy latest from GitHub">
                     <i class="bi bi-cloud-download me-1"></i>Deploy from GitHub
                     <?php if ($hasUpdate): ?>
                         <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger" style="font-size:10px;">NEW</span>

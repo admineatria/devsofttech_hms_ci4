@@ -56,12 +56,13 @@
             badge.text(state === 'warning' ? 'Warning' : (state === 'danger' ? 'Critical' : 'Healthy'));
         }
 
-        function refreshPanel() {
+        function refreshPanel(forceCheck) {
             if (typeof $ === 'undefined') return;
             // Skip refresh while detail modal is open to avoid destroying its DOM
             if ($('#detailModal').hasClass('show')) return;
+            var url = '<?= base_url('setting/admin/system-ops/panel') ?>' + (forceCheck ? '?force_check=1' : '');
             $.ajax({
-                url: '<?= base_url('setting/admin/system-ops/panel') ?>',
+                url: url,
                 type: 'GET',
                 dataType: 'html',
                 success: function (html) {
@@ -77,8 +78,11 @@
 
         function postAction(url, data, button) {
             if (typeof $ === 'undefined') return;
+            var originalHtml = '';
             if (button) {
+                originalHtml = button.innerHTML;
                 button.disabled = true;
+                button.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Deploying... Please wait';
             }
             $.ajax({
                 url: url,
@@ -87,7 +91,11 @@
                 data: data,
                 success: function (response) {
                     if (response && response.ok) {
-                        notify('success', 'Success', response.message || 'Completed');
+                        var msg = response.message || 'Completed';
+                        if (response.commit) {
+                            msg += ' (Commit ' + response.commit + ')';
+                        }
+                        notify('success', 'Success', msg);
                     } else {
                         notify('error', 'Attention', response.message || 'Action could not be completed');
                     }
@@ -98,15 +106,16 @@
                 complete: function () {
                     if (button) {
                         button.disabled = false;
+                        button.innerHTML = originalHtml;
                     }
-                    setTimeout(function(){ refreshPanel(); }, 1500);
+                    setTimeout(function(){ refreshPanel(true); }, 1500);
                 }
             });
         }
 
         if (typeof $ !== 'undefined') {
             setHealthState('healthy');
-            setInterval(function(){ refreshPanel(); }, 30000);
+            setInterval(function(){ refreshPanel(false); }, 30000);
 
             // Populate detail modal from data-detail attribute on the triggering button
             $(document).on('show.bs.modal', '#detailModal', function(e) {
@@ -121,8 +130,28 @@
                 $('body').removeClass('modal-open').css('padding-right', '');
             });
 
+            $(document).off('click', '#btnCheckUpdates')
+                .on('click', '#btnCheckUpdates', function() {
+                    var btn = this;
+                    btn.disabled = true;
+                    btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
+                    refreshPanel(true);
+                });
+
             $(document).off('click', '#btnUpdateDirectGithub')
-                .on('click', '#btnUpdateDirectGithub', function(){ if (!confirm('Deploy latest HMS code from GitHub?\n\nThis will download the latest code and update all files.')) return; postAction('<?= base_url('setting/admin/system-ops/updateDirect') ?>', {}, this); });
+                .on('click', '#btnUpdateDirectGithub', function(){
+                    var $btn = $(this);
+                    var sha = $btn.data('latest-sha') || '';
+                    var dateStr = $btn.data('latest-date') || '';
+                    var msg = $btn.data('latest-msg') || '';
+                    var promptText = 'Deploy latest HMS code from GitHub?\n';
+                    if (sha) promptText += '\nCommit: ' + sha;
+                    if (dateStr) promptText += '\nUpdated: ' + dateStr;
+                    if (msg) promptText += '\nDetails: ' + msg;
+                    promptText += '\n\nThis will download the latest code and update application files.';
+                    if (!confirm(promptText)) return;
+                    postAction('<?= base_url('setting/admin/system-ops/updateDirect') ?>', {}, this);
+                });
         }
     </script>
 </section>
