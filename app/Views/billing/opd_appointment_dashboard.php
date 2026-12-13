@@ -3,6 +3,11 @@
 </section>
 
 <section class="content">
+    <?php if (! empty($scope_notice)) : ?>
+        <div class="alert alert-<?= esc($scope_notice_type ?? 'info') ?> py-2 mb-3 small">
+            <i class="bi bi-info-circle me-1"></i><?= esc($scope_notice) ?>
+        </div>
+    <?php endif; ?>
     <div class="row mb-3">
         <div class="col-md-4">
             <div class="input-group">

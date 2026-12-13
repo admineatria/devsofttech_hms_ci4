@@ -25,14 +25,12 @@ class Storestock extends BaseController
 
         $allowed = false;
         if ($user && method_exists($user, 'can')) {
-            $allowed = $user->can('hospital_stock.access') || $user->can('pharmacy.access');
+            $allowed = $user->can('hospital_stock.access')
+                || $user->can('hospital_stock.*');
         }
 
         if (! $allowed && $user && method_exists($user, 'inGroup')) {
-            $allowed = $user->inGroup(
-                'superadmin', 'admin', 'developer',
-                'stock_manager', 'stock_requester', 'stock_issuer', 'storekeeper'
-            );
+            $allowed = $user->inGroup('superadmin', 'admin', 'developer');
         }
 
         if ($allowed) {

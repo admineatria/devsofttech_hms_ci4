@@ -1,12 +1,12 @@
 {
-  "version": "26.12.13.5",
-  "released_at": "2026-12-13 22:53:00",
-  "summary": "Role Management Overhaul & Cross-Module Permission Leak Fixes",
+  "version": "26.12.14.1",
+  "released_at": "2026-12-14 01:25:00",
+  "summary": "Per-Role Permission Hardening, OPD Doctor Queue Scoping & Diagnosis Doctors Assign",
   "highlights": [
-    "Unified Role Master and Additional User Permissions UI with shared PermissionCatalog module cards, wildcard linking, search, and Role vs. Extra filters",
-    "Fixed RoleRegistry effective permission counts, soft-deleted user filtering, deactivation guards, and self-lockout protection",
-    "Added migration to unlock and deactivate unused/duplicate legacy roles (Beta User, Developer, Department Head, Stock Requester, Stock Issuer)",
-    "Removed cross-module permission leaks where billing.access unlocked Pharmacy and OPD Prescription access"
+    "Added granular OPD queue permissions (doctor_work.appointment.view_self & view_others) so doctors can be restricted to their own patient queue or allowed to view other doctors' queues",
+    "Renamed ABDM Report Doctors to Diagnosis Doctors Assign (with Biopsy & Echo support) and automatically granted assigned doctors view/write Diagnosis Report access for their assigned modality",
+    "Hardened Accounts Officer (full Finance/Payables/Reports, locked OPD Consult Payout to finance.doctor_payout.manage) and Billing Cashier (removed high-risk overrides and master-rate editing)",
+    "Isolated Pharmacy Admin strictly to Pharmacy, upgraded Stock Manager to full hospital_stock.*, and updated Nurse with Ward Stock Indents, Immunization, and Diagnosis Report view (protecting bedside item master rates)"
   ],
   "run_migrations": true,
   "clear_cache": true

@@ -97,9 +97,9 @@
                 </a>
             </div>
             <div class="col-6 col-md-2 col-lg-2">
-                <a class="admin-tile" href="javascript:openAdminSubPage('<?= base_url('setting/admin/abdm-report-doctors') ?>','ABDM Report Doctors');">
+                <a class="admin-tile" href="javascript:openAdminSubPage('<?= base_url('setting/admin/abdm-report-doctors') ?>','Diagnosis Doctors Assign');">
                     <i class="bi bi-person-vcard" style="color:#0d6efd"></i>
-                    <span>ABDM Report Doctors</span>
+                    <span>Diagnosis Doctors Assign</span>
                 </a>
             </div>
             <div class="col-6 col-md-2 col-lg-2">

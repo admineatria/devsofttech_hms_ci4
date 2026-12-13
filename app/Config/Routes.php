@@ -711,17 +711,17 @@ $routes->post('ipd/patient/nursing/scan-save/(:num)', 'IpdPatient::saveScannedNu
 $routes->get('ipd/patient/nursing/print/(:num)', 'IpdPatient::nursingChartPrint/$1', ['filter' => 'permission:ipd_nursing.view']);
 $routes->post('ipd/patient/bed/transfer/(:num)', 'IpdPatient::bedTransfer/$1', ['filter' => 'permission:ipd_nursing.bed.transfer']);
 
-$routes->get('nursing-bedside-items', 'Setting\\NursingBedsideItems::index', ['filter' => 'permission:ipd_nursing.charge.manage']);
-$routes->get('nursing-bedside-items/(:num)', 'Setting\\NursingBedsideItems::get/$1', ['filter' => 'permission:ipd_nursing.charge.manage']);
-$routes->post('nursing-bedside-items/save', 'Setting\\NursingBedsideItems::save', ['filter' => 'permission:ipd_nursing.charge.manage']);
-$routes->get('nursing-bedside-items/insurance/(:num)', 'Setting\\NursingBedsideItems::insuranceList/$1', ['filter' => 'permission:ipd_nursing.charge.manage']);
-$routes->post('nursing-bedside-items/insurance/add', 'Setting\\NursingBedsideItems::insuranceAdd', ['filter' => 'permission:ipd_nursing.charge.manage']);
-$routes->post('nursing-bedside-items/insurance/remove', 'Setting\\NursingBedsideItems::insuranceRemove', ['filter' => 'permission:ipd_nursing.charge.manage']);
+$routes->get('nursing-bedside-items', 'Setting\\NursingBedsideItems::index', ['filter' => 'permission:settings.charges.access,admin.settings,admin.access']);
+$routes->get('nursing-bedside-items/(:num)', 'Setting\\NursingBedsideItems::get/$1', ['filter' => 'permission:settings.charges.access,admin.settings,admin.access']);
+$routes->post('nursing-bedside-items/save', 'Setting\\NursingBedsideItems::save', ['filter' => 'permission:settings.charges.access,admin.settings,admin.access']);
+$routes->get('nursing-bedside-items/insurance/(:num)', 'Setting\\NursingBedsideItems::insuranceList/$1', ['filter' => 'permission:settings.charges.access,admin.settings,admin.access']);
+$routes->post('nursing-bedside-items/insurance/add', 'Setting\\NursingBedsideItems::insuranceAdd', ['filter' => 'permission:settings.charges.access,admin.settings,admin.access']);
+$routes->post('nursing-bedside-items/insurance/remove', 'Setting\\NursingBedsideItems::insuranceRemove', ['filter' => 'permission:settings.charges.access,admin.settings,admin.access']);
 
 $routes->get('Opd/addopd/(:num)', 'Opd::addopd/$1');
 $routes->get('Opd/addopd/(:num)/(:num)', 'Opd::addopd/$1/$2');
-$routes->get('opd/appointment', 'Opd::appointment', ['filter' => 'permission:doctor_work.appointment.view,doctor_work.access']);
-$routes->get('opd/appointment/(:segment)', 'Opd::appointment/$1', ['filter' => 'permission:doctor_work.appointment.view,doctor_work.access']);
+$routes->get('opd/appointment', 'Opd::appointment', ['filter' => 'permission:doctor_work.appointment.view_self,doctor_work.appointment.view_others,doctor_work.appointment.view,doctor_work.access']);
+$routes->get('opd/appointment/(:segment)', 'Opd::appointment/$1', ['filter' => 'permission:doctor_work.appointment.view_self,doctor_work.appointment.view_others,doctor_work.appointment.view,doctor_work.access']);
 $routes->get('Opd/get_appointment_data', 'Opd::get_appointment_data');
 $routes->get('Opd/get_appointment_data/(:segment)', 'Opd::get_appointment_data/$1');
 $routes->get('Opd/get_appointment_list/(:num)', 'Opd::get_appointment_list/$1');
@@ -1082,7 +1082,7 @@ $routes->get('Opd_prescription/rx_group_medicine_suggest', 'Opd_prescription::rx
 $routes->get('Opd_prescription/rx_group_generic_suggest', 'Opd_prescription::rx_group_generic_suggest');
 $routes->get('Opd_prescription/rx_group_dose_masters', 'Opd_prescription::rx_group_dose_masters');
 
-$routes->get('Opd_prescription/opd_medicince', 'Opd_prescription::opd_medicince', ['filter' => 'permission:doctor_work.medicine.manage,doctor_work.access']);
+$routes->get('Opd_prescription/opd_medicince', 'Opd_prescription::opd_medicince', ['filter' => 'permission:doctor_work.medicine.manage']);
 $routes->get('Opd_prescription/opd_medicince_edit/(:num)', 'Opd_prescription::opd_medicince_edit/$1');
 $routes->get('Opd_prescription/opd_medicince_data', 'Opd_prescription::opd_medicince_data');
 $routes->get('Opd_prescription/opd_medicince_export', 'Opd_prescription::opd_medicince_export');
@@ -1099,7 +1099,7 @@ $routes->post('Opd_prescription/opd_medicince_remove/(:num)', 'Opd_prescription:
 $routes->get('Opd_prescription/opd_medicince_duplicate_report', 'Opd_prescription::opd_medicince_duplicate_report');
 $routes->post('Opd_prescription/opd_medicince_merge_duplicates', 'Opd_prescription::opd_medicince_merge_duplicates');
 $routes->post('Opd_prescription/opd_medicince_autofix_duplicates', 'Opd_prescription::opd_medicince_autofix_duplicates');
-$routes->get('Opd_prescription/opd_advice', 'Opd_prescription::opd_advice', ['filter' => 'permission:doctor_work.advice.manage,doctor_work.access']);
+$routes->get('Opd_prescription/opd_advice', 'Opd_prescription::opd_advice', ['filter' => 'permission:doctor_work.advice.manage']);
 $routes->get('Opd_prescription/opd_advice_edit/(:num)', 'Opd_prescription::opd_advice_edit/$1');
 $routes->get('Opd_prescription/opd_advice_data', 'Opd_prescription::opd_advice_data');
 $routes->get('Opd_prescription/opd_advice_get/(:num)', 'Opd_prescription::opd_advice_get/$1');
@@ -1124,7 +1124,7 @@ $routes->post('Opd_prescription/investigation_add', 'Opd_prescription::investiga
 $routes->post('Opd_prescription/investigation_add_bulk', 'Opd_prescription::investigation_add_bulk');
 $routes->post('Opd_prescription/investigation_remove/(:num)', 'Opd_prescription::investigation_remove/$1');
 $routes->post('Opd_prescription/investigation_remove_bulk', 'Opd_prescription::investigation_remove_bulk');
-$routes->get('Opd_prescription/opd_invest_master', 'Opd_prescription::opd_invest_master', ['filter' => 'permission:doctor_work.medicine.manage,doctor_work.access']);
+$routes->get('Opd_prescription/opd_invest_master', 'Opd_prescription::opd_invest_master', ['filter' => 'permission:doctor_work.medicine.manage']);
 $routes->get('Opd_prescription/opd_invest_master_specs', 'Opd_prescription::opd_invest_master_specs');
 $routes->get('Opd_prescription/opd_invest_master_data', 'Opd_prescription::opd_invest_master_data');
 $routes->get('Opd_prescription/opd_invest_snomed_search', 'Opd_prescription::opd_invest_snomed_search');
@@ -1133,10 +1133,10 @@ $routes->post('Opd_prescription/opd_invest_master_save', 'Opd_prescription::opd_
 $routes->post('Opd_prescription/opd_invest_master_remove/(:num)', 'Opd_prescription::opd_invest_master_remove/$1');
 $routes->post('Opd_prescription/opd_invest_master_toggle_fav/(:num)', 'Opd_prescription::opd_invest_master_toggle_fav/$1');
 $routes->post('Opd_prescription/opd_invest_master_backfill_category', 'Opd_prescription::opd_invest_master_backfill_category');
-$routes->get('Opd_prescription/opd_invest_shortcuts_manager', 'Opd_prescription::opd_invest_shortcuts_manager', ['filter' => 'permission:doctor_work.medicine.manage,doctor_work.access']);
+$routes->get('Opd_prescription/opd_invest_shortcuts_manager', 'Opd_prescription::opd_invest_shortcuts_manager', ['filter' => 'permission:doctor_work.medicine.manage']);
 $routes->get('Opd_prescription/opd_invest_shortcuts_all', 'Opd_prescription::opd_invest_shortcuts_all');
 $routes->post('Opd_prescription/opd_invest_shortcuts_save_item', 'Opd_prescription::opd_invest_shortcuts_save_item');
-$routes->get('Opd_prescription/opd_invest_profile_master', 'Opd_prescription::opd_invest_profile_master', ['filter' => 'permission:doctor_work.medicine.manage,doctor_work.access']);
+$routes->get('Opd_prescription/opd_invest_profile_master', 'Opd_prescription::opd_invest_profile_master', ['filter' => 'permission:doctor_work.medicine.manage']);
 $routes->get('Opd_prescription/opd_invest_profile_master_list', 'Opd_prescription::opd_invest_profile_master_list');
 $routes->get('Opd_prescription/opd_invest_profile_master_data', 'Opd_prescription::opd_invest_profile_master_data');
 $routes->get('Opd_prescription/opd_invest_profile_master_get/(:num)', 'Opd_prescription::opd_invest_profile_master_get/$1');
@@ -1144,7 +1144,7 @@ $routes->post('Opd_prescription/opd_invest_profile_master_save', 'Opd_prescripti
 $routes->post('Opd_prescription/opd_invest_profile_master_remove/(:num)', 'Opd_prescription::opd_invest_profile_master_remove/$1');
 
 // Clinical Master (Complaints + Diagnosis)
-$routes->get('Opd_prescription/clinical_master_workspace', 'Opd_prescription::clinical_master_workspace', ['filter' => 'permission:doctor_work.medicine.manage,doctor_work.access']);
+$routes->get('Opd_prescription/clinical_master_workspace', 'Opd_prescription::clinical_master_workspace', ['filter' => 'permission:doctor_work.medicine.manage']);
 $routes->get('Opd_prescription/complaints_master_data', 'Opd_prescription::complaints_master_data');
 $routes->get('Opd_prescription/complaints_master_get/(:num)', 'Opd_prescription::complaints_master_get/$1');
 $routes->post('Opd_prescription/complaints_master_save', 'Opd_prescription::complaints_master_save');
@@ -1342,15 +1342,15 @@ $routes->get('org-packing/print/(:num)', 'OrgPacking::printList/$1');
 // API endpoint for Select2 case search
 $routes->post('api/search-org-cases', 'OrgPacking::searchCases');
 
-// Diagnosis Routes
-$routes->get('diagnosis', 'Diagnosis::index', ['filter' => 'permission:diagnosis.access']);
-$routes->get('diagnosis/pathology', 'Diagnosis::pathology', ['filter' => 'permission:diagnosis.access']);
-$routes->get('diagnosis/biopsy', 'Diagnosis::biopsy', ['filter' => 'permission:diagnosis.access']);
-$routes->get('diagnosis/ultrasound', 'Diagnosis::ultrasound', ['filter' => 'permission:diagnosis.access']);
-$routes->get('diagnosis/echo', 'Diagnosis::echo', ['filter' => 'permission:diagnosis.access']);
-$routes->get('diagnosis/xray', 'Diagnosis::xray', ['filter' => 'permission:diagnosis.access']);
-$routes->get('diagnosis/mri', 'Diagnosis::mri', ['filter' => 'permission:diagnosis.access']);
-$routes->get('diagnosis/ctscan', 'Diagnosis::ctscan', ['filter' => 'permission:diagnosis.access']);
+// Diagnosis Routes (access enforced per-modality in Diagnosis controller via DiagnosisDoctorAccess)
+$routes->get('diagnosis', 'Diagnosis::index');
+$routes->get('diagnosis/pathology', 'Diagnosis::pathology');
+$routes->get('diagnosis/biopsy', 'Diagnosis::biopsy');
+$routes->get('diagnosis/ultrasound', 'Diagnosis::ultrasound');
+$routes->get('diagnosis/echo', 'Diagnosis::echo');
+$routes->get('diagnosis/xray', 'Diagnosis::xray');
+$routes->get('diagnosis/mri', 'Diagnosis::mri');
+$routes->get('diagnosis/ctscan', 'Diagnosis::ctscan');
 $routes->post('diagnosis/search-lab', 'Diagnosis::searchLab');
 $routes->post('diagnosis/search-lab-srno', 'Diagnosis::searchLabBySrno');
 $routes->post('diagnosis/search-lab-labno', 'Diagnosis::searchLabByLabno');

@@ -65,8 +65,75 @@ class Opd extends BaseController
             return false;
         }
 
-        if (method_exists($user, 'can') && $user->can('opd.doctor-panel.access')) {
+        if (method_exists($user, 'can') && (
+            $user->can('opd.doctor-panel.access')
+            || $user->can('doctor_work.appointment.view_self')
+            || $user->can('doctor_work.appointment.view_others')
+            || $user->can('doctor_work.appointment.view')
+        )) {
             return true;
+        }
+
+        return false;
+    }
+
+    /**
+     * Resolve the logged-in user's OPD appointment queue visibility scope.
+     *
+     * @return array{can_self: bool, can_others: bool, linked_doctor_id: int}
+     */
+    private function resolveOpdAppointmentScope(): array
+    {
+        $user = auth()->user();
+        if (! $user) {
+            return ['can_self' => false, 'can_others' => false, 'linked_doctor_id' => 0];
+        }
+
+        $linkedDoctorId = 0;
+        $userId = (int) ($user->id ?? 0);
+        if ($userId > 0) {
+            try {
+                $profile = model(\App\Models\UserProfileModel::class)->getProfile($userId);
+                $linkedDoctorId = (int) ($profile['doctor_id'] ?? 0);
+            } catch (\Throwable $e) {
+                $linkedDoctorId = 0;
+            }
+        }
+
+        if (method_exists($user, 'inGroup') && $user->inGroup('superadmin', 'admin', 'developer')) {
+            return ['can_self' => true, 'can_others' => true, 'linked_doctor_id' => $linkedDoctorId];
+        }
+
+        $canSelf = method_exists($user, 'can') && $user->can('doctor_work.appointment.view_self');
+        $canOthers = method_exists($user, 'can') && $user->can('doctor_work.appointment.view_others');
+
+        if (! $canSelf && ! $canOthers && method_exists($user, 'can') && $user->can('doctor_work.appointment.view')) {
+            if ($linkedDoctorId > 0) {
+                $canSelf = true;
+            } else {
+                $canSelf = true;
+                $canOthers = true;
+            }
+        }
+
+        return [
+            'can_self'         => $canSelf,
+            'can_others'       => $canOthers,
+            'linked_doctor_id' => $linkedDoctorId,
+        ];
+    }
+
+    private function canViewDoctorAppointmentQueue(int $docId, ?array $scope = null): bool
+    {
+        $scope ??= $this->resolveOpdAppointmentScope();
+        if ($scope['can_self'] && $scope['can_others']) {
+            return true;
+        }
+        if ($scope['can_self'] && ! $scope['can_others']) {
+            return $scope['linked_doctor_id'] > 0 && $docId === $scope['linked_doctor_id'];
+        }
+        if (! $scope['can_self'] && $scope['can_others']) {
+            return $scope['linked_doctor_id'] <= 0 || $docId !== $scope['linked_doctor_id'];
         }
 
         return false;
@@ -860,11 +927,38 @@ class Opd extends BaseController
             return $this->response->setStatusCode(403)->setBody('Access denied: OPD doctor work panel is restricted.');
         }
 
+        $scope = $this->resolveOpdAppointmentScope();
+        if (! $scope['can_self'] && ! $scope['can_others']) {
+            return $this->response->setStatusCode(403)->setBody('Access denied: You do not have permission to view OPD appointment queues.');
+        }
+
         if ($opdDate === '') {
             $opdDate = date('Y-m-d');
         }
 
         $opdDateSql = $this->db->escape($opdDate);
+        $doctorFilterSql = '';
+        $scopeNotice = '';
+        $scopeNoticeType = 'info';
+
+        if ($scope['can_self'] && ! $scope['can_others']) {
+            if ($scope['linked_doctor_id'] <= 0) {
+                return view('billing/opd_appointment_dashboard', [
+                    'opd_date'          => $opdDate,
+                    'doc_master'        => [],
+                    'color1'            => [],
+                    'scope_notice'      => 'Your account is restricted to your own OPD queue, but no Doctor Master profile is linked yet. Please ask an administrator to link your Doctor profile in User Management.',
+                    'scope_notice_type' => 'warning',
+                ]);
+            }
+            $doctorFilterSql = ' and d.id = ' . (int) $scope['linked_doctor_id'];
+            $scopeNotice = 'Showing your own OPD appointment queue only.';
+        } elseif (! $scope['can_self'] && $scope['can_others']) {
+            if ($scope['linked_doctor_id'] > 0) {
+                $doctorFilterSql = ' and d.id != ' . (int) $scope['linked_doctor_id'];
+            }
+            $scopeNotice = 'Showing other doctors\' OPD appointment queues.';
+        }
 
         $sql = "select
                 d.id as doc_id,
@@ -889,7 +983,7 @@ class Opd extends BaseController
                 where date(o.apointment_date) = " . $opdDateSql . "
                 group by o.doc_id
             ) oa
-            join doctor_master d on d.id = oa.doc_id and d.active = 1
+            join doctor_master d on d.id = oa.doc_id and d.active = 1" . $doctorFilterSql . "
             left join (
                 select s.doc_id, group_concat(DISTINCT m.SpecName) as Spec
                 from doc_spec s
@@ -911,9 +1005,11 @@ class Opd extends BaseController
         ];
 
         return view('billing/opd_appointment_dashboard', [
-            'opd_date' => $opdDate,
-            'doc_master' => $docMaster,
-            'color1' => $colorMap,
+            'opd_date'          => $opdDate,
+            'doc_master'        => $docMaster,
+            'color1'            => $colorMap,
+            'scope_notice'      => $scopeNotice,
+            'scope_notice_type' => $scopeNoticeType,
         ]);
     }
 
@@ -924,6 +1020,10 @@ class Opd extends BaseController
     {
         if (! $this->canAccessDoctorWorkPanel()) {
             return $this->response->setStatusCode(403)->setBody('Access denied: OPD doctor work panel is restricted.');
+        }
+
+        if (! $this->canViewDoctorAppointmentQueue((int) $docId)) {
+            return $this->response->setStatusCode(403)->setBody('Access denied: You do not have permission to view this doctor\'s OPD appointment queue.');
         }
 
         if ($opdDate === '') {
@@ -1114,7 +1214,7 @@ class Opd extends BaseController
      */
     public function get_appointment_digest(int $docId, string $opdDate = '')
     {
-        if (! $this->canAccessDoctorWorkPanel()) {
+        if (! $this->canAccessDoctorWorkPanel() || ! $this->canViewDoctorAppointmentQueue((int) $docId)) {
             return $this->response->setStatusCode(403)->setJSON([
                 'ok' => 0,
                 'message' => 'Access denied',
@@ -1195,7 +1295,7 @@ class Opd extends BaseController
      */
     public function get_appointment_live_rows(int $docId, string $opdDate = '')
     {
-        if (! $this->canAccessDoctorWorkPanel()) {
+        if (! $this->canAccessDoctorWorkPanel() || ! $this->canViewDoctorAppointmentQueue((int) $docId)) {
             return $this->response->setStatusCode(403)->setJSON([
                 'ok' => 0,
                 'message' => 'Access denied',

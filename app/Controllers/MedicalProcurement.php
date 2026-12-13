@@ -101,7 +101,7 @@ class MedicalProcurement extends BaseController
         }
 
         if (! $allowed && $user && method_exists($user, 'inGroup')) {
-            $allowed = $user->inGroup('superadmin', 'admin', 'developer', 'pharmacy_admin');
+            $allowed = $user->inGroup('superadmin', 'admin', 'developer');
         }
 
         if ($allowed) {

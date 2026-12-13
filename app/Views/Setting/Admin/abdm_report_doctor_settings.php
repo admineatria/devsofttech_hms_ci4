@@ -1,16 +1,15 @@
 <div class="card">
     <div class="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
         <h3 class="card-title mb-0">
-            <i class="bi bi-person-vcard me-2 text-primary"></i>ABDM Report Doctor Mapping
+            <i class="bi bi-person-vcard me-2 text-primary"></i>Diagnosis Doctors Assign
         </h3>
-        <span class="badge bg-primary">Lab & Radiology</span>
+        <span class="badge bg-primary">Lab &amp; Radiology</span>
     </div>
     <div class="card-body">
         <?= csrf_field() ?>
 
         <div class="alert alert-info py-2 mb-3" style="font-size:13px;">
-            Select which doctor should be used in FHIR <code>Practitioner</code> for each report modality.
-            If a modality-specific doctor is not found, system falls back to default resolution.
+            Assign doctors to each diagnostic modality. Assigned doctors automatically get access to view and write Diagnosis Reports for their assigned modality, and are also used as the FHIR <code>Practitioner</code> for ABDM reports.
         </div>
 
         <?php if (empty($doctors ?? [])) : ?>
@@ -35,7 +34,7 @@
 
         <div class="mt-3 d-flex gap-2 flex-wrap">
             <button type="button" class="btn btn-primary" id="btn_save_abdm_doc_map">
-                <i class="bi bi-save me-1"></i>Save Mapping
+                <i class="bi bi-save me-1"></i>Save Assignment
             </button>
         </div>
 
@@ -89,10 +88,10 @@
             } else {
                 showMsg('danger', '<i class="bi bi-x-circle me-1"></i>' + ((res && res.error_text) ? res.error_text : 'Save failed.'));
             }
-            $btn.prop('disabled', false).html('<i class="bi bi-save me-1"></i>Save Mapping');
+            $btn.prop('disabled', false).html('<i class="bi bi-save me-1"></i>Save Assignment');
         }, 'json').fail(function () {
             showMsg('danger', '<i class="bi bi-x-circle me-1"></i>Save failed.');
-            $btn.prop('disabled', false).html('<i class="bi bi-save me-1"></i>Save Mapping');
+            $btn.prop('disabled', false).html('<i class="bi bi-save me-1"></i>Save Assignment');
         });
     });
 })();

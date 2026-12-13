@@ -10,12 +10,14 @@ class AbdmReportDoctorSettings extends BaseController
      * @var array<string,string>
      */
     private array $mappingKeys = [
-        'ABDM_DOC_PATHOLOGY' => 'Pathology / Lab Default',
-        'ABDM_DOC_XRAY' => 'X-Ray',
-        'ABDM_DOC_CTSCAN' => 'CT Scan',
+        'ABDM_DOC_PATHOLOGY'  => 'Pathology / Lab Default',
+        'ABDM_DOC_BIOPSY'     => 'Biopsy',
+        'ABDM_DOC_XRAY'       => 'X-Ray',
+        'ABDM_DOC_CTSCAN'     => 'CT Scan',
         'ABDM_DOC_ULTRASOUND' => 'Ultrasound (USG)',
-        'ABDM_DOC_MRI' => 'MRI',
-        'ABDM_DOC_RADIOLOGY' => 'Radiology Default (fallback)',
+        'ABDM_DOC_MRI'        => 'MRI',
+        'ABDM_DOC_ECHO'       => 'Echo',
+        'ABDM_DOC_RADIOLOGY'  => 'Radiology Default (fallback)',
     ];
 
     public function index()
@@ -56,7 +58,7 @@ class AbdmReportDoctorSettings extends BaseController
 
         return $this->response->setJSON([
             'update' => 1,
-            'error_text' => 'ABDM report doctor mapping saved.',
+            'error_text' => 'Diagnosis doctor assignment saved.',
             'csrfName' => csrf_token(),
             'csrfHash' => csrf_hash(),
         ]);
@@ -170,7 +172,16 @@ class AbdmReportDoctorSettings extends BaseController
             return false;
         }
 
-        return true;
+        $user = auth()->user();
+        if (! $user) {
+            return false;
+        }
+
+        if (method_exists($user, 'inGroup') && $user->inGroup('superadmin', 'admin', 'developer')) {
+            return true;
+        }
+
+        return method_exists($user, 'can') && ($user->can('admin.settings') || $user->can('admin.access'));
     }
 
     private function upsertSettingValue(string $name, string $value): bool

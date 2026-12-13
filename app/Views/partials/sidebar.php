@@ -56,7 +56,7 @@ if ($user && method_exists($user, 'can')) {
         || $user->can('pharmacy.*');
 }
 
-if (! $canPharmacy && ($isAdmin || ($user && method_exists($user, 'inGroup') && $user->inGroup('pharmacy_admin')))) {
+if (! $canPharmacy && $isAdmin) {
     $canPharmacy = true;
 }
 
@@ -72,13 +72,14 @@ if ($user && method_exists($user, 'can')) {
         || $user->can('hospital_stock.*');
 }
 
-if (! $canHospitalStock && $user && method_exists($user, 'inGroup')) {
-    $canHospitalStock = $user->inGroup('superadmin', 'admin', 'developer', 'stock_manager', 'stock_requester', 'stock_issuer');
+if (! $canHospitalStock && $isAdmin) {
+    $canHospitalStock = true;
 }
 
 $canFinance = false;
 if ($user && method_exists($user, 'can')) {
     $canFinance = $user->can('finance.workflow.view')
+        || $user->can('finance.access')
         || $user->can('finance.cash.billing.submit')
         || $user->can('finance.cash.accounts.accept')
         || $user->can('finance.cash.accounts.verify')
@@ -86,6 +87,12 @@ if ($user && method_exists($user, 'can')) {
         || $user->can('finance.bank.audit')
         || $user->can('finance.bank.statement.update')
         || $user->can('finance.payment.edit')
+        || $user->can('finance.compliance.view')
+        || $user->can('finance.doctor_payout.manage')
+        || $user->can('finance.vendor.manage')
+        || $user->can('finance.po.manage')
+        || $user->can('finance.grn.manage')
+        || $user->can('finance.invoice.manage')
         || $user->can('finance.*');
 }
 
@@ -93,38 +100,45 @@ $canFinanceBilling = false;
 $canFinanceAccounts = false;
 $canFinanceBank = false;
 $canFinancePaymentEdit = false;
+$canFinancePayout = false;
 if ($user && method_exists($user, 'can')) {
     $canFinanceBilling = $user->can('finance.cash.billing.submit') || $user->can('finance.*');
     $canFinanceAccounts = $user->can('finance.cash.accounts.accept') || $user->can('finance.cash.accounts.verify') || $user->can('finance.*');
-    $canFinanceBank = $user->can('finance.bank.deposit.create') || $user->can('finance.bank.audit') || $user->can('finance.bank.statement.update') || $user->can('finance.*');
+    $canFinanceBank = $user->can('finance.bank.audit') || $user->can('finance.bank.statement.update') || $user->can('finance.*');
     $canFinancePaymentEdit = $user->can('finance.payment.edit') || $user->can('finance.*');
+    $canFinancePayout = $user->can('finance.doctor_payout.manage') || $user->can('finance.*');
 }
 
-$canDoctorWork = false;
-if ($user && method_exists($user, 'can')) {
-    $canDoctorWork = $user->can('doctor_work.access')
-        || $user->can('doctor_work.appointment.view')
-        || $user->can('doctor_work.rx_group.manage')
-        || $user->can('doctor_work.medicine.manage')
-        || $user->can('doctor_work.advice.manage')
-        || $user->can('doctor_work.template_workspace.access')
-        || $user->can('doctor_work.*');
-}
+$canDoctorWorkAppointment = $isAdmin || ($user && method_exists($user, 'can') && (
+    $user->can('doctor_work.appointment.view_self')
+    || $user->can('doctor_work.appointment.view_others')
+    || $user->can('doctor_work.appointment.view')
+    || $user->can('doctor_work.access')
+    || $user->can('doctor_work.*')
+));
+$canDoctorWorkRxGroup = $isAdmin || ($user && method_exists($user, 'can') && ($user->can('doctor_work.rx_group.manage') || $user->can('doctor_work.*')));
+$canDoctorWorkMedicine = $isAdmin || ($user && method_exists($user, 'can') && ($user->can('doctor_work.medicine.manage') || $user->can('doctor_work.*')));
+$canDoctorWorkAdvice = $isAdmin || ($user && method_exists($user, 'can') && ($user->can('doctor_work.advice.manage') || $user->can('doctor_work.*')));
+$canDoctorWorkTemplates = $isAdmin || ($user && method_exists($user, 'can') && ($user->can('doctor_work.template_workspace.access') || $user->can('doctor_work.*')));
+$canDoctorWorkImmunization = $isAdmin || ($user && method_exists($user, 'can') && (
+    $user->can('doctor_work.immunization.access')
+    || $user->can('doctor_work.immunization.record-manage')
+    || $user->can('doctor_work.immunization.schedule-manage')
+    || $user->can('doctor_work.*')
+));
+$canDoctorWork = $canDoctorWorkAppointment
+    || $canDoctorWorkRxGroup
+    || $canDoctorWorkMedicine
+    || $canDoctorWorkAdvice
+    || $canDoctorWorkTemplates
+    || $canDoctorWorkImmunization;
 
-if (! $canDoctorWork && $user && method_exists($user, 'inGroup')) {
-    $canDoctorWork = $user->inGroup('superadmin', 'admin', 'developer');
-}
-
-$canDiagnosis = false;
-if ($user && method_exists($user, 'can')) {
-    $canDiagnosis = $user->can('diagnosis.access')
-        || $user->can('diagnosis.report.view')
-        || $user->can('diagnosis.*');
-}
-
-if (! $canDiagnosis && $user && method_exists($user, 'inGroup')) {
-    $canDiagnosis = $user->inGroup('superadmin', 'admin', 'developer');
-}
+$diagnosisAllowedModalities = \App\Libraries\DiagnosisDoctorAccess::allowedModalities($user);
+$canDiagnosisWork = ! empty($diagnosisAllowedModalities);
+$canDiagnosisReport = $isAdmin || ($user && method_exists($user, 'can') && (
+    $user->can('diagnosis.report.view')
+    || $user->can('diagnosis.*')
+));
 
 $canAbdm = false;
 if ($user && method_exists($user, 'can')) {
@@ -160,7 +174,7 @@ $canOpdTotalReport = $isAdmin || ($user && method_exists($user, 'can') && ($user
 $canInsuranceCreditReport = $isAdmin || ($user && method_exists($user, 'can') && ($user->can('reports.insurance_credit.view') || $user->can('reports.access') || $user->can('reports.*')));
 $canNabhAuditReport = $isAdmin || ($user && method_exists($user, 'can') && ($user->can('reports.nabh_audit.view') || $user->can('reports.access') || $user->can('reports.*')));
 
-$canReports = $canCollectionReport || $canOldPaymentReport || $canOpdTotalReport || $canDiagnosis || $canInsuranceCreditReport || $canNabhAuditReport;
+$canReports = $canCollectionReport || $canOldPaymentReport || $canOpdTotalReport || $canDiagnosisReport || $canInsuranceCreditReport || $canNabhAuditReport;
 
 $canAdminPanel = false;
 if ($user && method_exists($user, 'can')) {
@@ -339,6 +353,7 @@ if (! $canChargesSettings && $user && method_exists($user, 'inGroup')) {
                 </a>
             </li>
         <?php } ?>
+        <?php if ($canFinancePayout) { ?>
         <li class="nav-item">
             <a class="nav-link collapsed" data-bs-target="#finance-payout-nav" data-bs-toggle="collapse" href="#">
                 <i class="bi bi-cash-stack"></i>
@@ -354,6 +369,7 @@ if (! $canChargesSettings && $user && method_exists($user, 'inGroup')) {
                 </li>
             </ul>
         </li>
+        <?php } ?>
     <?php } ?>
     <?php if ($canIpdNursing || $canIpdDischarge || $canIpdOt) { ?>
         <li class="nav-heading">In-Patient & Nursing Care</li>
@@ -392,18 +408,23 @@ if (! $canChargesSettings && $user && method_exists($user, 'inGroup')) {
     
     <?php if ($canDoctorWork) { ?>
         <li class="nav-heading">Doctor's Work</li>
+        <?php if ($canDoctorWorkAppointment) { ?>
         <li class="nav-item">
             <a class="nav-link collapsed" href="javascript:load_form('<?= base_url('/opd/appointment') ?>','OPD Appointment List')">
                 <i class="bi bi-calendar2-check"></i>
                 <span>OPD Appointment List</span>
             </a>
         </li>
+        <?php } ?>
+        <?php if ($canDoctorWorkRxGroup) { ?>
         <li class="nav-item">
             <a class="nav-link collapsed" href="javascript:load_form('<?= base_url('Opd_prescription/rx_group_panel') ?>','Rx-Group')">
                 <i class="bi bi-collection"></i>
                 <span>Rx-Group</span>
             </a>
         </li>
+        <?php } ?>
+        <?php if ($canDoctorWorkMedicine) { ?>
         <li class="nav-item">
             <a class="nav-link collapsed" href="javascript:load_form('<?= base_url('Opd_prescription/opd_medicince') ?>','OPD Medicine')">
                 <i class="bi bi-capsule"></i>
@@ -428,12 +449,16 @@ if (! $canChargesSettings && $user && method_exists($user, 'inGroup')) {
                 <span>Investigation Profile Master</span>
             </a>
         </li>
+        <?php } ?>
+        <?php if ($canDoctorWorkAdvice) { ?>
         <li class="nav-item">
             <a class="nav-link collapsed" href="javascript:load_form('<?= base_url('Opd_prescription/opd_advice') ?>','OPD Advice Master')">
                 <i class="bi bi-chat-left-text"></i>
                 <span>OPD Advice Master</span>
             </a>
         </li>
+        <?php } ?>
+        <?php if ($canDoctorWorkTemplates) { ?>
         <li class="nav-item">
             <a class="nav-link collapsed" href="javascript:load_form('<?= base_url('Opd_prescription/template_workspace') ?>','Clinical Templates')">
                 <i class="bi bi-journal-text"></i>
@@ -441,17 +466,20 @@ if (! $canChargesSettings && $user && method_exists($user, 'inGroup')) {
             </a>
         </li>
         <li class="nav-item">
-        <a class="nav-link collapsed" href="javascript:load_form('<?= base_url('doctor_work/document_workspace') ?>','Doctor Documents Workspace')">
-            <i class="bi bi-file-earmark-text"></i>
-            <span>Document Issue </span>
-        </a>
-    </li>
+            <a class="nav-link collapsed" href="javascript:load_form('<?= base_url('doctor_work/document_workspace') ?>','Doctor Documents Workspace')">
+                <i class="bi bi-file-earmark-text"></i>
+                <span>Document Issue </span>
+            </a>
+        </li>
+        <?php } ?>
+        <?php if ($canDoctorWorkImmunization) { ?>
         <li class="nav-item">
             <a class="nav-link collapsed" href="javascript:load_form('<?= base_url('Immunization') ?>','Immunization Record')">
                 <i class="bi bi-shield-check"></i>
                 <span>Immunization</span>
             </a>
         </li>
+        <?php } ?>
     <?php } ?>
    
     <?php if ($canPharmacy) { ?>
@@ -534,7 +562,7 @@ if (! $canChargesSettings && $user && method_exists($user, 'inGroup')) {
             </a>
         </li>
         <?php } ?>
-        <?php if ($canDiagnosis) { ?>
+        <?php if ($canDiagnosisReport) { ?>
             <li class="nav-item">
                 <a class="nav-link collapsed" href="javascript:load_form('<?= base_url('Report/diagnosis_report') ?>','Diagnosis Report')">
                     <i class="bi bi-activity"></i>
@@ -633,50 +661,64 @@ if (! $canChargesSettings && $user && method_exists($user, 'inGroup')) {
     <?php } ?>
     
     
-    <?php if ($canDiagnosis) { ?>
+    <?php if ($canDiagnosisWork) { ?>
         <li class="nav-heading">Diagnosis</li>
+        <?php if (in_array('pathology', $diagnosisAllowedModalities, true)) { ?>
         <li class="nav-item">
             <a class="nav-link collapsed" href="javascript:load_form('<?= base_url('diagnosis/pathology') ?>','Pathology')">
                 <i class="bi bi-eyedropper"></i>
                 <span>Pathology</span>
             </a>
         </li>
+        <?php } ?>
+        <?php if (in_array('biopsy', $diagnosisAllowedModalities, true)) { ?>
         <li class="nav-item">
             <a class="nav-link collapsed" href="javascript:load_form('<?= base_url('diagnosis/biopsy') ?>','Biopsy')">
                 <i class="bi bi-capsule"></i>
                 <span>Biopsy</span>
             </a>
         </li>
+        <?php } ?>
+        <?php if (in_array('xray', $diagnosisAllowedModalities, true)) { ?>
         <li class="nav-item">
             <a class="nav-link collapsed" href="javascript:load_form('<?= base_url('diagnosis/xray') ?>','X-Ray')">
                 <i class="bi bi-file-medical"></i>
                 <span>X-Ray</span>
             </a>
         </li>
+        <?php } ?>
+        <?php if (in_array('mri', $diagnosisAllowedModalities, true)) { ?>
         <li class="nav-item">
             <a class="nav-link collapsed" href="javascript:load_form('<?= base_url('diagnosis/mri') ?>','MRI')">
                 <i class="bi bi-circle-square"></i>
                 <span>MRI</span>
             </a>
         </li>
+        <?php } ?>
+        <?php if (in_array('ctscan', $diagnosisAllowedModalities, true)) { ?>
         <li class="nav-item">
             <a class="nav-link collapsed" href="javascript:load_form('<?= base_url('diagnosis/ctscan') ?>','CT-Scan')">
                 <i class="bi bi-disc"></i>
                 <span>CT-Scan</span>
             </a>
         </li>
+        <?php } ?>
+        <?php if (in_array('ultrasound', $diagnosisAllowedModalities, true)) { ?>
         <li class="nav-item">
             <a class="nav-link collapsed" href="javascript:load_form('<?= base_url('diagnosis/ultrasound') ?>','Ultrasound')">
                 <i class="bi bi-soundwave"></i>
                 <span>Ultrasound</span>
             </a>
         </li>
+        <?php } ?>
+        <?php if (in_array('echo', $diagnosisAllowedModalities, true)) { ?>
         <li class="nav-item">
             <a class="nav-link collapsed" href="javascript:load_form('<?= base_url('diagnosis/echo') ?>','Echo')">
                 <i class="bi bi-heart-pulse"></i>
                 <span>Echo</span>
             </a>
         </li>
+        <?php } ?>
     <?php } ?>
     <?php if ($canAdminPanel || $canTemplate || $canChargesSettings) { ?>
         <li class="nav-heading">Admin & Settings</li>

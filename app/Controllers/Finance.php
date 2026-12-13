@@ -1825,15 +1825,7 @@ class Finance extends BaseController
 
     public function payoutOpdConsult()
     {
-        if (! $this->canFinanceAny([
-            'finance.workflow.view',
-            'finance.cash.billing.submit',
-            'finance.cash.accounts.accept',
-            'finance.cash.accounts.verify',
-            'finance.bank.deposit.create',
-            'finance.bank.audit',
-            'finance.bank.statement.update',
-        ])) {
+        if (! $this->canFinance('finance.doctor_payout.manage')) {
             return $this->response->setStatusCode(403)->setBody('Access denied');
         }
 
@@ -1867,15 +1859,7 @@ class Finance extends BaseController
 
     public function payoutOpdConsultSummary()
     {
-        if (! $this->canFinanceAny([
-            'finance.workflow.view',
-            'finance.cash.billing.submit',
-            'finance.cash.accounts.accept',
-            'finance.cash.accounts.verify',
-            'finance.bank.deposit.create',
-            'finance.bank.audit',
-            'finance.bank.statement.update',
-        ])) {
+        if (! $this->canFinance('finance.doctor_payout.manage')) {
             return $this->response->setStatusCode(403)->setBody('Access denied');
         }
 
@@ -1899,16 +1883,7 @@ class Finance extends BaseController
 
     public function payoutOpdConsultDraftsTable()
     {
-        if (! $this->canFinanceAny([
-            'finance.workflow.view',
-            'finance.cash.billing.submit',
-            'finance.cash.accounts.accept',
-            'finance.cash.accounts.verify',
-            'finance.bank.deposit.create',
-            'finance.bank.audit',
-            'finance.bank.statement.update',
-            'finance.doctor_payout.manage',
-        ])) {
+        if (! $this->canFinance('finance.doctor_payout.manage')) {
             return $this->response->setStatusCode(403)->setBody('Access denied');
         }
 
@@ -1955,16 +1930,7 @@ class Finance extends BaseController
 
     public function payoutOpdConsultDraftCreate()
     {
-        if (! $this->canFinanceAny([
-            'finance.workflow.view',
-            'finance.cash.billing.submit',
-            'finance.cash.accounts.accept',
-            'finance.cash.accounts.verify',
-            'finance.bank.deposit.create',
-            'finance.bank.audit',
-            'finance.bank.statement.update',
-            'finance.doctor_payout.manage',
-        ])) {
+        if (! $this->canFinance('finance.doctor_payout.manage')) {
             return $this->response->setStatusCode(403)->setJSON(['status' => 0, 'message' => 'Access denied']);
         }
 
@@ -2086,16 +2052,7 @@ class Finance extends BaseController
 
     public function payoutOpdConsultDraftUpdate()
     {
-        if (! $this->canFinanceAny([
-            'finance.workflow.view',
-            'finance.cash.billing.submit',
-            'finance.cash.accounts.accept',
-            'finance.cash.accounts.verify',
-            'finance.bank.deposit.create',
-            'finance.bank.audit',
-            'finance.bank.statement.update',
-            'finance.doctor_payout.manage',
-        ])) {
+        if (! $this->canFinance('finance.doctor_payout.manage')) {
             return $this->response->setStatusCode(403)->setJSON(['status' => 0, 'message' => 'Access denied']);
         }
 
@@ -2142,16 +2099,7 @@ class Finance extends BaseController
 
     public function payoutOpdConsultDraftDelete()
     {
-        if (! $this->canFinanceAny([
-            'finance.workflow.view',
-            'finance.cash.billing.submit',
-            'finance.cash.accounts.accept',
-            'finance.cash.accounts.verify',
-            'finance.bank.deposit.create',
-            'finance.bank.audit',
-            'finance.bank.statement.update',
-            'finance.doctor_payout.manage',
-        ])) {
+        if (! $this->canFinance('finance.doctor_payout.manage')) {
             return $this->response->setStatusCode(403)->setJSON(['status' => 0, 'message' => 'Access denied']);
         }
 

@@ -29,6 +29,8 @@
                         || $authUser->can('billing.ipd.cash-balance')
                         || $authUser->can('billing.access');
                     $hdrCanDoctorWork = $authUser->can('doctor_work.access')
+                        || $authUser->can('doctor_work.appointment.view_self')
+                        || $authUser->can('doctor_work.appointment.view_others')
                         || $authUser->can('doctor_work.appointment.view')
                         || $authUser->can('doctor_work.*');
                     $hdrCanPharmacy = $authUser->can('pharmacy.access')

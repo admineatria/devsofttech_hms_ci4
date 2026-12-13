@@ -5,6 +5,7 @@ namespace App\Controllers;
 use App\Controllers\BaseController;
 use App\Libraries\AbdmWorkTaskService;
 use App\Libraries\BridgeSyncService;
+use App\Libraries\DiagnosisDoctorAccess;
 use CodeIgniter\I18n\Time;
 use Exception;
 use Mpdf\HTMLParserMode;
@@ -29,6 +30,9 @@ class Diagnosis extends BaseController
         }
 
         $user = service('auth')->user();
+        if (! DiagnosisDoctorAccess::canAccessAny($user, $this->db)) {
+            return $this->response->setStatusCode(403)->setBody('<div class="alert alert-danger m-3">Access denied for Diagnosis module.</div>');
+        }
         
         return view('diagnosis/index', [
             'user' => $user
@@ -90,6 +94,9 @@ class Diagnosis extends BaseController
         }
 
         $user = service('auth')->user();
+        if (! DiagnosisDoctorAccess::canAccessLabType($labType, $user, $this->db)) {
+            return $this->response->setStatusCode(403)->setBody('<div class="alert alert-danger m-3">Access denied: You are not assigned to this Diagnosis modality.</div>');
+        }
 
         $labTypeName = $this->getLabTypeName($labType);
 
