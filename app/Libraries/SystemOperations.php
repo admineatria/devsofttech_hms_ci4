@@ -10,6 +10,7 @@ class SystemOperations
     private string $deployedShaPath;
     private string $deployedMetaPath;
     private string $updateCachePath;
+    private string $executedScriptsPath;
 
     private const DEFAULT_GITHUB_OWNER  = 'admineatria';
     private const DEFAULT_GITHUB_REPO   = 'devsofttech_hms_ci4';
@@ -18,10 +19,11 @@ class SystemOperations
 
     public function __construct()
     {
-        $this->historyPath      = WRITEPATH . 'system_update_history.json';
-        $this->deployedShaPath  = WRITEPATH . 'deployed_commit.txt';
-        $this->deployedMetaPath = WRITEPATH . 'deployed_commit_meta.json';
-        $this->updateCachePath  = WRITEPATH . 'github_update_cache.json';
+        $this->historyPath         = WRITEPATH . 'system_update_history.json';
+        $this->deployedShaPath     = WRITEPATH . 'deployed_commit.txt';
+        $this->deployedMetaPath    = WRITEPATH . 'deployed_commit_meta.json';
+        $this->updateCachePath     = WRITEPATH . 'github_update_cache.json';
+        $this->executedScriptsPath = WRITEPATH . 'executed_deploy_scripts.json';
     }
 
     private function getGithubOwner(): string
@@ -124,17 +126,23 @@ class SystemOperations
             $this->deleteDirectory($extractDir);
             @unlink($zipFile);
 
-            $successMsg = 'HMS updated successfully from GitHub (direct deployment)';
+            // Run automated post-deploy pipeline (migrations + post-update scripts + cache clear)
+            $postDeploy = $this->runPostDeployPipeline($logFile);
+
+            $successMsg = $postDeploy['ok']
+                ? 'HMS updated successfully from GitHub (ZIP + Migrate + Scripts)'
+                : 'HMS files updated from GitHub, but post-deploy step reported warnings';
             $completedAt = date('Y-m-d H:i:s');
             $shaLine = !empty($latestInfo['sha']) ? "\nCommit: " . substr($latestInfo['sha'], 0, 7) . ($latestInfo['message'] ? ' — ' . $latestInfo['message'] : '') : '';
             $commitDateFormatted = !empty($latestInfo['date']) ? $this->formatLocalDateTime($latestInfo['date']) : '';
             $commitDateLine = $commitDateFormatted !== '' ? "\nCommit Date: {$commitDateFormatted}" : '';
+            $postDeployLog = "\n\n--- Post-Deploy Pipeline ---\n" . $postDeploy['log'];
             $this->appendHistory([
                 'timestamp' => $completedAt,
                 'type'      => 'update',
-                'status'    => 'success',
+                'status'    => $postDeploy['ok'] ? 'success' : 'warning',
                 'message'   => $successMsg,
-                'detail'    => "Downloaded: {$zipSize}\nSource: {$zipUrl}{$shaLine}{$commitDateLine}\nCompleted: {$completedAt}",
+                'detail'    => "Downloaded: {$zipSize}\nSource: {$zipUrl}{$shaLine}{$commitDateLine}\nCompleted: {$completedAt}{$postDeployLog}",
             ]);
             file_put_contents($logFile, '[' . $completedAt . "] SUCCESS: {$successMsg}\n", FILE_APPEND);
 
@@ -148,6 +156,7 @@ class SystemOperations
                 'author'      => $latestInfo['author'] ?? '',
                 'commit_date' => $latestInfo['date'] ?? '',
                 'deployed_at' => $completedAt,
+                'method'      => 'zip',
             ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
             @unlink($this->updateCachePath); // invalidate cache so next check is fresh
 
@@ -157,6 +166,7 @@ class SystemOperations
                 'commit'      => !empty($latestInfo['sha']) ? substr($latestInfo['sha'], 0, 7) : '',
                 'commit_date' => $commitDateFormatted,
                 'deployed_at' => $completedAt,
+                'post_deploy' => $postDeploy,
             ];
 
         } catch (\Throwable $e) {
@@ -249,12 +259,19 @@ class SystemOperations
                 $changesDetail = "\nStatus: Already at latest commit.";
             }
 
+            // Run automated post-deploy pipeline (migrations + post-update scripts + cache clear)
+            $postDeploy = $this->runPostDeployPipeline($logFile);
+
             $completedAt = date('Y-m-d H:i:s');
             $shortNew = $newSha !== '' ? substr($newSha, 0, 7) : '';
             $shortOld = $oldSha !== '' ? substr($oldSha, 0, 7) : '';
-            $successMsg = ($oldSha !== '' && $oldSha === $newSha)
-                ? 'HMS is already up to date (Git Pull)'
-                : 'HMS updated successfully via Git Pull';
+            if (!$postDeploy['ok']) {
+                $successMsg = 'Git Pull completed, but post-deploy step reported warnings';
+            } elseif ($oldSha !== '' && $oldSha === $newSha) {
+                $successMsg = 'HMS code already up to date — migrations & scripts verified';
+            } else {
+                $successMsg = 'HMS updated successfully via Git Pull (+ Migrate & Scripts)';
+            }
 
             $detail  = "Method: Git Pull (fast delta)\n";
             $detail .= "Source: {$owner}/{$repo} ({$branch})\n";
@@ -268,11 +285,12 @@ class SystemOperations
                 $detail .= "Commit Date: {$commitDateFormatted}\n";
             }
             $detail .= "Completed: {$completedAt}" . $changesDetail;
+            $detail .= "\n\n--- Post-Deploy Pipeline ---\n" . $postDeploy['log'];
 
             $this->appendHistory([
                 'timestamp' => $completedAt,
                 'type'      => 'update',
-                'status'    => 'success',
+                'status'    => $postDeploy['ok'] ? 'success' : 'warning',
                 'message'   => $successMsg,
                 'detail'    => $detail,
             ]);
@@ -297,6 +315,7 @@ class SystemOperations
                 'commit'      => $shortNew,
                 'commit_date' => $commitDateFormatted,
                 'deployed_at' => $completedAt,
+                'post_deploy' => $postDeploy,
             ];
         } catch (\Throwable $e) {
             $errorMsg = $e->getMessage();
@@ -335,6 +354,306 @@ class SystemOperations
             'exit_code' => (int) $code,
             'output'    => implode("\n", $lines),
         ];
+    }
+
+    public function runPostDeployOnly(): array
+    {
+        $logFile = WRITEPATH . 'system_update.log';
+        @set_time_limit(180);
+        $result = $this->runPostDeployPipeline($logFile);
+        $completedAt = date('Y-m-d H:i:s');
+
+        $msg = $result['ok']
+            ? 'Migrations & post-update scripts completed successfully'
+            : 'Post-deploy tasks completed with warnings (check details)';
+
+        $this->appendHistory([
+            'timestamp' => $completedAt,
+            'type'      => 'migrate',
+            'status'    => $result['ok'] ? 'success' : 'warning',
+            'message'   => $msg,
+            'detail'    => $result['log'],
+        ]);
+
+        return [
+            'ok'      => $result['ok'],
+            'message' => $msg,
+            'log'     => $result['log'],
+        ];
+    }
+
+    public function runPostDeployPipeline(string $logFile): array
+    {
+        $logs = [];
+        $allOk = true;
+        $manifest = $this->readLocalReleaseManifest();
+        $shouldMigrate = !isset($manifest['run_migrations']) || !empty($manifest['run_migrations']);
+        $shouldClearCache = !isset($manifest['clear_cache']) || !empty($manifest['clear_cache']);
+
+        // 1. Run Database Migrations
+        if ($shouldMigrate) {
+            $mig = $this->runDatabaseMigrations();
+            $logs[] = '[Migrations] ' . ($mig['ok'] ? 'OK' : 'WARN') . ': ' . $mig['message'];
+            if (!$mig['ok']) {
+                $allOk = false;
+            }
+        } else {
+            $logs[] = '[Migrations] Skipped by release manifest.';
+        }
+
+        // 2. Run Pending Post-Update Scripts in deploy/updates/
+        $scripts = $this->runPendingDeployScripts();
+        $logs[] = '[Scripts] ' . $scripts['summary'];
+        if (!empty($scripts['details'])) {
+            $logs[] = $scripts['details'];
+        }
+        if (!$scripts['ok']) {
+            $allOk = false;
+        }
+
+        // 3. Clear Runtime Cache & OPcache
+        if ($shouldClearCache) {
+            $cacheMsg = $this->clearRuntimeCache();
+            $logs[] = '[Cache] ' . $cacheMsg;
+        }
+
+        $combined = implode("\n", $logs);
+        @file_put_contents($logFile, '[' . date('Y-m-d H:i:s') . "] POST-DEPLOY:\n{$combined}\n", FILE_APPEND);
+
+        return [
+            'ok'  => $allOk,
+            'log' => $combined,
+        ];
+    }
+
+    private function runDatabaseMigrations(): array
+    {
+        $repoPath = rtrim(ROOTPATH, '/\\');
+        $phpBin = $this->findPhpCliBinary();
+
+        if ($phpBin !== null && function_exists('exec') && file_exists($repoPath . DIRECTORY_SEPARATOR . 'spark')) {
+            $cmd = escapeshellarg($phpBin) . ' ' . escapeshellarg($repoPath . DIRECTORY_SEPARATOR . 'spark') . ' migrate 2>&1';
+            $lines = [];
+            $code = 0;
+            @exec($cmd, $lines, $code);
+            $out = trim(implode("\n", $lines));
+            if ($code === 0) {
+                return ['ok' => true, 'message' => $out !== '' ? $out : 'Database is up to date.'];
+            }
+            return ['ok' => false, 'message' => "spark migrate exited with code {$code}: {$out}"];
+        }
+
+        // Fallback: in-process CI4 MigrationRunner
+        try {
+            $migrations = \Config\Services::migrations();
+            $migrations->latest();
+            return ['ok' => true, 'message' => 'Migrations executed via CI4 MigrationRunner.'];
+        } catch (\Throwable $e) {
+            return ['ok' => false, 'message' => 'Migration failed: ' . $e->getMessage()];
+        }
+    }
+
+    private function runPendingDeployScripts(): array
+    {
+        $scriptsDir = rtrim(ROOTPATH, '/\\') . DIRECTORY_SEPARATOR . 'deploy' . DIRECTORY_SEPARATOR . 'updates';
+        if (!is_dir($scriptsDir)) {
+            return ['ok' => true, 'summary' => 'No deploy/updates directory present.', 'details' => ''];
+        }
+
+        $executed = $this->getExecutedScriptsMap();
+        $files = @scandir($scriptsDir) ?: [];
+        sort($files);
+
+        $phpBin = $this->findPhpCliBinary();
+        $ranCount = 0;
+        $skippedCount = 0;
+        $failedCount = 0;
+        $detailLines = [];
+
+        foreach ($files as $file) {
+            if ($file === '.' || $file === '..') {
+                continue;
+            }
+            $ext = strtolower(pathinfo($file, PATHINFO_EXTENSION));
+            if (!in_array($ext, ['php', 'sh'], true)) {
+                continue;
+            }
+            if (isset($executed[$file]) && ($executed[$file]['status'] ?? '') === 'success') {
+                $skippedCount++;
+                continue;
+            }
+
+            $fullPath = $scriptsDir . DIRECTORY_SEPARATOR . $file;
+            if (!is_file($fullPath)) {
+                continue;
+            }
+
+            if ($ext === 'sh' && DIRECTORY_SEPARATOR === '\\') {
+                $detailLines[] = "  - {$file}: skipped (Linux shell script on Windows)";
+                continue;
+            }
+
+            if (!function_exists('exec')) {
+                $failedCount++;
+                $detailLines[] = "  - {$file}: FAILED (PHP exec() is disabled)";
+                continue;
+            }
+
+            if ($ext === 'php') {
+                if ($phpBin === null) {
+                    $failedCount++;
+                    $detailLines[] = "  - {$file}: FAILED (PHP CLI binary not found)";
+                    continue;
+                }
+                $cmd = escapeshellarg($phpBin) . ' ' . escapeshellarg($fullPath) . ' 2>&1';
+            } else {
+                $cmd = 'bash ' . escapeshellarg($fullPath) . ' 2>&1';
+            }
+
+            $lines = [];
+            $code = 0;
+            @exec($cmd, $lines, $code);
+            $output = trim(implode("\n", $lines));
+
+            if ($code === 0) {
+                $ranCount++;
+                $executed[$file] = [
+                    'status'      => 'success',
+                    'executed_at' => date('Y-m-d H:i:s'),
+                    'output'      => mb_substr($output, 0, 500),
+                ];
+                $detailLines[] = "  ✓ {$file}" . ($output !== '' ? ': ' . strtok($output, "\r\n") : '');
+            } else {
+                $failedCount++;
+                $detailLines[] = "  ✗ {$file} (exit {$code}): " . ($output !== '' ? $output : 'Unknown error');
+            }
+        }
+
+        if ($ranCount > 0) {
+            @file_put_contents($this->executedScriptsPath, json_encode($executed, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
+        }
+
+        $summary = "{$ranCount} executed, {$skippedCount} already applied" . ($failedCount > 0 ? ", {$failedCount} failed" : '');
+        return [
+            'ok'      => $failedCount === 0,
+            'summary' => $summary,
+            'details' => implode("\n", $detailLines),
+        ];
+    }
+
+    public function getPendingDeployScripts(): array
+    {
+        $scriptsDir = rtrim(ROOTPATH, '/\\') . DIRECTORY_SEPARATOR . 'deploy' . DIRECTORY_SEPARATOR . 'updates';
+        if (!is_dir($scriptsDir)) {
+            return [];
+        }
+        $executed = $this->getExecutedScriptsMap();
+        $files = @scandir($scriptsDir) ?: [];
+        sort($files);
+        $pending = [];
+        foreach ($files as $file) {
+            $ext = strtolower(pathinfo($file, PATHINFO_EXTENSION));
+            if (!in_array($ext, ['php', 'sh'], true)) {
+                continue;
+            }
+            if (!isset($executed[$file]) || ($executed[$file]['status'] ?? '') !== 'success') {
+                $pending[] = $file;
+            }
+        }
+        return $pending;
+    }
+
+    private function getExecutedScriptsMap(): array
+    {
+        if (!file_exists($this->executedScriptsPath)) {
+            return [];
+        }
+        $decoded = @json_decode((string) @file_get_contents($this->executedScriptsPath), true);
+        return is_array($decoded) ? $decoded : [];
+    }
+
+    private function clearRuntimeCache(): string
+    {
+        $cleared = 0;
+        $cacheDir = WRITEPATH . 'cache';
+        if (is_dir($cacheDir)) {
+            $items = @scandir($cacheDir) ?: [];
+            foreach ($items as $item) {
+                if ($item === '.' || $item === '..' || $item === 'index.html' || $item === '.htaccess') {
+                    continue;
+                }
+                $path = $cacheDir . DIRECTORY_SEPARATOR . $item;
+                if (is_file($path) && @unlink($path)) {
+                    $cleared++;
+                }
+            }
+        }
+        $opcacheMsg = '';
+        if (function_exists('opcache_reset')) {
+            @opcache_reset();
+            $opcacheMsg = ' + OPcache reset';
+        }
+        return "Cleared {$cleared} cache file(s){$opcacheMsg}.";
+    }
+
+    private function findPhpCliBinary(): ?string
+    {
+        if (defined('PHP_BINARY') && PHP_BINARY !== '') {
+            $base = strtolower(basename(PHP_BINARY));
+            if ((str_starts_with($base, 'php') && !str_contains($base, 'fpm') && !str_contains($base, 'cgi')) && file_exists(PHP_BINARY)) {
+                return PHP_BINARY;
+            }
+        }
+
+        $candidates = [
+            '/usr/bin/php',
+            '/usr/local/bin/php',
+            '/usr/bin/php8.3',
+            '/usr/bin/php8.2',
+            '/usr/bin/php8.1',
+            'C:\\xampp\\php\\php.exe',
+        ];
+        foreach ($candidates as $path) {
+            if (file_exists($path) && (DIRECTORY_SEPARATOR === '\\' || is_executable($path))) {
+                return $path;
+            }
+        }
+
+        $lookupCmd = DIRECTORY_SEPARATOR === '\\' ? 'where php 2>NUL' : 'which php 2>/dev/null';
+        $res = $this->runCommand($lookupCmd);
+        if ($res['exit_code'] === 0 && trim($res['output']) !== '') {
+            $first = trim((string) strtok(trim($res['output']), "\r\n"));
+            if ($first !== '' && file_exists($first)) {
+                return $first;
+            }
+        }
+        return null;
+    }
+
+    private function readLocalReleaseManifest(): array
+    {
+        $path = rtrim(ROOTPATH, '/\\') . DIRECTORY_SEPARATOR . 'deploy' . DIRECTORY_SEPARATOR . 'release_manifest.json';
+        if (!file_exists($path)) {
+            return [];
+        }
+        $decoded = @json_decode((string) @file_get_contents($path), true);
+        return is_array($decoded) ? $decoded : [];
+    }
+
+    private function fetchRemoteReleaseManifest(): array
+    {
+        $rawUrl = 'https://raw.githubusercontent.com/' . $this->getGithubOwner() . '/' . $this->getGithubRepo() . '/' . $this->getGithubBranch() . '/deploy/release_manifest.json';
+        $ctx = stream_context_create(['http' => [
+            'timeout' => 5,
+            'header'  => "User-Agent: HMS-CI4-Updater/1.0\r\n",
+            'ignore_errors' => true,
+        ]]);
+        $body = @file_get_contents($rawUrl, false, $ctx);
+        if (!is_string($body) || trim($body) === '') {
+            return [];
+        }
+        $decoded = @json_decode($body, true);
+        return is_array($decoded) ? $decoded : [];
     }
 
     private function syncFiles(string $sourceDir, string $destDir, string $logFile): void
@@ -625,6 +944,7 @@ class SystemOperations
         }
 
         $gitCap = $this->canUseGitPull();
+        $pendingScripts = $this->getPendingDeployScripts();
 
         $result = [
             'has_update'            => false,
@@ -641,6 +961,8 @@ class SystemOperations
             'repo'                  => $this->getGithubOwner() . '/' . $this->getGithubRepo() . ' (' . $this->getGithubBranch() . ')',
             'git_pull_available'    => !empty($gitCap['available']),
             'git_pull_reason'       => (string) ($gitCap['reason'] ?? ''),
+            'pending_scripts'       => $pendingScripts,
+            'release_manifest'      => [],
             'error'                 => '',
         ];
 
@@ -654,6 +976,7 @@ class SystemOperations
                 $result['latest_date']           = (string) ($cached['date'] ?? '');
                 $result['latest_date_formatted'] = $result['latest_date'] !== '' ? $this->formatLocalDateTime($result['latest_date']) : '';
                 $result['checked_at_formatted']  = date('d M Y, h:i A', (int) $cached['fetched_at']);
+                $result['release_manifest']      = is_array($cached['manifest'] ?? null) ? $cached['manifest'] : [];
                 $result['has_update']            = $result['latest_sha'] !== '' && $result['latest_sha'] !== $result['deployed_sha'];
                 return $result;
             }
@@ -665,6 +988,7 @@ class SystemOperations
             return $result;
         }
 
+        $manifest = $this->fetchRemoteReleaseManifest();
         $nowTs = time();
 
         // Cache the result
@@ -674,6 +998,7 @@ class SystemOperations
             'message'    => $info['message'],
             'author'     => $info['author'],
             'date'       => $info['date'],
+            'manifest'   => $manifest,
         ]));
 
         $result['latest_sha']            = $info['sha'];
@@ -682,6 +1007,7 @@ class SystemOperations
         $result['latest_date']           = $info['date'];
         $result['latest_date_formatted'] = $info['date'] !== '' ? $this->formatLocalDateTime($info['date']) : '';
         $result['checked_at_formatted']  = date('d M Y, h:i A', $nowTs);
+        $result['release_manifest']      = $manifest;
         $result['has_update']            = $result['latest_sha'] !== '' && $result['latest_sha'] !== $result['deployed_sha'];
 
         return $result;

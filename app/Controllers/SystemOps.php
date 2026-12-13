@@ -90,6 +90,18 @@ class SystemOps extends BaseController
         return $this->response->setJSON($result);
     }
 
+    public function runPostDeploy()
+    {
+        if ($deny = $this->ensureAdminAccess()) {
+            return $deny;
+        }
+
+        $ops = new SystemOperations();
+        $result = $ops->runPostDeployOnly();
+
+        return $this->response->setJSON($result);
+    }
+
     public function diagnose()
     {
         if ($deny = $this->ensureAdminAccess()) {

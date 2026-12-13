@@ -1,0 +1,13 @@
+{
+  "version": "26.12.13",
+  "released_at": "2026-12-13 20:05:00",
+  "summary": "Doctor Master UI Redesign, Standard IPD Fee Types & Automated Update Pipeline",
+  "highlights": [
+    "Redesigned Doctor Master List, Edit Doctor, Add Doctor, Specialities & IPD Fee Types UI",
+    "Added 15 industry-standard IPD Fee Types via database migration",
+    "Added 1-click Quick Update (Git Pull) with automatic DB migrations & post-update script runner",
+    "Added Latest Update date/time, release notes preview, and Check Now button in System Operations"
+  ],
+  "run_migrations": true,
+  "clear_cache": true
+}

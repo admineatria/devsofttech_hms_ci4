@@ -1509,6 +1509,7 @@ $routes->group('setting', static function($routes) {
     $routes->get('admin/system-ops/diagnose', 'SystemOps::diagnose', ['filter' => $settingsAdminFilter]);
     $routes->post('admin/system-ops/updateDirect', 'SystemOps::updateDirect', ['filter' => $settingsAdminFilter]);
     $routes->post('admin/system-ops/updateGit', 'SystemOps::updateGit', ['filter' => $settingsAdminFilter]);
+    $routes->post('admin/system-ops/runPostDeploy', 'SystemOps::runPostDeploy', ['filter' => $settingsAdminFilter]);
     $routes->post('admin/hospital-profile/save', 'Setting\\HospitalProfile::save');
     $routes->post('admin/hospital-profile/delete-logo', 'Setting\\HospitalProfile::deleteLogo');
     $routes->post('admin/hospital-profile/reset', 'Setting\\HospitalProfile::reset');

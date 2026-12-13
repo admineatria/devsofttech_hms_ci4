@@ -91,6 +91,11 @@
                 $updateError = trim((string) ($uc['error'] ?? ''));
                 $gitPullAvailable = !empty($uc['git_pull_available']);
                 $gitPullReason = trim((string) ($uc['git_pull_reason'] ?? ''));
+                $pendingScripts = is_array($uc['pending_scripts'] ?? null) ? $uc['pending_scripts'] : [];
+                $manifest = is_array($uc['release_manifest'] ?? null) ? $uc['release_manifest'] : [];
+                $manifestVersion = trim((string) ($manifest['version'] ?? ''));
+                $manifestSummary = trim((string) ($manifest['summary'] ?? ''));
+                $manifestHighlights = is_array($manifest['highlights'] ?? null) ? $manifest['highlights'] : [];
                 ?>
                 <?php if ($hasUpdate): ?>
                     <div class="alert alert-warning py-2 px-3 mb-1" style="font-size:13px;">
@@ -112,6 +117,18 @@
                                         <?php if ($latestAuthor !== ''): ?>
                                             <span class="ms-1">by <?= esc($latestAuthor) ?></span>
                                         <?php endif; ?>
+                                    </div>
+                                <?php endif; ?>
+                                <?php if (!empty($manifestHighlights)): ?>
+                                    <div class="mt-2 pt-2 border-top border-warning-subtle">
+                                        <div class="fw-semibold small text-dark mb-1">
+                                            What's New<?= $manifestVersion !== '' ? ' (v' . esc($manifestVersion) . ')' : '' ?>:
+                                        </div>
+                                        <ul class="mb-0 ps-3 small text-dark" style="line-height:1.35;">
+                                            <?php foreach (array_slice($manifestHighlights, 0, 5) as $item): ?>
+                                                <li><?= esc((string) $item) ?></li>
+                                            <?php endforeach; ?>
+                                        </ul>
                                     </div>
                                 <?php endif; ?>
                             </div>
@@ -165,14 +182,21 @@
                     <?php endif; ?>
                 </div>
 
+                <div class="d-flex flex-wrap gap-1 justify-content-center" style="font-size:11px;">
+                    <span class="badge bg-light text-secondary border"><i class="bi bi-arrow-down-circle me-1"></i>Auto Pull</span>
+                    <span class="badge bg-light text-secondary border"><i class="bi bi-database-check me-1"></i>Auto Migrate</span>
+                    <span class="badge bg-light text-secondary border"><i class="bi bi-terminal me-1"></i>Post Scripts</span>
+                    <span class="badge bg-light text-secondary border"><i class="bi bi-lightning-charge me-1"></i>Cache Clear</span>
+                </div>
+
                 <?php if ($gitPullAvailable): ?>
                     <button class="btn <?= $hasUpdate ? 'btn-warning' : 'btn-success' ?> position-relative"
                             id="btnUpdateGitPull"
                             data-latest-sha="<?= esc($latestSha, 'attr') ?>"
                             data-latest-date="<?= esc($latestDate, 'attr') ?>"
                             data-latest-msg="<?= esc($latestMsg, 'attr') ?>"
-                            title="Fast delta update using git pull (only downloads changed files)">
-                        <i class="bi bi-git me-1"></i>Quick Update (Git Pull)
+                            title="Fast delta update using git pull + DB migrations + post-update scripts">
+                        <i class="bi bi-git me-1"></i>Quick Update (Git Pull + Migrate)
                         <?php if ($hasUpdate): ?>
                             <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger" style="font-size:10px;">NEW</span>
                         <?php endif; ?>
@@ -182,7 +206,7 @@
                             data-latest-sha="<?= esc($latestSha, 'attr') ?>"
                             data-latest-date="<?= esc($latestDate, 'attr') ?>"
                             data-latest-msg="<?= esc($latestMsg, 'attr') ?>"
-                            title="Download full ZIP archive from GitHub (fallback)">
+                            title="Download full ZIP archive from GitHub + DB migrations + post-update scripts">
                         <i class="bi bi-cloud-download me-1"></i>Full ZIP Deploy (Fallback)
                     </button>
                 <?php else: ?>
@@ -191,8 +215,8 @@
                             data-latest-sha="<?= esc($latestSha, 'attr') ?>"
                             data-latest-date="<?= esc($latestDate, 'attr') ?>"
                             data-latest-msg="<?= esc($latestMsg, 'attr') ?>"
-                            title="Download and deploy latest from GitHub">
-                        <i class="bi bi-cloud-download me-1"></i>Deploy from GitHub (ZIP)
+                            title="Download and deploy latest from GitHub + DB migrations + post-update scripts">
+                        <i class="bi bi-cloud-download me-1"></i>Deploy from GitHub (ZIP + Migrate)
                         <?php if ($hasUpdate): ?>
                             <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger" style="font-size:10px;">NEW</span>
                         <?php endif; ?>
@@ -203,6 +227,13 @@
                         </div>
                     <?php endif; ?>
                 <?php endif; ?>
+
+                <button class="btn btn-outline-primary btn-sm" id="btnRunPostDeploy" title="Run pending database migrations, post-update scripts, and clear cache">
+                    <i class="bi bi-database-gear me-1"></i>Run Migrations &amp; Scripts
+                    <?php if (count($pendingScripts) > 0): ?>
+                        <span class="badge bg-primary ms-1"><?= count($pendingScripts) ?></span>
+                    <?php endif; ?>
+                </button>
             </div>
         </div>
     </div>

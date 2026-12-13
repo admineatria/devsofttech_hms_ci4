@@ -138,17 +138,23 @@
                     refreshPanel(true);
                 });
 
+            $(document).off('click', '#btnRunPostDeploy')
+                .on('click', '#btnRunPostDeploy', function(){
+                    if (!confirm('Run pending database migrations, post-update scripts, and clear cache now?')) return;
+                    postAction('<?= base_url('setting/admin/system-ops/runPostDeploy') ?>', {}, this);
+                });
+
             $(document).off('click', '#btnUpdateGitPull')
                 .on('click', '#btnUpdateGitPull', function(){
                     var $btn = $(this);
                     var sha = $btn.data('latest-sha') || '';
                     var dateStr = $btn.data('latest-date') || '';
                     var msg = $btn.data('latest-msg') || '';
-                    var promptText = 'Run Quick Update (Git Pull) from GitHub?\n';
+                    var promptText = 'Run Quick Update (Git Pull + DB Migrate + Post Scripts)?\n';
                     if (sha) promptText += '\nCommit: ' + sha;
                     if (dateStr) promptText += '\nUpdated: ' + dateStr;
                     if (msg) promptText += '\nDetails: ' + msg;
-                    promptText += '\n\nOnly changed files will be fetched and applied (.env, writable/, and uploads are preserved).';
+                    promptText += '\n\nThis will pull changed files, run database migrations, execute pending post-update scripts, and clear cache.';
                     if (!confirm(promptText)) return;
                     postAction('<?= base_url('setting/admin/system-ops/updateGit') ?>', {}, this);
                 });
