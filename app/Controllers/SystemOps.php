@@ -78,6 +78,18 @@ class SystemOps extends BaseController
         return $this->response->setJSON($result);
     }
 
+    public function updateGit()
+    {
+        if ($deny = $this->ensureAdminAccess()) {
+            return $deny;
+        }
+
+        $ops = new SystemOperations();
+        $result = $ops->runUpdateGitPull();
+
+        return $this->response->setJSON($result);
+    }
+
     public function diagnose()
     {
         if ($deny = $this->ensureAdminAccess()) {

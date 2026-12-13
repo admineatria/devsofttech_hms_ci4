@@ -173,6 +173,170 @@ class SystemOperations
         }
     }
 
+    public function canUseGitPull(): array
+    {
+        $repoPath = rtrim(ROOTPATH, '/\\');
+        $gitBin = $this->findGitCommand();
+        if ($gitBin === null) {
+            return ['available' => false, 'reason' => 'Git binary not found on server'];
+        }
+        $gitDir = $repoPath . DIRECTORY_SEPARATOR . '.git';
+        if (!is_dir($gitDir)) {
+            return ['available' => false, 'reason' => 'Not a Git repository (deployed via ZIP)'];
+        }
+        if (!is_writable($gitDir)) {
+            return ['available' => false, 'reason' => '.git directory is not writable by web server user'];
+        }
+        return ['available' => true, 'reason' => '', 'git' => $gitBin];
+    }
+
+    public function runUpdateGitPull(): array
+    {
+        $repoPath = rtrim(ROOTPATH, '/\\');
+        $logFile  = WRITEPATH . 'system_update.log';
+        @set_time_limit(180);
+        $this->purgeStaleRunning();
+
+        try {
+            $check = $this->canUseGitPull();
+            if (empty($check['available'])) {
+                throw new RuntimeException($check['reason'] ?? 'Git pull is not available on this server.');
+            }
+            $gitBin = (string) $check['git'];
+            $owner  = $this->getGithubOwner();
+            $repo   = $this->getGithubRepo();
+            $branch = $this->getGithubBranch();
+            $repoUrl = "https://github.com/{$owner}/{$repo}.git";
+
+            file_put_contents($logFile, '[' . date('Y-m-d H:i:s') . "] Starting Git Pull from {$repoUrl} ({$branch})\n", FILE_APPEND);
+
+            $oldHeadRes = $this->execGit($gitBin, $repoPath, 'rev-parse HEAD');
+            $oldSha = $oldHeadRes['exit_code'] === 0 ? trim($oldHeadRes['output']) : '';
+
+            $fetchRes = $this->execGit($gitBin, $repoPath, 'fetch --prune ' . escapeshellarg($repoUrl) . ' ' . escapeshellarg($branch));
+            if ($fetchRes['exit_code'] !== 0) {
+                throw new RuntimeException('git fetch failed: ' . trim($fetchRes['output']));
+            }
+
+            $fetchHeadRes = $this->execGit($gitBin, $repoPath, 'rev-parse FETCH_HEAD');
+            $newSha = $fetchHeadRes['exit_code'] === 0 ? trim($fetchHeadRes['output']) : '';
+
+            $resetRes = $this->execGit($gitBin, $repoPath, 'reset --hard FETCH_HEAD');
+            if ($resetRes['exit_code'] !== 0) {
+                throw new RuntimeException('git reset failed: ' . trim($resetRes['output']));
+            }
+
+            $msgRes    = $this->execGit($gitBin, $repoPath, 'log -1 --format=%s HEAD');
+            $authorRes = $this->execGit($gitBin, $repoPath, 'log -1 --format=%an HEAD');
+            $dateRes   = $this->execGit($gitBin, $repoPath, 'log -1 --format=%cI HEAD');
+
+            $commitMsg    = trim($msgRes['output']);
+            $commitAuthor = trim($authorRes['output']);
+            $commitDate   = trim($dateRes['output']);
+            $commitDateFormatted = $commitDate !== '' ? $this->formatLocalDateTime($commitDate) : '';
+
+            $changesDetail = '';
+            if ($oldSha !== '' && $newSha !== '' && $oldSha !== $newSha) {
+                $logDiffRes = $this->execGit($gitBin, $repoPath, 'log --oneline ' . escapeshellarg($oldSha . '..' . $newSha));
+                $statRes    = $this->execGit($gitBin, $repoPath, 'diff --stat ' . escapeshellarg($oldSha . '..' . $newSha));
+                if (trim($logDiffRes['output']) !== '') {
+                    $changesDetail .= "\nCommits Pulled:\n" . trim($logDiffRes['output']);
+                }
+                if (trim($statRes['output']) !== '') {
+                    $changesDetail .= "\n\nFiles Changed:\n" . trim($statRes['output']);
+                }
+            } elseif ($oldSha !== '' && $oldSha === $newSha) {
+                $changesDetail = "\nStatus: Already at latest commit.";
+            }
+
+            $completedAt = date('Y-m-d H:i:s');
+            $shortNew = $newSha !== '' ? substr($newSha, 0, 7) : '';
+            $shortOld = $oldSha !== '' ? substr($oldSha, 0, 7) : '';
+            $successMsg = ($oldSha !== '' && $oldSha === $newSha)
+                ? 'HMS is already up to date (Git Pull)'
+                : 'HMS updated successfully via Git Pull';
+
+            $detail  = "Method: Git Pull (fast delta)\n";
+            $detail .= "Source: {$owner}/{$repo} ({$branch})\n";
+            if ($shortOld !== '' && $shortNew !== '') {
+                $detail .= "Range: {$shortOld} -> {$shortNew}\n";
+            }
+            if ($shortNew !== '') {
+                $detail .= "Commit: {$shortNew}" . ($commitMsg !== '' ? " — {$commitMsg}" : '') . "\n";
+            }
+            if ($commitDateFormatted !== '') {
+                $detail .= "Commit Date: {$commitDateFormatted}\n";
+            }
+            $detail .= "Completed: {$completedAt}" . $changesDetail;
+
+            $this->appendHistory([
+                'timestamp' => $completedAt,
+                'type'      => 'update',
+                'status'    => 'success',
+                'message'   => $successMsg,
+                'detail'    => $detail,
+            ]);
+            file_put_contents($logFile, '[' . $completedAt . "] SUCCESS (Git Pull): {$shortNew} {$commitMsg}\n", FILE_APPEND);
+
+            if ($newSha !== '') {
+                file_put_contents($this->deployedShaPath, $newSha);
+            }
+            @file_put_contents($this->deployedMetaPath, json_encode([
+                'sha'         => $newSha,
+                'message'     => $commitMsg,
+                'author'      => $commitAuthor,
+                'commit_date' => $commitDate,
+                'deployed_at' => $completedAt,
+                'method'      => 'git_pull',
+            ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
+            @unlink($this->updateCachePath);
+
+            return [
+                'ok'          => true,
+                'message'     => $successMsg,
+                'commit'      => $shortNew,
+                'commit_date' => $commitDateFormatted,
+                'deployed_at' => $completedAt,
+            ];
+        } catch (\Throwable $e) {
+            $errorMsg = $e->getMessage();
+            $this->appendHistory([
+                'timestamp' => date('Y-m-d H:i:s'),
+                'type'      => 'update',
+                'status'    => 'failed',
+                'message'   => 'Git Pull update failed',
+                'detail'    => $errorMsg,
+            ]);
+            file_put_contents($logFile, '[' . date('Y-m-d H:i:s') . "] FAILED (Git Pull): {$errorMsg}\n", FILE_APPEND);
+            return ['ok' => false, 'message' => $errorMsg];
+        }
+    }
+
+    private function execGit(string $gitBin, string $repoPath, string $args): array
+    {
+        if (!function_exists('exec')) {
+            return ['exit_code' => 1, 'output' => 'PHP exec() is disabled'];
+        }
+        $normalizedPath = str_replace('\\', '/', $repoPath);
+        $cmd = escapeshellarg($gitBin)
+            . ' -c safe.directory=' . escapeshellarg($normalizedPath)
+            . ' -C ' . escapeshellarg($repoPath)
+            . ' ' . $args . ' 2>&1';
+
+        if (DIRECTORY_SEPARATOR === '/') {
+            $cmd = 'GIT_TERMINAL_PROMPT=0 ' . $cmd;
+        }
+
+        $lines = [];
+        $code = 0;
+        @exec($cmd, $lines, $code);
+
+        return [
+            'exit_code' => (int) $code,
+            'output'    => implode("\n", $lines),
+        ];
+    }
+
     private function syncFiles(string $sourceDir, string $destDir, string $logFile): void
     {
         $skip = ['.git', '.gitignore', 'vendor', 'node_modules', 'writable', '.env', '.env.example'];
@@ -236,25 +400,30 @@ class SystemOperations
 
     private function findGitCommand(): ?string
     {
-        // Try common git installation paths
+        // Try common git installation paths (Linux + Windows)
         $gitPaths = [
             '/usr/bin/git',
             '/bin/git',
             '/usr/local/bin/git',
+            'C:\\Program Files\\Git\\cmd\\git.exe',
+            'C:\\Program Files (x86)\\Git\\cmd\\git.exe',
         ];
 
         foreach ($gitPaths as $path) {
-            if (file_exists($path) && is_executable($path)) {
+            if (file_exists($path) && (DIRECTORY_SEPARATOR === '\\' || is_executable($path))) {
                 return $path;
             }
         }
 
         // Try to find git in PATH using shell
-        $result = $this->runCommand('which git 2>/dev/null || command -v git 2>/dev/null');
+        $lookupCmd = DIRECTORY_SEPARATOR === '\\'
+            ? 'where git 2>NUL'
+            : 'which git 2>/dev/null || command -v git 2>/dev/null';
+        $result = $this->runCommand($lookupCmd);
         if ($result['exit_code'] === 0 && trim($result['output']) !== '') {
-            $gitPath = trim($result['output']);
-            if (file_exists($gitPath)) {
-                return $gitPath;
+            $firstLine = trim((string) strtok(trim($result['output']), "\r\n"));
+            if ($firstLine !== '' && file_exists($firstLine)) {
+                return $firstLine;
             }
         }
 
@@ -455,6 +624,8 @@ class SystemOperations
             }
         }
 
+        $gitCap = $this->canUseGitPull();
+
         $result = [
             'has_update'            => false,
             'deployed_sha'          => $this->getDeployedSha(),
@@ -468,6 +639,8 @@ class SystemOperations
             'latest_date_formatted' => '',
             'checked_at_formatted'  => '',
             'repo'                  => $this->getGithubOwner() . '/' . $this->getGithubRepo() . ' (' . $this->getGithubBranch() . ')',
+            'git_pull_available'    => !empty($gitCap['available']),
+            'git_pull_reason'       => (string) ($gitCap['reason'] ?? ''),
             'error'                 => '',
         ];
 
@@ -582,8 +755,23 @@ class SystemOperations
 
     private function getDeployedSha(): string
     {
-        if (!file_exists($this->deployedShaPath)) return '';
-        return trim((string)@file_get_contents($this->deployedShaPath));
+        if (file_exists($this->deployedShaPath)) {
+            $sha = trim((string) @file_get_contents($this->deployedShaPath));
+            if ($sha !== '') {
+                return $sha;
+            }
+        }
+        $repoPath = rtrim(ROOTPATH, '/\\');
+        if (is_dir($repoPath . DIRECTORY_SEPARATOR . '.git')) {
+            $gitBin = $this->findGitCommand();
+            if ($gitBin !== null) {
+                $res = $this->execGit($gitBin, $repoPath, 'rev-parse HEAD');
+                if ($res['exit_code'] === 0 && trim($res['output']) !== '') {
+                    return trim($res['output']);
+                }
+            }
+        }
+        return '';
     }
 
     public function getHistory(): array

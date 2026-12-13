@@ -138,17 +138,32 @@
                     refreshPanel(true);
                 });
 
+            $(document).off('click', '#btnUpdateGitPull')
+                .on('click', '#btnUpdateGitPull', function(){
+                    var $btn = $(this);
+                    var sha = $btn.data('latest-sha') || '';
+                    var dateStr = $btn.data('latest-date') || '';
+                    var msg = $btn.data('latest-msg') || '';
+                    var promptText = 'Run Quick Update (Git Pull) from GitHub?\n';
+                    if (sha) promptText += '\nCommit: ' + sha;
+                    if (dateStr) promptText += '\nUpdated: ' + dateStr;
+                    if (msg) promptText += '\nDetails: ' + msg;
+                    promptText += '\n\nOnly changed files will be fetched and applied (.env, writable/, and uploads are preserved).';
+                    if (!confirm(promptText)) return;
+                    postAction('<?= base_url('setting/admin/system-ops/updateGit') ?>', {}, this);
+                });
+
             $(document).off('click', '#btnUpdateDirectGithub')
                 .on('click', '#btnUpdateDirectGithub', function(){
                     var $btn = $(this);
                     var sha = $btn.data('latest-sha') || '';
                     var dateStr = $btn.data('latest-date') || '';
                     var msg = $btn.data('latest-msg') || '';
-                    var promptText = 'Deploy latest HMS code from GitHub?\n';
+                    var promptText = 'Deploy latest HMS code from GitHub (Full ZIP)?\n';
                     if (sha) promptText += '\nCommit: ' + sha;
                     if (dateStr) promptText += '\nUpdated: ' + dateStr;
                     if (msg) promptText += '\nDetails: ' + msg;
-                    promptText += '\n\nThis will download the latest code and update application files.';
+                    promptText += '\n\nThis will download the full repository ZIP and update application files.';
                     if (!confirm(promptText)) return;
                     postAction('<?= base_url('setting/admin/system-ops/updateDirect') ?>', {}, this);
                 });

@@ -89,6 +89,8 @@
                 $checkedAt = trim((string) ($uc['checked_at_formatted'] ?? ''));
                 $repoLabel = trim((string) ($uc['repo'] ?? ''));
                 $updateError = trim((string) ($uc['error'] ?? ''));
+                $gitPullAvailable = !empty($uc['git_pull_available']);
+                $gitPullReason = trim((string) ($uc['git_pull_reason'] ?? ''));
                 ?>
                 <?php if ($hasUpdate): ?>
                     <div class="alert alert-warning py-2 px-3 mb-1" style="font-size:13px;">
@@ -163,17 +165,44 @@
                     <?php endif; ?>
                 </div>
 
-                <button class="btn <?= $hasUpdate ? 'btn-warning' : 'btn-success' ?> position-relative"
-                        id="btnUpdateDirectGithub"
-                        data-latest-sha="<?= esc($latestSha, 'attr') ?>"
-                        data-latest-date="<?= esc($latestDate, 'attr') ?>"
-                        data-latest-msg="<?= esc($latestMsg, 'attr') ?>"
-                        title="Download and deploy latest from GitHub">
-                    <i class="bi bi-cloud-download me-1"></i>Deploy from GitHub
-                    <?php if ($hasUpdate): ?>
-                        <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger" style="font-size:10px;">NEW</span>
+                <?php if ($gitPullAvailable): ?>
+                    <button class="btn <?= $hasUpdate ? 'btn-warning' : 'btn-success' ?> position-relative"
+                            id="btnUpdateGitPull"
+                            data-latest-sha="<?= esc($latestSha, 'attr') ?>"
+                            data-latest-date="<?= esc($latestDate, 'attr') ?>"
+                            data-latest-msg="<?= esc($latestMsg, 'attr') ?>"
+                            title="Fast delta update using git pull (only downloads changed files)">
+                        <i class="bi bi-git me-1"></i>Quick Update (Git Pull)
+                        <?php if ($hasUpdate): ?>
+                            <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger" style="font-size:10px;">NEW</span>
+                        <?php endif; ?>
+                    </button>
+                    <button class="btn btn-outline-secondary btn-sm"
+                            id="btnUpdateDirectGithub"
+                            data-latest-sha="<?= esc($latestSha, 'attr') ?>"
+                            data-latest-date="<?= esc($latestDate, 'attr') ?>"
+                            data-latest-msg="<?= esc($latestMsg, 'attr') ?>"
+                            title="Download full ZIP archive from GitHub (fallback)">
+                        <i class="bi bi-cloud-download me-1"></i>Full ZIP Deploy (Fallback)
+                    </button>
+                <?php else: ?>
+                    <button class="btn <?= $hasUpdate ? 'btn-warning' : 'btn-success' ?> position-relative"
+                            id="btnUpdateDirectGithub"
+                            data-latest-sha="<?= esc($latestSha, 'attr') ?>"
+                            data-latest-date="<?= esc($latestDate, 'attr') ?>"
+                            data-latest-msg="<?= esc($latestMsg, 'attr') ?>"
+                            title="Download and deploy latest from GitHub">
+                        <i class="bi bi-cloud-download me-1"></i>Deploy from GitHub (ZIP)
+                        <?php if ($hasUpdate): ?>
+                            <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger" style="font-size:10px;">NEW</span>
+                        <?php endif; ?>
+                    </button>
+                    <?php if ($gitPullReason !== ''): ?>
+                        <div class="text-muted text-center" style="font-size:11px;">
+                            <i class="bi bi-info-circle me-1"></i>Git Pull unavailable: <?= esc($gitPullReason) ?>
+                        </div>
                     <?php endif; ?>
-                </button>
+                <?php endif; ?>
             </div>
         </div>
     </div>
