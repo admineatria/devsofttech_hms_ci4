@@ -122,27 +122,38 @@ class SystemOperations
             }
             $extractedRepoDir = $extractDir . '/' . reset($dirs);
 
-            $this->syncFiles($extractedRepoDir, $repoPath, $logFile);
+            $syncStats = $this->syncFiles($extractedRepoDir, $repoPath, $logFile);
             $this->deleteDirectory($extractDir);
             @unlink($zipFile);
 
             // Run automated post-deploy pipeline (migrations + post-update scripts + cache clear)
             $postDeploy = $this->runPostDeployPipeline($logFile);
 
-            $successMsg = $postDeploy['ok']
-                ? 'HMS updated successfully from GitHub (ZIP + Migrate + Scripts)'
-                : 'HMS files updated from GitHub, but post-deploy step reported warnings';
+            $failedCount = count($syncStats['failed'] ?? []);
+            $allHealthy = $postDeploy['ok'] && $failedCount === 0;
+            if ($failedCount > 0) {
+                $successMsg = "HMS updated with {$failedCount} file permission error(s) — check Details";
+            } elseif (!$postDeploy['ok']) {
+                $successMsg = 'HMS files updated from GitHub, but post-deploy step reported warnings';
+            } else {
+                $successMsg = 'HMS updated successfully from GitHub (ZIP + Migrate + Scripts)';
+            }
             $completedAt = date('Y-m-d H:i:s');
             $shaLine = !empty($latestInfo['sha']) ? "\nCommit: " . substr($latestInfo['sha'], 0, 7) . ($latestInfo['message'] ? ' — ' . $latestInfo['message'] : '') : '';
             $commitDateFormatted = !empty($latestInfo['date']) ? $this->formatLocalDateTime($latestInfo['date']) : '';
             $commitDateLine = $commitDateFormatted !== '' ? "\nCommit Date: {$commitDateFormatted}" : '';
+            $syncSummary = "\nFiles Synced: " . (int) ($syncStats['copied'] ?? 0) . ($failedCount > 0 ? " (FAILED: {$failedCount})" : '');
+            if ($failedCount > 0) {
+                $sampleFailed = array_slice($syncStats['failed'], 0, 15);
+                $syncSummary .= "\nFailed Files (fix ownership with chown -R www-data:www-data):\n  - " . implode("\n  - ", $sampleFailed);
+            }
             $postDeployLog = "\n\n--- Post-Deploy Pipeline ---\n" . $postDeploy['log'];
             $this->appendHistory([
                 'timestamp' => $completedAt,
                 'type'      => 'update',
-                'status'    => $postDeploy['ok'] ? 'success' : 'warning',
+                'status'    => $allHealthy ? 'success' : 'warning',
                 'message'   => $successMsg,
-                'detail'    => "Downloaded: {$zipSize}\nSource: {$zipUrl}{$shaLine}{$commitDateLine}\nCompleted: {$completedAt}{$postDeployLog}",
+                'detail'    => "Downloaded: {$zipSize}\nSource: {$zipUrl}{$shaLine}{$commitDateLine}{$syncSummary}\nCompleted: {$completedAt}{$postDeployLog}",
             ]);
             file_put_contents($logFile, '[' . $completedAt . "] SUCCESS: {$successMsg}\n", FILE_APPEND);
 
@@ -666,43 +677,58 @@ class SystemOperations
         return is_array($decoded) ? $decoded : [];
     }
 
-    private function syncFiles(string $sourceDir, string $destDir, string $logFile): void
+    private function syncFiles(string $sourceDir, string $destDir, string $logFile): array
     {
         $skip = ['.git', '.gitignore', 'vendor', 'node_modules', 'writable', '.env', '.env.example'];
-        
-        $this->copyRecursive($sourceDir, $destDir, $skip, $logFile);
-        file_put_contents($logFile, "File sync completed\n", FILE_APPEND);
+        $stats = ['copied' => 0, 'failed' => []];
+        $rootPrefix = rtrim(str_replace('\\', '/', $destDir), '/') . '/';
+
+        $this->copyRecursive($sourceDir, $destDir, $skip, $logFile, $stats, $rootPrefix);
+        file_put_contents($logFile, "File sync completed ({$stats['copied']} copied, " . count($stats['failed']) . " failed)\n", FILE_APPEND);
+        return $stats;
     }
 
-    private function copyRecursive(string $src, string $dest, array $skip, string $logFile): void
+    private function copyRecursive(string $src, string $dest, array $skip, string $logFile, array &$stats, string $rootPrefix): void
     {
         $dir = opendir($src);
         if (!$dir) {
             throw new \Exception("Cannot open directory: {$src}");
         }
-        
+
         while (false !== ($file = readdir($dir))) {
             if ($file === '.' || $file === '..') {
                 continue;
             }
-            
-            if (in_array($file, $skip)) {
+
+            if (in_array($file, $skip, true)) {
                 continue;
             }
-            
+
             $srcPath = $src . '/' . $file;
             $destPath = $dest . '/' . $file;
-            
+
             if (is_dir($srcPath)) {
                 if (!is_dir($destPath)) {
                     @mkdir($destPath, 0755, true);
                 }
-                $this->copyRecursive($srcPath, $destPath, $skip, $logFile);
+                $this->copyRecursive($srcPath, $destPath, $skip, $logFile, $stats, $rootPrefix);
             } else {
-                if (@copy($srcPath, $destPath)) {
+                $copied = @copy($srcPath, $destPath);
+                if (!$copied && file_exists($destPath)) {
+                    // On Linux, unlinking a root-owned file inside a www-data-writable directory succeeds
+                    @unlink($destPath);
+                    $copied = @copy($srcPath, $destPath);
+                }
+                if ($copied) {
+                    $stats['copied']++;
+                    if (str_ends_with(strtolower($destPath), '.php') && function_exists('opcache_invalidate')) {
+                        @opcache_invalidate($destPath, true);
+                    }
                     file_put_contents($logFile, "  ✓ {$file}\n", FILE_APPEND);
                 } else {
-                    file_put_contents($logFile, "  ✗ {$file} (copy failed)\n", FILE_APPEND);
+                    $relPath = str_replace($rootPrefix, '', str_replace('\\', '/', $destPath));
+                    $stats['failed'][] = $relPath;
+                    file_put_contents($logFile, "  ✗ {$relPath} (copy failed)\n", FILE_APPEND);
                 }
             }
         }
