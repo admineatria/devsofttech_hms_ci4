@@ -1,10 +1,10 @@
 {
-  "version": "26.12.13.3",
-  "released_at": "2026-12-13 22:37:00",
-  "summary": "Fix User Management Reset Password (Set Temporary PIN) 500 Error",
+  "version": "26.12.13.4",
+  "released_at": "2026-12-13 22:42:00",
+  "summary": "Allow Billing & Front-Desk Roles to Access ABDM OPD Queue and Scan & Share",
   "highlights": [
-    "Fixed HTTP 500 error after setting a user's temporary 6-digit PIN in User Management",
-    "Unified UserManagement index view data in resetPasswordForm() and resetPassword()"
+    "Allowed Billing/Front-Desk permissions (billing.access, billing.opd.edit, billing.opd.pay, abdm.abha.create) on ABDM OPD Queue and Scan & Share lookup routes",
+    "Fixed User Management Reset Password (Set Temporary PIN) 500 error"
   ],
   "run_migrations": true,
   "clear_cache": true

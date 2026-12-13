@@ -779,11 +779,12 @@ $routes->get('Opd_prescription/opd_prescription_print/(:num)/(:num)', 'Opd_presc
 $routes->get('Opd_prescription/opd_prescription_print/(:num)/(:num)/(:num)', 'Opd_prescription::opd_prescription_print/$1/$2/$3');
 $routes->post('Opd_prescription/opd_prescription_save', 'Opd_prescription::opd_prescription_save');
 $abdmPermFilter = 'permission:abdm.access,abdm.taskboard.access,abdm.gateway.use';
-$routes->post('AbdmGateway/abha_validate', 'AbdmGateway::abhaValidate', ['filter' => $abdmPermFilter]);
-$routes->post('AbdmGateway/scan_share_lookup', 'AbdmGateway::scanShareLookup', ['filter' => $abdmPermFilter]);
-$routes->get('AbdmGateway/scan_share_lookup_status/(:num)', 'AbdmGateway::scanShareLookupStatus/$1', ['filter' => $abdmPermFilter]);
-$routes->get('AbdmGateway/scan_share_resolve_patient/(:num)', 'AbdmGateway::scanShareResolvePatient/$1', ['filter' => $abdmPermFilter]);
-$routes->post('AbdmGateway/scan_share_link_patient/(:num)', 'AbdmGateway::scanShareLinkPatient/$1', ['filter' => $abdmPermFilter]);
+$abdmFrontDeskPermFilter = 'permission:abdm.access,abdm.taskboard.access,abdm.gateway.use,abdm.abha.create,billing.access,billing.opd.edit,billing.opd.pay';
+$routes->post('AbdmGateway/abha_validate', 'AbdmGateway::abhaValidate', ['filter' => $abdmFrontDeskPermFilter]);
+$routes->post('AbdmGateway/scan_share_lookup', 'AbdmGateway::scanShareLookup', ['filter' => $abdmFrontDeskPermFilter]);
+$routes->get('AbdmGateway/scan_share_lookup_status/(:num)', 'AbdmGateway::scanShareLookupStatus/$1', ['filter' => $abdmFrontDeskPermFilter]);
+$routes->get('AbdmGateway/scan_share_resolve_patient/(:num)', 'AbdmGateway::scanShareResolvePatient/$1', ['filter' => $abdmFrontDeskPermFilter]);
+$routes->post('AbdmGateway/scan_share_link_patient/(:num)', 'AbdmGateway::scanShareLinkPatient/$1', ['filter' => $abdmFrontDeskPermFilter]);
 $routes->post('AbdmGateway/scan_share_lookup_result_callback', 'AbdmGateway::scanShareLookupResultCallback');
 $routes->post('AbdmGateway/consent_request', 'AbdmGateway::consentRequest', ['filter' => $abdmPermFilter]);
 $routes->post('AbdmGateway/consent_callback', 'AbdmGateway::consentCallback');
@@ -994,12 +995,12 @@ $routes->post('AbdmSync/replay_dead/(:num)', 'AbdmSync::replayDead/$1', ['filter
 $routes->post('AbdmSync/enqueue_patient', 'AbdmSync::enqueuePatient', ['filter' => $abdmPermFilter]);
 $routes->post('AbdmSync/enqueue_record', 'AbdmSync::enqueueRecord', ['filter' => $abdmPermFilter]);
 // OPD Queue (ABDM Scan & Share + Walk-in tokens)
-$routes->get('AbdmOpdQueue', 'AbdmOpdQueue::index', ['filter' => $abdmPermFilter]);
-$routes->get('AbdmOpdQueue/list', 'AbdmOpdQueue::list', ['filter' => $abdmPermFilter]);
-$routes->get('AbdmOpdQueue/fetch', 'AbdmOpdQueue::fetchQueue', ['filter' => $abdmPermFilter]);
-$routes->post('AbdmOpdQueue/token', 'AbdmOpdQueue::createToken', ['filter' => $abdmPermFilter]);
-$routes->post('AbdmOpdQueue/token_status/(:num)', 'AbdmOpdQueue::updateTokenStatus/$1', ['filter' => $abdmPermFilter]);
-$routes->post('AbdmOpdQueue/process_token/(:num)', 'AbdmOpdQueue::processScannedToken/$1', ['filter' => $abdmPermFilter]);
+$routes->get('AbdmOpdQueue', 'AbdmOpdQueue::index', ['filter' => $abdmFrontDeskPermFilter]);
+$routes->get('AbdmOpdQueue/list', 'AbdmOpdQueue::list', ['filter' => $abdmFrontDeskPermFilter]);
+$routes->get('AbdmOpdQueue/fetch', 'AbdmOpdQueue::fetchQueue', ['filter' => $abdmFrontDeskPermFilter]);
+$routes->post('AbdmOpdQueue/token', 'AbdmOpdQueue::createToken', ['filter' => $abdmFrontDeskPermFilter]);
+$routes->post('AbdmOpdQueue/token_status/(:num)', 'AbdmOpdQueue::updateTokenStatus/$1', ['filter' => $abdmFrontDeskPermFilter]);
+$routes->post('AbdmOpdQueue/process_token/(:num)', 'AbdmOpdQueue::processScannedToken/$1', ['filter' => $abdmFrontDeskPermFilter]);
 $routes->get('Opd_prescription/fhir_bundle/(:num)', 'Opd_prescription::fhir_bundle/$1');
 $routes->get('Opd_prescription/fhir_bundle/(:num)/(:num)', 'Opd_prescription::fhir_bundle/$1/$2');
 $routes->get('Opd_prescription/fhir_bundle_history/(:num)', 'Opd_prescription::fhir_bundle_history/$1');
