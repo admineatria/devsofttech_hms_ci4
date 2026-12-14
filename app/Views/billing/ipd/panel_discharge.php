@@ -312,6 +312,37 @@ $canManageIpdStatus = auth()->user()?->can('billing.ipd.status.manage') ?? false
                 });
             }
 
+            function submitIpdDiscount(slot, approvalUuid) {
+                var data = {
+                    amount: $('#dis_amount_' + slot).val(),
+                    remark: $('#dis_remark_' + slot).val()
+                };
+                if (approvalUuid) {
+                    data.approval_request_uuid = approvalUuid;
+                }
+
+                post('<?= site_url('billing/ipd/panel/' . $ipdId . '/discharge/discount') ?>/' + slot, data)
+                    .done(refreshDischargeTab)
+                    .fail(function(xhr) {
+                        var res = xhr.responseJSON || {};
+                        if (xhr.status === 409 && res.approval_required && typeof window.requestMobileApproval === 'function') {
+                            window.requestMobileApproval({
+                                action_type: res.action_type || 'ipd_bill_discount',
+                                reference_id: res.reference_id || '',
+                                approver_role: 'admin',
+                                summary: res.summary || 'IPD discount approval required',
+                                details: res.details || {},
+                                onApproved: function(requestUuid) {
+                                    submitIpdDiscount(slot, requestUuid);
+                                }
+                            });
+                            return;
+                        }
+                        var msg = res.message ? res.message : 'Unable to update discount';
+                        alert(msg);
+                    });
+            }
+
             $(document)
                 .off('click', '#tab_discharge_content .js-update-discount')
                 .on('click.ipdDischargeProcess', '#tab_discharge_content .js-update-discount', function() {
@@ -319,14 +350,7 @@ $canManageIpdStatus = auth()->user()?->can('billing.ipd.status.manage') ?? false
                 if (slot < 1 || slot > 3) {
                     return;
                 }
-
-                post('<?= site_url('billing/ipd/panel/' . $ipdId . '/discharge/discount') ?>/' + slot, {
-                    amount: $('#dis_amount_' + slot).val(),
-                    remark: $('#dis_remark_' + slot).val()
-                }).done(refreshDischargeTab).fail(function(xhr) {
-                    var msg = (xhr.responseJSON && xhr.responseJSON.message) ? xhr.responseJSON.message : 'Unable to update discount';
-                    alert(msg);
-                });
+                submitIpdDiscount(slot, '');
             });
 
             $(document)

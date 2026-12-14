@@ -137,6 +137,41 @@
                 </div>
             </div>
 
+            <!-- Section 3: Mobile App Notify (E-Atria HMS Notify) -->
+            <div class="mb-4">
+                <h6 class="fw-bold text-success text-uppercase border-bottom pb-2 mb-3">
+                    <i class="bi bi-phone-vibrate"></i> Mobile App Notify (E-Atria HMS Notify)
+                    <?php if (! empty($notify_synced_at)) : ?>
+                        <span class="badge bg-success-subtle text-success border border-success-subtle ms-2 fw-normal text-none" style="text-transform:none;">
+                            <i class="bi bi-cloud-check"></i> Synced <?= esc(date('d-M-Y H:i', strtotime((string) $notify_synced_at))) ?>
+                        </span>
+                    <?php endif ?>
+                </h6>
+                <div class="row g-3 align-items-center">
+                    <div class="col-md-5">
+                        <label class="form-label fw-semibold" for="notify_google_email">Google / Gmail ID</label>
+                        <input class="form-control" id="notify_google_email" name="notify_google_email" type="email" maxlength="191" placeholder="e.g. dr.sharma@gmail.com" value="<?= esc($formData['notify_google_email'] ?? ($notify_google_email ?? '')) ?>">
+                        <div class="form-text">Gmail signed into the E-Atria HMS Notify mobile app.</div>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label fw-semibold" for="notify_role">Notify Role</label>
+                        <?php $curNotifyRole = (string) ($formData['notify_role'] ?? ($notify_role ?? 'staff')); ?>
+                        <select class="form-select" id="notify_role" name="notify_role">
+                            <option value="admin" <?= $curNotifyRole === 'admin' ? 'selected' : '' ?>>Admin (Approver + Alerts)</option>
+                            <option value="doctor" <?= $curNotifyRole === 'doctor' ? 'selected' : '' ?>>Doctor</option>
+                            <option value="staff" <?= $curNotifyRole === 'staff' ? 'selected' : '' ?>>Staff</option>
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="form-check form-switch mt-3">
+                            <input class="form-check-input" id="notify_enabled" name="notify_enabled" type="checkbox" role="switch" value="1" <?= (int) ($formData['notify_enabled'] ?? ($notify_enabled ?? 0)) === 1 ? 'checked' : '' ?>>
+                            <label class="form-check-label fw-semibold" for="notify_enabled">Mobile Notifications Active</label>
+                            <div class="form-text">Syncs automatically to Bridge on save.</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
             <div class="d-flex gap-2 pt-3 border-top">
                 <button class="btn btn-primary px-4" type="submit">
                     <i class="bi bi-check2-circle"></i> Save Changes

@@ -1010,9 +1010,41 @@ class Ipd extends BaseController
         $fieldMap = $this->getIpdFieldMap();
         $amount = max(0, (float) ($this->request->getPost('amount') ?? 0));
         $remark = trim((string) ($this->request->getPost('remark') ?? ''));
+        $approvalUuid = trim((string) ($this->request->getPost('approval_request_uuid') ?? ''));
 
         $amountKey = $slot === 1 ? 'Discount' : 'Discount' . $slot;
         $remarkKey = $slot === 1 ? 'Discount_Remark' : 'Discount_Remark' . $slot;
+
+        // Mobile Admin Approval Gate for IPD discharge discounts above threshold
+        $notifySvc = new \App\Libraries\BridgeNotifyService();
+        $discountLimit = $notifySvc->getNumericSetting('MOBILE_APPROVAL_DISCOUNT_LIMIT', 500.0);
+        $refId = 'IPD-' . $ipdId . '-DISC' . $slot;
+        if ($amount > 0 && $amount > $discountLimit && $notifySvc->isConfigured() && $notifySvc->hasActiveApprover('admin')) {
+            if ($approvalUuid === '') {
+                return $this->response->setStatusCode(409)->setJSON([
+                    'update'            => 0,
+                    'approval_required' => true,
+                    'action_type'       => 'ipd_bill_discount',
+                    'reference_id'      => $refId,
+                    'summary'           => sprintf('IPD Discharge Discount of Rs. %.2f requested on IPD #%d (Slot %d)', $amount, $ipdId, $slot),
+                    'details'           => [
+                        'module'          => 'IPD Billing',
+                        'ipd_id'          => $ipdId,
+                        'discount_slot'   => $slot,
+                        'discount_amount' => $amount,
+                        'reason'          => $remark !== '' ? $remark : 'IPD discharge concession',
+                    ],
+                    'message'           => sprintf('Admin mobile approval is required for IPD discounts above Rs. %.2f.', $discountLimit),
+                ]);
+            }
+
+            if (! \App\Controllers\NotifyApprovalController::consumeApprovedRequest($approvalUuid, 'ipd_bill_discount', $refId)) {
+                return $this->response->setStatusCode(403)->setJSON([
+                    'update'  => 0,
+                    'message' => 'Approval is invalid, expired, rejected, or already used. Please request approval again.',
+                ]);
+            }
+        }
 
         $update = [];
         if (isset($fieldMap[$amountKey])) {

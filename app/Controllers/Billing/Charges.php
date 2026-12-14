@@ -898,8 +898,31 @@ class Charges extends BaseController
             return $this->response->setStatusCode(400)->setJSON(['update' => 0, 'error_text' => 'Invalid invoice ID']);
         }
 
+        $invoice = $this->db->table('invoice_master')->where('id', $invId)->get()->getRowArray();
+
         $this->db->table('invoice_master')->where('id', $invId)->delete();
         $this->db->table('invoice_item')->where('inv_master_id', $invId)->delete();
+
+        // Non-blocking admin security alert via Bridge relay
+        try {
+            $actor = function_exists('auth') && auth()->loggedIn() ? (string) (auth()->user()->username ?? 'Staff') : 'Staff';
+            $invCode = (string) (($invoice['invoice_code'] ?? '') ?: ('INV-' . $invId));
+            $netAmt = (float) ($invoice['net_amount'] ?? $invoice['total_amount'] ?? 0);
+            (new \App\Libraries\BridgeNotifyService())->sendAdminAlert(
+                'Invoice Deleted',
+                sprintf('User %s deleted invoice #%s (Rs. %.2f).', $actor, $invCode, $netAmt),
+                [
+                    'module'       => 'billing',
+                    'event'        => 'invoice_deleted',
+                    'invoice_id'   => $invId,
+                    'invoice_code' => $invCode,
+                    'amount'       => $netAmt,
+                    'actor'        => $actor,
+                ],
+                'high'
+            );
+        } catch (\Throwable $e) {
+        }
 
         return $this->response->setJSON(['update' => 1]);
     }
@@ -911,8 +934,9 @@ class Charges extends BaseController
         }
 
         $invId = (int) $this->request->getPost('inv_id');
-        $discountDesc = (string) $this->request->getPost('discount_desc');
-        $discountAmount = (float) $this->request->getPost('discount_amount');
+        $discountDesc = trim((string) $this->request->getPost('discount_desc'));
+        $discountAmount = max(0.0, (float) $this->request->getPost('discount_amount'));
+        $approvalUuid = trim((string) $this->request->getPost('approval_request_uuid'));
 
         if ($invId <= 0) {
             return $this->response->setStatusCode(400)->setJSON(['update' => 0, 'error_text' => 'Invalid invoice ID']);
@@ -924,6 +948,53 @@ class Charges extends BaseController
         }
 
         $totalAmount = (float) ($row['total_amount'] ?? 0);
+        $existingDiscount = (float) ($row['discount_amount'] ?? 0);
+        $invCode = trim((string) (($row['invoice_code'] ?? '') ?: ('INV-' . $invId)));
+
+        // Mobile Admin Approval Gate for discounts exceeding configured threshold
+        $notifySvc = new \App\Libraries\BridgeNotifyService();
+        $discountLimit = $notifySvc->getNumericSetting('MOBILE_APPROVAL_DISCOUNT_LIMIT', 500.0);
+        $requiresApproval = $discountAmount > 0
+            && $discountAmount > $discountLimit
+            && abs($discountAmount - $existingDiscount) > 0.009
+            && $notifySvc->isConfigured()
+            && $notifySvc->hasActiveApprover('admin');
+
+        if ($requiresApproval) {
+            if ($approvalUuid === '') {
+                $pct = $totalAmount > 0 ? round(($discountAmount / $totalAmount) * 100, 1) : 0;
+                return $this->response->setStatusCode(409)->setJSON([
+                    'update'            => 0,
+                    'approval_required' => true,
+                    'action_type'       => 'bill_discount',
+                    'reference_id'      => $invCode,
+                    'summary'           => sprintf(
+                        'Rs. %.2f (%s%%) discount requested on Bill #%s (Total: Rs. %.2f)',
+                        $discountAmount,
+                        $pct,
+                        $invCode,
+                        $totalAmount
+                    ),
+                    'details'           => [
+                        'module'          => 'Billing',
+                        'invoice_id'      => $invId,
+                        'invoice_code'    => $invCode,
+                        'bill_amount'     => $totalAmount,
+                        'discount_amount' => $discountAmount,
+                        'reason'          => $discountDesc !== '' ? $discountDesc : 'Bill concession',
+                    ],
+                    'error_text'        => sprintf('Admin mobile approval is required for discounts above Rs. %.2f.', $discountLimit),
+                ]);
+            }
+
+            if (! \App\Controllers\NotifyApprovalController::consumeApprovedRequest($approvalUuid, 'bill_discount', $invCode)) {
+                return $this->response->setStatusCode(403)->setJSON([
+                    'update'     => 0,
+                    'error_text' => 'Approval is invalid, expired, rejected, or already used. Please request approval again.',
+                ]);
+            }
+        }
+
         $netAmount = $totalAmount - $discountAmount;
 
         $updated = (bool) $this->db->table('invoice_master')
@@ -933,6 +1004,17 @@ class Charges extends BaseController
                 'discount_amount' => $discountAmount,
                 'net_amount' => $netAmount,
             ]);
+
+        if ($updated) {
+            $this->auditClinicalUpdate('billing_charges', 'discount_update', $invId, [
+                'discount_amount' => $existingDiscount,
+            ], [
+                'discount_amount'       => $discountAmount,
+                'discount_desc'         => $discountDesc,
+                'net_amount'            => $netAmount,
+                'approval_request_uuid' => $approvalUuid !== '' ? $approvalUuid : null,
+            ]);
+        }
 
         return $this->response->setJSON([
             'update' => $updated ? 1 : 0,
@@ -981,6 +1063,30 @@ class Charges extends BaseController
             'payment_id' => 0,
             'invoice_status' => 2,
         ]);
+
+        // Non-blocking admin alert on invoice cancellation / refund initiation
+        try {
+            $actor = function_exists('auth') && auth()->loggedIn() ? (string) (auth()->user()->username ?? 'Staff') : 'Staff';
+            $invCode = (string) (($invoice['invoice_code'] ?? '') ?: ('INV-' . $invId));
+            $title = $paidAmount > 0 ? 'Invoice Cancelled & Refund Initiated' : 'Invoice Cancelled';
+            $body = $paidAmount > 0
+                ? sprintf('User %s cancelled invoice #%s and initiated refund of Rs. %.2f.', $actor, $invCode, $paidAmount)
+                : sprintf('User %s cancelled invoice #%s.', $actor, $invCode);
+            (new \App\Libraries\BridgeNotifyService())->sendAdminAlert(
+                $title,
+                $body,
+                [
+                    'module'        => 'billing',
+                    'event'         => 'invoice_cancelled',
+                    'invoice_id'    => $invId,
+                    'invoice_code'  => $invCode,
+                    'refund_amount' => $paidAmount,
+                    'actor'         => $actor,
+                ],
+                'high'
+            );
+        } catch (\Throwable $e) {
+        }
 
         return $this->response->setJSON(['update' => 1]);
     }

@@ -1,12 +1,13 @@
 {
-  "version": "26.12.14.4",
-  "released_at": "2026-12-14 11:09:00",
-  "summary": "Granular Pharmacy Sub-Module Permissions (Sales, Store/PO/GRN, Reports, Masters)",
+  "version": "26.12.15.1",
+  "released_at": "2026-12-15 01:55:00",
+  "summary": "E-Atria HMS Mobile App Notify & Permission Approval Relay Integration",
   "highlights": [
-    "Added 4 granular Pharmacy sub-module permissions: pharmacy.sale.access, pharmacy.store.manage, pharmacy.reports.view, and pharmacy.master.manage",
-    "Gated Medical Store dashboard buttons and Medical/MedicalProcurement controller entrypoints per sub-permission while keeping Pharmacy Admin (pharmacy.*) with full Pharmacy-only access",
-    "Scoped pharmacy.invoice.admin override strictly to pharmacy.invoice.* controls (no longer bypasses pharmacy.purchase.status-update)"
+    "Added BridgeNotifyService relaying notifications and permission approvals through abdm-bridge.e-atria.in using existing hospital Bridge API key and HFR ID (zero Firebase secrets in HMIS)",
+    "Added Admin -> User Management -> Mobile App Notify screen to link staff Gmail IDs, sync roles (admin/doctor/staff), send test notifications, and test approval flows",
+    "Added NotifyApprovalController, single-use hmis_approval_logs table, and global Bootstrap 5 mobile approval modal with live 3s status polling and 6-digit OTP fallback",
+    "Wired server-enforced mobile approval gates on Charge Billing and IPD Discharge discounts above threshold, plus non-blocking admin security alerts on invoice deletion, cancellation/refunds, and login rate-limit breaches"
   ],
-  "run_migrations": false,
+  "run_migrations": true,
   "clear_cache": true
 }

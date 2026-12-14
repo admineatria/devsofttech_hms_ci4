@@ -92,6 +92,23 @@ class LoginThrottleFilter implements FilterInterface
                 "[WASA-CWE-307] Authentication rate limit exceeded. IP: {$ip}, Path: {$uri}, Retry-After: {$retryAfter}s"
             );
 
+            // Non-blocking admin alert via abdm-bridge.e-atria.in relay
+            try {
+                (new \App\Libraries\BridgeNotifyService(3))->sendAdminAlert(
+                    'Failed Login Rate Limit Exceeded',
+                    "Repeated failed login attempts detected from IP {$ip} on /{$uri} (throttled for {$retryAfter}s).",
+                    [
+                        'module'      => 'auth_security',
+                        'event'       => 'login_rate_limit',
+                        'ip_address'  => $ip,
+                        'path'        => $uri,
+                        'retry_after' => $retryAfter,
+                    ],
+                    'high'
+                );
+            } catch (\Throwable $e) {
+            }
+
             /** @var ResponseInterface $response */
             $response = service('response');
             $response->setStatusCode(429, 'Too Many Requests');

@@ -349,18 +349,50 @@
 <?php endif; ?>
 <script>
 $(document).ready(function(){
-  $('#btn_update_ded').click(function(){
+  function submitChargeDiscount(approvalUuid) {
     var csrf_value = $('input[name="<?= csrf_token() ?>"]').first().val() || '<?= csrf_hash() ?>';
-    $.post('<?= base_url('billing/charges/update-discount') ?>', {
+    var payload = {
       "inv_id": $('#invoice_id').val(),
       "discount_desc": $('#input_dis_desc').val(),
       "discount_amount": $('#input_dis_amt').val(),
       "<?= csrf_token() ?>": csrf_value
-    }, function(data){
+    };
+    if (approvalUuid) {
+      payload.approval_request_uuid = approvalUuid;
+    }
+
+    $.ajax({
+      url: '<?= base_url('billing/charges/update-discount') ?>',
+      method: 'POST',
+      dataType: 'json',
+      data: payload
+    }).done(function(data){
       if (data && data.update) {
         load_form('<?= base_url('billing/charges/show') ?>/' + $('#invoice_id').val());
+      } else if (data && data.error_text) {
+        alert(data.error_text);
       }
+    }).fail(function(xhr){
+      var res = xhr.responseJSON || {};
+      if (xhr.status === 409 && res.approval_required && typeof window.requestMobileApproval === 'function') {
+        window.requestMobileApproval({
+          action_type: res.action_type || 'bill_discount',
+          reference_id: res.reference_id || '',
+          approver_role: 'admin',
+          summary: res.summary || 'Discount approval required',
+          details: res.details || {},
+          onApproved: function(requestUuid) {
+            submitChargeDiscount(requestUuid);
+          }
+        });
+        return;
+      }
+      alert(res.error_text || 'Unable to update discount.');
     });
+  }
+
+  $('#btn_update_ded').click(function(){
+    submitChargeDiscount('');
   });
 });
 

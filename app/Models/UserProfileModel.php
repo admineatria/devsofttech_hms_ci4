@@ -22,6 +22,10 @@ class UserProfileModel extends Model
         'designation',
         'employee_code',
         'avatar',
+        'notify_google_email',
+        'notify_role',
+        'notify_enabled',
+        'notify_synced_at',
         'created_at',
         'updated_at',
     ];
@@ -65,7 +69,59 @@ class UserProfileModel extends Model
         if (isset($data['avatar'])) {
             $fields['avatar'] = trim((string) $data['avatar']);
         }
+        if (array_key_exists('notify_google_email', $data)) {
+            $emailVal = trim((string) ($data['notify_google_email'] ?? ''));
+            $fields['notify_google_email'] = $emailVal !== '' ? strtolower($emailVal) : null;
+        }
+        if (array_key_exists('notify_role', $data)) {
+            $roleVal = strtolower(trim((string) ($data['notify_role'] ?? 'staff')));
+            $fields['notify_role'] = in_array($roleVal, ['admin', 'doctor', 'staff'], true) ? $roleVal : 'staff';
+        }
+        if (array_key_exists('notify_enabled', $data)) {
+            $fields['notify_enabled'] = ! empty($data['notify_enabled']) ? 1 : 0;
+        }
+        if (array_key_exists('notify_synced_at', $data)) {
+            $fields['notify_synced_at'] = $data['notify_synced_at'] ?: null;
+        }
 
+        if ($existing) {
+            return (bool) $this->update($existing['id'], $fields);
+        }
+
+        $fields['user_id'] = $userId;
+        return (bool) $this->insert($fields);
+    }
+
+    /**
+     * Save or update only mobile notification settings for a user without clobbering profile fields.
+     */
+    public function saveNotifySettings(int $userId, array $data): bool
+    {
+        if ($userId <= 0 || ! $this->db->fieldExists('notify_google_email', $this->table)) {
+            return false;
+        }
+
+        $fields = [];
+        if (array_key_exists('notify_google_email', $data)) {
+            $emailVal = trim((string) ($data['notify_google_email'] ?? ''));
+            $fields['notify_google_email'] = $emailVal !== '' ? strtolower($emailVal) : null;
+        }
+        if (array_key_exists('notify_role', $data)) {
+            $roleVal = strtolower(trim((string) ($data['notify_role'] ?? 'staff')));
+            $fields['notify_role'] = in_array($roleVal, ['admin', 'doctor', 'staff'], true) ? $roleVal : 'staff';
+        }
+        if (array_key_exists('notify_enabled', $data)) {
+            $fields['notify_enabled'] = ! empty($data['notify_enabled']) ? 1 : 0;
+        }
+        if (array_key_exists('notify_synced_at', $data)) {
+            $fields['notify_synced_at'] = $data['notify_synced_at'] ?: null;
+        }
+
+        if ($fields === []) {
+            return true;
+        }
+
+        $existing = $this->where('user_id', $userId)->first();
         if ($existing) {
             return (bool) $this->update($existing['id'], $fields);
         }
@@ -91,6 +147,8 @@ class UserProfileModel extends Model
      */
     public function getUsersList(array $filters = []): array
     {
+        $hasNotifyCols = $this->db->fieldExists('notify_google_email', 'user_profiles');
+
         $builder = $this->db->table('users u')
             ->select('u.id, u.username, u.active, u.status, u.created_at, u.deleted_at')
             ->select('p.full_name, p.phone_no, p.doctor_id, p.nurse_id, p.department, p.designation, p.employee_code, p.avatar')
@@ -102,6 +160,10 @@ class UserProfileModel extends Model
             ->join('auth_identities ai', 'ai.user_id = u.id AND ai.type = "email_password"', 'left')
             ->join('doctor_master d', 'd.id = p.doctor_id', 'left')
             ->join('nurse_master n', 'n.id = p.nurse_id', 'left');
+
+        if ($hasNotifyCols) {
+            $builder->select('p.notify_google_email, p.notify_role, p.notify_enabled, p.notify_synced_at');
+        }
 
         // By default show non-deleted users
         if (! empty($filters['include_deleted'])) {

@@ -992,6 +992,7 @@
             }, true);
         })();
     </script>
+    <?= $this->include('partials/mobile_approval_modal') ?>
 </body>
 
 </html>

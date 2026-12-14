@@ -1464,6 +1464,11 @@ $routes->post('OcasePathLap/confirm_payment', 'OcasePathLap::confirm_payment');
 $routes->get('OcasePathLap/invoice_print/(:num)', 'OcasePathLap::invoice_print/$1');
 $routes->get('OcasePathLap/addPathTest/(:num)/(:num)', 'Billing\\CaseMaster::addPathTest/$1');
 
+// Mobile App Notification & Permission Approval Relay Endpoints (abdm-bridge.e-atria.in)
+$routes->post('notify-approval/request', 'NotifyApprovalController::request', ['filter' => ['session', 'csrf']]);
+$routes->get('notify-approval/status/(:segment)', 'NotifyApprovalController::status/$1', ['filter' => 'session']);
+$routes->post('notify-approval/verify-otp/(:segment)', 'NotifyApprovalController::verifyOtp/$1', ['filter' => ['session', 'csrf']]);
+
 $routes->group('setting', static function($routes) {
     $settingsAdminFilter = 'permission:admin.access,admin.settings';
     $settingsBedFilter = 'permission:settings.bed_status.view,admin.settings,admin.access';
@@ -1483,6 +1488,9 @@ $routes->group('setting', static function($routes) {
     $routes->post('admin/user-management/delete/(:num)', 'Setting\\UserManagement::delete/$1', ['filter' => ['permission:users.delete,users.manage-admins', 'csrf']]);
     $routes->post('admin/user-management/toggle-status/(:num)', 'Setting\\UserManagement::toggleStatus/$1', ['filter' => ['permission:users.edit,users.manage-admins', 'csrf']]);
     $routes->post('admin/user-management/toggle-idle-logoff/(:num)', 'Setting\\UserManagement::toggleIdleLogoff/$1', ['filter' => ['permission:users.edit,users.manage-admins', 'csrf']]);
+    $routes->get('admin/user-management/mobile-notify', 'Setting\\UserManagement::mobileNotify', ['filter' => $settingsAdminFilter]);
+    $routes->post('admin/user-management/mobile-notify/save/(:num)', 'Setting\\UserManagement::saveMobileNotify/$1', ['filter' => ['permission:users.edit,users.manage-admins', 'csrf']]);
+    $routes->post('admin/user-management/mobile-notify/test/(:num)', 'Setting\\UserManagement::sendTestMobileNotify/$1', ['filter' => ['permission:users.edit,users.manage-admins', 'csrf']]);
     $routes->get('admin/roles', 'Setting\\RoleManagement::index', ['filter' => 'permission:users.manage-admins']);
     $routes->get('admin/roles/new', 'Setting\\RoleManagement::create', ['filter' => 'permission:users.manage-admins']);
     $routes->post('admin/roles', 'Setting\\RoleManagement::store', ['filter' => ['permission:users.manage-admins', 'csrf']]);

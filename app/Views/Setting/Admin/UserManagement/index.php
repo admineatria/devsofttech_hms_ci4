@@ -8,6 +8,9 @@
 
             <?php $canManageAdmins = $can_manage_admins ?? (function_exists('auth') && auth()->loggedIn() && auth()->user()->can('users.manage-admins')); ?>
             <div class="card-tools ms-auto d-flex align-items-center gap-2 flex-wrap">
+                <button class="btn btn-outline-success" type="button" onclick="load_form_div('<?= base_url('setting/admin/user-management/mobile-notify') ?>','maindiv','Mobile App Notify');">
+                    <i class="bi bi-bell-fill"></i> Mobile App Notify
+                </button>
                 <button class="btn btn-outline-info" type="button" onclick="load_form_div('<?= base_url('setting/admin/user-management/sessions') ?>','maindiv','Active Sessions');">
                     <i class="bi bi-broadcast"></i> Active Sessions
                 </button>

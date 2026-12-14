@@ -3,6 +3,7 @@
 namespace App\Controllers\Setting;
 
 use App\Controllers\BaseController;
+use App\Libraries\BridgeNotifyService;
 use App\Libraries\PermissionCatalog;
 use App\Libraries\UserSessionRegistry;
 use App\Models\UserProfileModel;
@@ -297,6 +298,10 @@ class UserManagement extends BaseController
             'department'          => trim((string) ($profile['department'] ?? '')),
             'designation'         => trim((string) ($profile['designation'] ?? '')),
             'employee_code'       => trim((string) ($profile['employee_code'] ?? '')),
+            'notify_google_email' => trim((string) ($profile['notify_google_email'] ?? '')),
+            'notify_role'         => trim((string) ($profile['notify_role'] ?? 'staff')),
+            'notify_enabled'      => (int) ($profile['notify_enabled'] ?? 0),
+            'notify_synced_at'    => (string) ($profile['notify_synced_at'] ?? ''),
             'idle_logoff_enabled' => $idleLogoffEnabled === '0' ? 0 : 1,
             'roles'               => $this->availableRoles(),
             'current_role'        => (string) (($user->getGroups() ?? [])[0] ?? ''),
@@ -336,6 +341,12 @@ class UserManagement extends BaseController
         $department = trim((string) $this->request->getPost('department'));
         $designation = trim((string) $this->request->getPost('designation'));
         $employeeCode = trim((string) $this->request->getPost('employee_code'));
+        $notifyGoogleEmail = strtolower(trim((string) $this->request->getPost('notify_google_email')));
+        $notifyRole = strtolower(trim((string) ($this->request->getPost('notify_role') ?: 'staff')));
+        if (! in_array($notifyRole, ['admin', 'doctor', 'staff'], true)) {
+            $notifyRole = 'staff';
+        }
+        $notifyEnabled = $this->request->getPost('notify_enabled') ? 1 : 0;
         $password = (string) $this->request->getPost('password');
         $active = $this->request->getPost('active') ? 1 : 0;
         $role = strtolower(trim((string) $this->request->getPost('role')));
@@ -358,6 +369,9 @@ class UserManagement extends BaseController
         }
         if ($phoneNo !== '' && preg_match('/^[0-9+\-()\s]{7,20}$/', $phoneNo) !== 1) {
             $errors['phone_no'] = 'Phone format is invalid.';
+        }
+        if ($notifyGoogleEmail !== '' && ! filter_var($notifyGoogleEmail, FILTER_VALIDATE_EMAIL)) {
+            $errors['notify_google_email'] = 'Mobile Notify Google / Gmail ID must be a valid email address.';
         }
         if ($password !== '' && strlen($password) < 8) {
             $errors['password'] = 'Password must be at least 8 characters.';
@@ -448,6 +462,30 @@ class UserManagement extends BaseController
             'employee_code' => $employeeCode,
         ]);
 
+        $syncNote = '';
+        if ($this->db->fieldExists('notify_google_email', 'user_profiles')) {
+            $notifyUpdate = [
+                'notify_google_email' => $notifyGoogleEmail !== '' ? $notifyGoogleEmail : null,
+                'notify_role'         => $notifyRole,
+                'notify_enabled'      => $notifyGoogleEmail !== '' ? $notifyEnabled : 0,
+            ];
+
+            if ($notifyGoogleEmail !== '') {
+                $notifySvc = new BridgeNotifyService();
+                $hmisUserCode = $employeeCode !== '' ? $employeeCode : ($username !== '' ? $username : 'USER_' . $userId);
+                $displayName = $personName !== '' ? $personName : $username;
+                $syncRes = $notifySvc->linkUser($hmisUserCode, $displayName, $notifyGoogleEmail, $notifyRole, (bool) $notifyEnabled);
+                if (($syncRes['ok'] ?? false) === true) {
+                    $notifyUpdate['notify_synced_at'] = date('Y-m-d H:i:s');
+                    $syncNote = ' Mobile Notify synced to Bridge.';
+                } else {
+                    $syncNote = ' Mobile Notify saved locally (Bridge sync pending: ' . ($syncRes['message'] ?? 'unreachable') . ').';
+                }
+            }
+
+            $profileModel->saveNotifySettings($userId, $notifyUpdate);
+        }
+
         $this->syncIdentityMeta($userId, $personName, $phoneNo);
 
         // Save per-user Idle Auto Log-off preference (1 = enabled, 0 = disabled)
@@ -477,7 +515,7 @@ class UserManagement extends BaseController
             'roles'             => $this->availableRoles(),
             'idle_logoff_map'   => $this->idleLogoffMap(),
             'can_manage_admins' => $this->canManageAdmins(),
-            'message'           => 'User updated successfully.',
+            'message'           => 'User updated successfully.' . $syncNote,
         ]);
     }
 
@@ -924,6 +962,163 @@ class UserManagement extends BaseController
             'message'    => $newActive === 1 ? 'User activated successfully.' : 'User deactivated and active session revoked.',
             'csrfName'   => csrf_token(),
             'csrfHash'   => csrf_hash(),
+        ]);
+    }
+
+    /**
+     * Admin UI: Link Staff Gmail to E-Atria HMS Notify Mobile App.
+     */
+    public function mobileNotify(): string
+    {
+        $profileModel = $this->profileModel();
+        $users = $profileModel->getUsersList(['active' => '1']);
+        $notifySvc = new BridgeNotifyService();
+
+        return view('Setting/Admin/UserManagement/mobile_notify', [
+            'users'         => $users,
+            'bridge_config' => $notifySvc->getConfigurationSummary(),
+        ]);
+    }
+
+    /**
+     * AJAX: Save a staff member's mobile notification settings locally and sync to abdm-bridge.e-atria.in.
+     */
+    public function saveMobileNotify(int $userId)
+    {
+        $userModel = model(UserModel::class);
+        $user = $userModel->withGroups()->find($userId);
+        if ($user === null) {
+            return $this->response->setStatusCode(404)->setJSON([
+                'ok'       => false,
+                'message'  => 'User not found.',
+                'csrfName' => csrf_token(),
+                'csrfHash' => csrf_hash(),
+            ]);
+        }
+
+        if ($this->isPrivilegedUser($user) && ! $this->canManageAdmins()) {
+            return $this->response->setStatusCode(403)->setJSON([
+                'ok'       => false,
+                'message'  => 'You cannot modify an administrator account.',
+                'csrfName' => csrf_token(),
+                'csrfHash' => csrf_hash(),
+            ]);
+        }
+
+        $googleEmail = strtolower(trim((string) $this->request->getPost('notify_google_email')));
+        $notifyRole = strtolower(trim((string) ($this->request->getPost('notify_role') ?: 'staff')));
+        if (! in_array($notifyRole, ['admin', 'doctor', 'staff'], true)) {
+            $notifyRole = 'staff';
+        }
+        $isActive = (int) ($this->request->getPost('notify_enabled') ?? 0) === 1;
+
+        if ($googleEmail === '' || ! filter_var($googleEmail, FILTER_VALIDATE_EMAIL)) {
+            return $this->response->setStatusCode(422)->setJSON([
+                'ok'       => false,
+                'message'  => 'Please enter a valid Google / Gmail address.',
+                'csrfName' => csrf_token(),
+                'csrfHash' => csrf_hash(),
+            ]);
+        }
+
+        $profileModel = $this->profileModel();
+        $profile = $profileModel->getProfile($userId) ?? [];
+        $hmisUserCode = trim((string) ($profile['employee_code'] ?? ''));
+        if ($hmisUserCode === '') {
+            $hmisUserCode = trim((string) ($user->username ?? '')) ?: ('USER_' . $userId);
+        }
+        $displayName = trim((string) ($profile['full_name'] ?? ''));
+        if ($displayName === '') {
+            $displayName = trim((string) ($user->username ?? ('User ' . $userId)));
+        }
+
+        $notifySvc = new BridgeNotifyService();
+        $bridgeRes = $notifySvc->linkUser($hmisUserCode, $displayName, $googleEmail, $notifyRole, $isActive);
+        $synced = ($bridgeRes['ok'] ?? false) === true;
+        $syncedAt = $synced ? date('Y-m-d H:i:s') : ($profile['notify_synced_at'] ?? null);
+
+        $profileModel->saveNotifySettings($userId, [
+            'notify_google_email' => $googleEmail,
+            'notify_role'         => $notifyRole,
+            'notify_enabled'      => $isActive ? 1 : 0,
+            'notify_synced_at'    => $syncedAt,
+        ]);
+
+        $this->auditClinicalUpdate('user_management', 'mobile_notify_link', $userId, null, [
+            'hmis_user_id' => $hmisUserCode,
+            'google_email' => $googleEmail,
+            'notify_role'  => $notifyRole,
+            'is_active'    => $isActive,
+            'synced'       => $synced,
+        ]);
+
+        return $this->response->setJSON([
+            'ok'        => true,
+            'synced'    => $synced,
+            'synced_at' => $syncedAt,
+            'message'   => $synced
+                ? 'Saved and synced with abdm-bridge.e-atria.in.'
+                : 'Saved locally, but Bridge sync failed: ' . ($bridgeRes['message'] ?? 'Unknown error'),
+            'csrfName'  => csrf_token(),
+            'csrfHash'  => csrf_hash(),
+        ]);
+    }
+
+    /**
+     * AJAX: Send a high-priority test notification to a linked staff user via abdm-bridge.e-atria.in.
+     */
+    public function sendTestMobileNotify(int $userId)
+    {
+        $userModel = model(UserModel::class);
+        $user = $userModel->find($userId);
+        if ($user === null) {
+            return $this->response->setStatusCode(404)->setJSON([
+                'ok'       => false,
+                'message'  => 'User not found.',
+                'csrfName' => csrf_token(),
+                'csrfHash' => csrf_hash(),
+            ]);
+        }
+
+        $profile = $this->profileModel()->getProfile($userId) ?? [];
+        $googleEmail = strtolower(trim((string) ($profile['notify_google_email'] ?? '')));
+        if ($googleEmail === '') {
+            return $this->response->setStatusCode(422)->setJSON([
+                'ok'       => false,
+                'message'  => 'Save a Google / Gmail ID for this user before sending a test notification.',
+                'csrfName' => csrf_token(),
+                'csrfHash' => csrf_hash(),
+            ]);
+        }
+
+        $hospitalName = defined('H_Name') && H_Name !== '' ? (string) H_Name : 'Hospital HMIS';
+        $actor = function_exists('auth') && auth()->loggedIn()
+            ? (string) (auth()->user()->username ?? 'Admin')
+            : 'Admin';
+
+        $notifySvc = new BridgeNotifyService();
+        $res = $notifySvc->sendNotification([
+            'google_email'       => $googleEmail,
+            'category'           => 'alert',
+            'priority'           => 'high',
+            'title'              => 'Test Notification — ' . $hospitalName,
+            'body'               => 'Hello! This is a test push from ' . $hospitalName . ' triggered by ' . $actor . ' at ' . date('d-M-Y H:i') . '.',
+            'payload'            => [
+                'module'       => 'user_management',
+                'event'        => 'test_notification',
+                'hmis_user_id' => (string) ($profile['employee_code'] ?: ($user->username ?? $userId)),
+            ],
+            'expires_in_seconds' => 3600,
+        ]);
+
+        return $this->response->setStatusCode(($res['ok'] ?? false) ? 200 : 502)->setJSON([
+            'ok'       => (bool) ($res['ok'] ?? false),
+            'message'  => ($res['ok'] ?? false)
+                ? 'Test notification sent to ' . $googleEmail . '.'
+                : 'Bridge delivery failed: ' . ($res['message'] ?? 'Unknown error'),
+            'data'     => $res['data'] ?? null,
+            'csrfName' => csrf_token(),
+            'csrfHash' => csrf_hash(),
         ]);
     }
 }
