@@ -1,3 +1,12 @@
+<?php
+$pharmUser = function_exists('auth') ? auth()->user() : null;
+$pharmIsAdmin = $pharmUser && method_exists($pharmUser, 'inGroup') && $pharmUser->inGroup('superadmin', 'admin', 'developer');
+$canPharmSale = $pharmIsAdmin || ($pharmUser && method_exists($pharmUser, 'can') && ($pharmUser->can('pharmacy.sale.access') || $pharmUser->can('pharmacy.*')));
+$canPharmStore = $pharmIsAdmin || ($pharmUser && method_exists($pharmUser, 'can') && ($pharmUser->can('pharmacy.store.manage') || $pharmUser->can('pharmacy.*')));
+$canPharmReports = $pharmIsAdmin || ($pharmUser && method_exists($pharmUser, 'can') && ($pharmUser->can('pharmacy.reports.view') || $pharmUser->can('pharmacy.*')));
+$canPharmMaster = $pharmIsAdmin || ($pharmUser && method_exists($pharmUser, 'can') && ($pharmUser->can('pharmacy.master.manage') || $pharmUser->can('pharmacy.*')));
+$hasAnyPharmSection = $canPharmSale || $canPharmStore || $canPharmReports || $canPharmMaster;
+?>
 <div class="pagetitle d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2 pb-2 border-bottom">
     <div class="d-flex align-items-center gap-2">
         <h4 class="mb-0 text-primary fw-bold">
@@ -7,7 +16,7 @@
 
     <!-- Right-aligned Actions & Dropdowns -->
     <div class="d-flex align-items-center flex-wrap gap-2">
-        
+        <?php if ($canPharmSale) { ?>
         <!-- Individual Frequent Sales & Billing Buttons -->
         <a class="btn btn-outline-primary btn-sm shadow-sm" href="javascript:load_form_div('<?= base_url('Medical/search_customer') ?>','medical-main','OPD Search Panel :Pharmacy');" title="Quick OPD Medicine Dispensing">
             <i class="bi bi-cart"></i> OPD Sale
@@ -21,7 +30,9 @@
         <a class="btn btn-outline-primary btn-sm shadow-sm" href="javascript:load_form_div('<?= base_url('Medical/list_org') ?>','medical-main','OrgCr. List :Pharmacy');" title="Corporate / TPA Organization Credit">
             <i class="bi bi-building"></i> Org. Credit Invoice
         </a>
+        <?php } ?>
 
+        <?php if ($canPharmStore) { ?>
         <!-- Store & Procurement Group -->
         <div class="btn-group">
             <button type="button" class="btn btn-outline-info btn-sm dropdown-toggle shadow-sm text-dark" data-bs-toggle="dropdown" aria-expanded="false">
@@ -63,7 +74,9 @@
                 </li>
             </ul>
         </div>
+        <?php } ?>
 
+        <?php if ($canPharmReports) { ?>
         <!-- Reports & Finance Group -->
         <div class="btn-group">
             <button type="button" class="btn btn-outline-success btn-sm dropdown-toggle shadow-sm" data-bs-toggle="dropdown" aria-expanded="false">
@@ -95,15 +108,23 @@
                 </li>
             </ul>
         </div>
+        <?php } ?>
 
+        <?php if ($canPharmMaster) { ?>
         <!-- Master Button -->
         <a class="btn btn-outline-secondary btn-sm shadow-sm" href="javascript:load_form_div('<?= base_url('Medical/master') ?>','medical-main','Master :Pharmacy');" title="Drug &amp; Pharmacy Masters">
             <i class="bi bi-sliders"></i> Master
         </a>
-
+        <?php } ?>
     </div>
 </div>
 
 <section class="section">
-    <div id="medical-main" class="pt-1" style="min-height: calc(100vh - 160px);"></div>
+    <div id="medical-main" class="pt-1" style="min-height: calc(100vh - 160px);">
+        <?php if (! $hasAnyPharmSection) { ?>
+            <div class="alert alert-info m-3">
+                You have Pharmacy module access, but no Pharmacy sub-section permissions (Sales, Store &amp; Orders, Reports, or Master) are assigned to your role yet. Ask an administrator to grant the required Pharmacy permissions in Role Master.
+            </div>
+        <?php } ?>
+    </div>
 </section>

@@ -95,7 +95,7 @@ class MedicalProcurement extends BaseController
 
         $allowed = false;
         if ($user && method_exists($user, 'can')) {
-            $allowed = $user->can('pharmacy.access')
+            $allowed = $user->can('pharmacy.store.manage')
                 || $user->can('pharmacy.*')
                 || $user->can('pharmacy.purchase.status-update');
         }

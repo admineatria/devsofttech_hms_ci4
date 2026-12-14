@@ -34,6 +34,10 @@
                         || $authUser->can('doctor_work.appointment.view')
                         || $authUser->can('doctor_work.*');
                     $hdrCanPharmacy = $authUser->can('pharmacy.access')
+                        || $authUser->can('pharmacy.sale.access')
+                        || $authUser->can('pharmacy.store.manage')
+                        || $authUser->can('pharmacy.reports.view')
+                        || $authUser->can('pharmacy.master.manage')
                         || $authUser->can('pharmacy.*');
                     $hdrCanManageSessions = $authUser->can('users.edit')
                         || $authUser->can('users.manage-admins')

@@ -16,27 +16,40 @@ class Medical extends BaseController
         $this->db = \Config\Database::connect();
     }
 
-    private function ensurePharmacyAccess()
+    private function ensurePharmacyAccess(?string $subPermission = null)
     {
         $user = service('auth')->user();
 
-        $allowed = false;
-        if ($user && method_exists($user, 'can')) {
-            $allowed = $user->can('pharmacy.access')
-                || $user->can('pharmacy.*');
+        $isAdmin = $user && method_exists($user, 'inGroup') && $user->inGroup('superadmin', 'admin', 'developer');
+        if ($isAdmin) {
+            return null;
         }
 
-        if (! $allowed && $user && method_exists($user, 'inGroup')) {
-            $allowed = $user->inGroup('superadmin', 'admin', 'developer');
+        $allowed = false;
+        if ($user && method_exists($user, 'can')) {
+            if ($subPermission !== null) {
+                $allowed = $user->can($subPermission) || $user->can('pharmacy.*');
+            } else {
+                $allowed = $user->can('pharmacy.access')
+                    || $user->can('pharmacy.sale.access')
+                    || $user->can('pharmacy.store.manage')
+                    || $user->can('pharmacy.reports.view')
+                    || $user->can('pharmacy.master.manage')
+                    || $user->can('pharmacy.*');
+            }
         }
 
         if ($allowed) {
             return null;
         }
 
+        $msg = $subPermission !== null
+            ? 'Access denied: missing Pharmacy permission (' . $subPermission . ').'
+            : 'Access denied for Pharmacy module.';
+
         return $this->response
             ->setStatusCode(403)
-            ->setBody('<div class="alert alert-danger m-3">Access denied for Pharmacy module.</div>');
+            ->setBody('<div class="alert alert-danger m-3">' . esc($msg) . '</div>');
     }
 
     private function canPharmacyPermission(string $permission): bool
@@ -48,6 +61,7 @@ class Medical extends BaseController
 
         if (
             $permission !== 'pharmacy.invoice.admin'
+            && str_starts_with($permission, 'pharmacy.invoice.')
             && $user
             && method_exists($user, 'can')
             && $user->can('pharmacy.invoice.admin')
@@ -308,7 +322,7 @@ class Medical extends BaseController
 
     public function search_customer()
     {
-        if ($deny = $this->ensurePharmacyAccess()) {
+        if ($deny = $this->ensurePharmacyAccess('pharmacy.sale.access')) {
             return $deny;
         }
 
@@ -317,7 +331,7 @@ class Medical extends BaseController
 
     public function counter_sale_form()
     {
-        if ($deny = $this->ensurePharmacyAccess()) {
+        if ($deny = $this->ensurePharmacyAccess('pharmacy.sale.access')) {
             return $deny;
         }
 
@@ -4203,7 +4217,7 @@ class Medical extends BaseController
 
     public function Invoice_Med_Draft(string $defaultStatus = 'draft')
     {
-        if ($deny = $this->ensurePharmacyAccess()) {
+        if ($deny = $this->ensurePharmacyAccess('pharmacy.sale.access')) {
             return $deny;
         }
 
@@ -4543,7 +4557,7 @@ class Medical extends BaseController
 
     public function list_org_ipd()
     {
-        if ($deny = $this->ensurePharmacyAccess()) {
+        if ($deny = $this->ensurePharmacyAccess('pharmacy.sale.access')) {
             return $deny;
         }
 
@@ -4778,7 +4792,7 @@ class Medical extends BaseController
 
     public function list_org()
     {
-        if ($deny = $this->ensurePharmacyAccess()) {
+        if ($deny = $this->ensurePharmacyAccess('pharmacy.sale.access')) {
             return $deny;
         }
 
@@ -4853,7 +4867,7 @@ class Medical extends BaseController
 
     public function main_store()
     {
-        if ($deny = $this->ensurePharmacyAccess()) {
+        if ($deny = $this->ensurePharmacyAccess('pharmacy.store.manage')) {
             return $deny;
         }
 
@@ -9514,7 +9528,7 @@ class Medical extends BaseController
 
     public function report_1()
     {
-        if ($deny = $this->ensurePharmacyAccess()) {
+        if ($deny = $this->ensurePharmacyAccess('pharmacy.reports.view')) {
             return $deny;
         }
 
@@ -9581,7 +9595,7 @@ class Medical extends BaseController
 
     public function report_2()
     {
-        if ($deny = $this->ensurePharmacyAccess()) {
+        if ($deny = $this->ensurePharmacyAccess('pharmacy.reports.view')) {
             return $deny;
         }
 
@@ -9650,7 +9664,7 @@ class Medical extends BaseController
 
     public function report_payment_recieved()
     {
-        if ($deny = $this->ensurePharmacyAccess()) {
+        if ($deny = $this->ensurePharmacyAccess('pharmacy.reports.view')) {
             return $deny;
         }
 
@@ -12508,7 +12522,7 @@ class Medical extends BaseController
 
     public function store_stock()
     {
-        if ($deny = $this->ensurePharmacyAccess()) {
+        if ($deny = $this->ensurePharmacyAccess('pharmacy.store.manage')) {
             return $deny;
         }
 
@@ -15000,7 +15014,7 @@ class Medical extends BaseController
 
     public function credit_payout_request()
     {
-        if ($deny = $this->ensurePharmacyAccess()) {
+        if ($deny = $this->ensurePharmacyAccess('pharmacy.reports.view')) {
             return $deny;
         }
 
@@ -15482,7 +15496,7 @@ class Medical extends BaseController
 
     public function master()
     {
-        if ($deny = $this->ensurePharmacyAccess()) {
+        if ($deny = $this->ensurePharmacyAccess('pharmacy.master.manage')) {
             return $deny;
         }
 
@@ -15807,6 +15821,10 @@ class Medical extends BaseController
 
     public function mobile()
     {
+        if ($deny = $this->ensurePharmacyAccess('pharmacy.store.manage')) {
+            return $deny;
+        }
+
         $this->ensureMobileStoreColumns();
 
         $hospitalSetting = [];

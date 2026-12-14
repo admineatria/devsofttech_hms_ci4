@@ -1,10 +1,11 @@
 {
-  "version": "26.12.14.3",
-  "released_at": "2026-12-14 02:09:00",
-  "summary": "Fix Duplicate Test Badges & Wrong Day Sr.No. on Multi-Modality Diagnosis Invoices",
+  "version": "26.12.14.4",
+  "released_at": "2026-12-14 11:09:00",
+  "summary": "Granular Pharmacy Sub-Module Permissions (Sales, Store/PO/GRN, Reports, Masters)",
   "highlights": [
-    "Scoped lab_invoice_request join by lab_type = y.itype_id and added GROUP_CONCAT(DISTINCT ...) in Diagnosis searchLab, searchLabBySrno, and searchLabByLabno",
-    "Invoices containing multiple modalities (e.g. X-Ray + Pathology) now show each test once with its exact modality Day Sr.No."
+    "Added 4 granular Pharmacy sub-module permissions: pharmacy.sale.access, pharmacy.store.manage, pharmacy.reports.view, and pharmacy.master.manage",
+    "Gated Medical Store dashboard buttons and Medical/MedicalProcurement controller entrypoints per sub-permission while keeping Pharmacy Admin (pharmacy.*) with full Pharmacy-only access",
+    "Scoped pharmacy.invoice.admin override strictly to pharmacy.invoice.* controls (no longer bypasses pharmacy.purchase.status-update)"
   ],
   "run_migrations": false,
   "clear_cache": true

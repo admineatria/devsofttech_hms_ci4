@@ -53,6 +53,10 @@ $canBilling = $canPatientList || $canOpdInvoice || $canChargesInvoice || $canIpd
 $canPharmacy = false;
 if ($user && method_exists($user, 'can')) {
     $canPharmacy = $user->can('pharmacy.access')
+        || $user->can('pharmacy.sale.access')
+        || $user->can('pharmacy.store.manage')
+        || $user->can('pharmacy.reports.view')
+        || $user->can('pharmacy.master.manage')
         || $user->can('pharmacy.*');
 }
 
