@@ -27,10 +27,7 @@ class NotifyApprovalController extends BaseController
             ]);
         }
 
-        $input = $this->request->getJSON(true);
-        if (! is_array($input) || $input === []) {
-            $input = (array) $this->request->getPost();
-        }
+        $input = $this->readInput();
 
         $actionType = trim((string) ($input['action_type'] ?? ''));
         $referenceId = trim((string) ($input['reference_id'] ?? ''));
@@ -217,10 +214,7 @@ class NotifyApprovalController extends BaseController
             ]);
         }
 
-        $input = $this->request->getJSON(true);
-        if (! is_array($input) || $input === []) {
-            $input = (array) $this->request->getPost();
-        }
+        $input = $this->readInput();
 
         $otp = trim((string) ($input['otp'] ?? ''));
         $note = trim((string) ($input['note'] ?? 'Verified at HMIS counter'));
@@ -263,6 +257,28 @@ class NotifyApprovalController extends BaseController
             'csrfName'     => csrf_token(),
             'csrfHash'     => csrf_hash(),
         ]);
+    }
+
+    /**
+     * Safely read either JSON or form-encoded POST input without throwing on non-JSON bodies.
+     *
+     * @return array<string, mixed>
+     */
+    private function readInput(): array
+    {
+        $contentType = strtolower((string) $this->request->getHeaderLine('Content-Type'));
+        if (str_contains($contentType, 'application/json')) {
+            try {
+                $json = $this->request->getJSON(true);
+                if (is_array($json) && $json !== []) {
+                    return $json;
+                }
+            } catch (\Throwable $e) {
+            }
+        }
+
+        $post = $this->request->getPost();
+        return is_array($post) ? $post : [];
     }
 
     /**

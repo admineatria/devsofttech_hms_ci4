@@ -1,13 +1,10 @@
 {
-  "version": "26.12.15.1",
-  "released_at": "2026-12-15 01:55:00",
-  "summary": "E-Atria HMS Mobile App Notify & Permission Approval Relay Integration",
+  "version": "26.12.15.2",
+  "released_at": "2026-12-15 02:00:00",
+  "summary": "Fix NotifyApprovalController JSON/Form POST Parsing on CI4 4.7",
   "highlights": [
-    "Added BridgeNotifyService relaying notifications and permission approvals through abdm-bridge.e-atria.in using existing hospital Bridge API key and HFR ID (zero Firebase secrets in HMIS)",
-    "Added Admin -> User Management -> Mobile App Notify screen to link staff Gmail IDs, sync roles (admin/doctor/staff), send test notifications, and test approval flows",
-    "Added NotifyApprovalController, single-use hmis_approval_logs table, and global Bootstrap 5 mobile approval modal with live 3s status polling and 6-digit OTP fallback",
-    "Wired server-enforced mobile approval gates on Charge Billing and IPD Discharge discounts above threshold, plus non-blocking admin security alerts on invoice deletion, cancellation/refunds, and login rate-limit breaches"
+    "Fixed HTTPException ('Failed to parse JSON string') in NotifyApprovalController::request() and verifyOtp() when submitting form-encoded AJAX requests from the mobile approval modal"
   ],
-  "run_migrations": true,
+  "run_migrations": false,
   "clear_cache": true
 }
