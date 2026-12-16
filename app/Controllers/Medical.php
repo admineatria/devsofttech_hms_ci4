@@ -2264,6 +2264,13 @@ class Medical extends BaseController
             'inv_date' => $this->request->getPost('inv_date'),
         ]);
 
+        // Auto-lock any active record-scoped edit grant once Pharmacy bill is re-finalized
+        try {
+            $actorId = function_exists('auth') && auth()->loggedIn() ? (int) (auth()->user()->id ?? 0) : null;
+            (new \App\Libraries\BridgeNotifyService())->closeRecordGrants('med_invoice', (string) $invoiceId, 'finalized', null, $actorId);
+        } catch (\Throwable $e) {
+        }
+
         return redirect()->to(base_url('Medical/invoice_edit/' . $invoiceId . '?msg=' . urlencode('Invoice finalized')));
     }
 
@@ -2639,6 +2646,15 @@ class Medical extends BaseController
         }
 
         $this->db->table('ipd_master')->where('id', $ipdId)->update(['lock_medical' => $lock]);
+
+        // Auto-lock any active IPD medical unlock grant when re-locked
+        if ($lock === 1) {
+            try {
+                $actorId = function_exists('auth') && auth()->loggedIn() ? (int) (auth()->user()->id ?? 0) : null;
+                (new \App\Libraries\BridgeNotifyService())->closeRecordGrants('ipd_med', (string) $ipdId, 'finalized', null, $actorId);
+            } catch (\Throwable $e) {
+            }
+        }
 
         return service('response')->setJSON(['update' => 1, 'msg_text' => 'Update Success']);
     }
@@ -3342,6 +3358,27 @@ class Medical extends BaseController
                     return service('response')->setStatusCode(403)->setJSON(['update' => 0, 'error_text' => $msg]);
                 }
                 return redirect()->to(base_url('Medical/final_invoice/' . $invoiceId . '?msg=' . urlencode($msg)));
+            }
+
+            // Record scoped grant for this specific pharmacy invoice (auto-locks on go_final)
+            try {
+                $uid = function_exists('auth') && auth()->loggedIn() ? (int) (auth()->user()->id ?? 0) : 0;
+                $approver = $notifySvc->resolveApproverForUser($uid, 'pharmacy', 'pharmacy.invoice.edit,pharmacy.invoice.admin');
+                $notifySvc->recordAccessGrant(
+                    $uid,
+                    (int) ($approver['approver_user_id'] ?? 0),
+                    (int) ($invoice->patient_id ?? 0),
+                    'pharmacy',
+                    'med_invoice',
+                    (string) $invoiceId,
+                    'pharmacy_bill_unlock',
+                    $approvalUuid,
+                    'pharmacy.invoice.edit,pharmacy.invoice.admin',
+                    'Unlock finalized pharmacy invoice #' . $invCode,
+                    true,
+                    30
+                );
+            } catch (\Throwable $e) {
             }
         }
 

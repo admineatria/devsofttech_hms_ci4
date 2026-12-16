@@ -329,6 +329,8 @@ $canManageIpdStatus = auth()->user()?->can('billing.ipd.status.manage') ?? false
                             window.requestMobileApproval({
                                 action_type: res.action_type || 'ipd_bill_discount',
                                 reference_id: res.reference_id || '',
+                                module_scope: 'ipd',
+                                required_permission: 'billing.ipd.discharge.edit',
                                 approver_role: 'admin',
                                 summary: res.summary || 'IPD discount approval required',
                                 details: res.details || {},
@@ -424,6 +426,8 @@ $canManageIpdStatus = auth()->user()?->can('billing.ipd.status.manage') ?? false
                             window.requestMobileApproval({
                                 action_type: res.action_type || 'ipd_bill_unlock',
                                 reference_id: res.reference_id || '',
+                                module_scope: 'ipd',
+                                required_permission: 'billing.ipd.status.manage',
                                 approver_role: 'admin',
                                 summary: res.summary || 'Unlock IPD bill approval required',
                                 details: res.details || {},

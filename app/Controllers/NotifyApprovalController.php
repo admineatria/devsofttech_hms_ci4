@@ -36,6 +36,9 @@ class NotifyApprovalController extends BaseController
             $approverRole = 'admin';
         }
         $approverEmail = strtolower(trim((string) ($input['approver_email'] ?? '')));
+        $moduleScope = strtolower(trim((string) ($input['module_scope'] ?? 'all')));
+        $requiredPermission = trim((string) ($input['required_permission'] ?? ''));
+        $strictApprover = ! empty($input['strict_approver']);
         $summary = trim((string) ($input['summary'] ?? ''));
         $expiresInSeconds = max(60, min(3600, (int) ($input['expires_in_seconds'] ?? 300)));
         $generateOtp = array_key_exists('generate_otp', $input) ? (bool) $input['generate_otp'] : true;
@@ -74,6 +77,34 @@ class NotifyApprovalController extends BaseController
             $details['requested_by_role'] = implode(', ', $userGroups);
         }
 
+        $notifySvc = new BridgeNotifyService();
+
+        // Department-wise Approver Routing + Strict Authority Check
+        $resolvedApprover = null;
+        if ($approverEmail === '' && $userId > 0) {
+            $resolvedApprover = $notifySvc->resolveApproverForUser(
+                $userId,
+                $moduleScope !== '' ? $moduleScope : 'all',
+                $requiredPermission !== '' ? $requiredPermission : null
+            );
+
+            if ($resolvedApprover !== null) {
+                $approverEmail = $resolvedApprover['approver_email'];
+                $details['assigned_approver'] = $resolvedApprover['approver_name'];
+                $details['module_scope'] = $resolvedApprover['module_scope'];
+            } else {
+                $hasAnyMapping = ! empty((new \App\Models\UserApproverModel())->getApproversForUser($userId, $moduleScope !== '' ? $moduleScope : 'all'));
+                if ($strictApprover || ($requiredPermission !== '' && $hasAnyMapping)) {
+                    return $this->response->setStatusCode(403)->setJSON([
+                        'ok'       => false,
+                        'message'  => 'Access Denied: Your assigned department approver does not have permission for this action (or no eligible approver is mapped to your account).',
+                        'csrfName' => csrf_token(),
+                        'csrfHash' => csrf_hash(),
+                    ]);
+                }
+            }
+        }
+
         $payload = [
             'requested_by_user_id' => $requestedByUserId,
             'requested_by_name'    => $requestedByName,
@@ -89,7 +120,6 @@ class NotifyApprovalController extends BaseController
             $payload['approver_email'] = $approverEmail;
         }
 
-        $notifySvc = new BridgeNotifyService();
         $res = $notifySvc->requestPermission($payload);
 
         if (($res['ok'] ?? false) !== true || ! is_array($res['data'] ?? null)) {
@@ -256,6 +286,124 @@ class NotifyApprovalController extends BaseController
             'message'      => 'OTP verified. Approval granted.',
             'csrfName'     => csrf_token(),
             'csrfHash'     => csrf_hash(),
+        ]);
+    }
+
+    /**
+     * POST /notify-approval/grant-record-access
+     * Consumes an approved request UUID and issues a record-scoped grant
+     * (patient_id + entity_type + entity_id) with auto-lock on finalize.
+     */
+    public function grantRecordAccess()
+    {
+        if (! function_exists('auth') || ! auth()->loggedIn()) {
+            return $this->response->setStatusCode(401)->setJSON(['ok' => false, 'message' => 'Authentication required.']);
+        }
+
+        $input = $this->readInput();
+        $requestUuid = trim((string) ($input['approval_request_uuid'] ?? $input['request_uuid'] ?? ''));
+        $patientId = (int) ($input['patient_id'] ?? 0);
+        $moduleScope = strtolower(trim((string) ($input['module_scope'] ?? 'billing')));
+        $entityType = trim((string) ($input['entity_type'] ?? ''));
+        $entityId = trim((string) ($input['entity_id'] ?? ''));
+        $actionType = trim((string) ($input['action_type'] ?? ''));
+        $referenceId = trim((string) ($input['reference_id'] ?? ''));
+        $requiredPermission = trim((string) ($input['required_permission'] ?? ''));
+        $reason = trim((string) ($input['reason'] ?? ''));
+        $ttlMinutes = max(5, min(120, (int) ($input['ttl_minutes'] ?? 30)));
+
+        if ($requestUuid === '' || $entityType === '' || $entityId === '' || $actionType === '') {
+            return $this->response->setStatusCode(422)->setJSON([
+                'ok'       => false,
+                'message'  => 'Missing required record-grant fields.',
+                'csrfName' => csrf_token(),
+                'csrfHash' => csrf_hash(),
+            ]);
+        }
+
+        $userId = (int) (auth()->user()->id ?? 0);
+        $notifySvc = new BridgeNotifyService();
+
+        // Re-verify approver authority server-side (zero privilege escalation)
+        $resolvedApprover = $notifySvc->resolveApproverForUser(
+            $userId,
+            $moduleScope !== '' ? $moduleScope : 'all',
+            $requiredPermission !== '' ? $requiredPermission : null
+        );
+        if ($requiredPermission !== '' && $resolvedApprover === null) {
+            return $this->response->setStatusCode(403)->setJSON([
+                'ok'       => false,
+                'message'  => 'Access Denied: No eligible department approver holds the required permission.',
+                'csrfName' => csrf_token(),
+                'csrfHash' => csrf_hash(),
+            ]);
+        }
+
+        if (! $notifySvc->consumeApprovedRequest($requestUuid, $actionType, $referenceId !== '' ? $referenceId : null)) {
+            return $this->response->setStatusCode(403)->setJSON([
+                'ok'       => false,
+                'message'  => 'Approval is invalid, expired, rejected, or already consumed.',
+                'csrfName' => csrf_token(),
+                'csrfHash' => csrf_hash(),
+            ]);
+        }
+
+        $approverUserId = (int) ($resolvedApprover['approver_user_id'] ?? 0);
+        $grantId = $notifySvc->recordAccessGrant(
+            $userId,
+            $approverUserId,
+            $patientId,
+            $moduleScope,
+            $entityType,
+            $entityId,
+            $actionType,
+            $requestUuid,
+            $requiredPermission !== '' ? $requiredPermission : null,
+            $reason,
+            true,
+            $ttlMinutes
+        );
+
+        $this->auditClinicalUpdate('mobile_record_grant', $actionType, $entityType . ':' . $entityId, null, [
+            'grant_id'         => $grantId,
+            'patient_id'       => $patientId,
+            'user_id'          => $userId,
+            'approver_user_id' => $approverUserId,
+            'approval_uuid'    => $requestUuid,
+            'ttl_minutes'      => $ttlMinutes,
+        ]);
+
+        return $this->response->setJSON([
+            'ok'       => true,
+            'grant_id' => $grantId,
+            'message'  => 'Record access granted (will auto-lock after finalize).',
+            'csrfName' => csrf_token(),
+            'csrfHash' => csrf_hash(),
+        ]);
+    }
+
+    /**
+     * POST /notify-approval/revoke-grant/(:num)
+     * Immediately revokes an active record-scoped grant.
+     */
+    public function revokeGrant(int $grantId)
+    {
+        if (! function_exists('auth') || ! auth()->loggedIn()) {
+            return $this->response->setStatusCode(401)->setJSON(['ok' => false, 'message' => 'Authentication required.']);
+        }
+
+        $actor = auth()->user();
+        if (! $actor->can('users.edit') && ! $actor->can('users.manage-admins') && ! $actor->inGroup('superadmin', 'admin')) {
+            return $this->response->setStatusCode(403)->setJSON(['ok' => false, 'message' => 'Permission denied.']);
+        }
+
+        $revoked = (new \App\Models\RecordAccessGrantModel())->revokeById($grantId, (int) ($actor->id ?? 0));
+
+        return $this->response->setJSON([
+            'ok'       => $revoked,
+            'message'  => $revoked ? 'Record grant revoked and locked immediately.' : 'Grant already closed or not found.',
+            'csrfName' => csrf_token(),
+            'csrfHash' => csrf_hash(),
         ]);
     }
 

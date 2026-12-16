@@ -1068,6 +1068,35 @@ class Diagnosis extends BaseController
             return '<div class="alert alert-danger">Report not found</div>';
         }
 
+        // Record-scoped Mobile Approval Gate when re-editing an already verified/confirmed report (status == 2)
+        if ((int) ($reportRow->status ?? 0) === 2 && function_exists('auth') && auth()->loggedIn()) {
+            $currentUser = auth()->user();
+            $currentUid = (int) ($currentUser->id ?? 0);
+            $notifySvc = new \App\Libraries\BridgeNotifyService();
+            $isSuper = method_exists($currentUser, 'inGroup') && $currentUser->inGroup('superadmin');
+            if (! $isSuper && $notifySvc->isRuleEnabled('NOTIFY_RULE_DIAGNOSIS_REEDIT', true) && $notifySvc->isConfigured()) {
+                $hasGrant = $notifySvc->hasActiveRecordGrant($currentUid, 'lab_request', (string) $labReqId, 'report_reedit');
+                $eligibleApprover = $notifySvc->resolveApproverForUser($currentUid, 'diagnosis', 'diagnosis.report.verify,diagnosis.edit,diagnosis.access');
+                if (! $hasGrant && $eligibleApprover !== null) {
+                    return view('partials/record_approval_gate', [
+                        'gate_title'          => 'Verified Report Locked — Diagnosis Head Approval Required',
+                        'gate_summary'        => sprintf('Re-edit verified %s report (#%d) for %s', (string) ($reportRow->report_name ?? 'Diagnostic'), $labReqId, (string) ($reportRow->patient_name ?? 'Patient')),
+                        'eligible_approver'   => $eligibleApprover,
+                        'patient_label'       => (string) ($reportRow->patient_name ?? ('Patient #' . (int) ($reportRow->patient_id ?? 0))),
+                        'record_label'        => 'Lab Request #' . $labReqId . ' (' . (string) ($reportRow->report_name ?? 'Report') . ')',
+                        'action_type'         => 'report_reedit',
+                        'module_scope'        => 'diagnosis',
+                        'entity_type'         => 'lab_request',
+                        'entity_id'           => (string) $labReqId,
+                        'patient_id'          => (int) ($reportRow->patient_id ?? 0),
+                        'reference_id'        => 'LAB-' . $labReqId,
+                        'required_permission' => 'diagnosis.report.verify,diagnosis.edit,diagnosis.access',
+                        'reload_url'          => current_url() . ($editReason !== '' ? ('?edit_reason=' . urlencode($editReason)) : ''),
+                    ]);
+                }
+            }
+        }
+
         $templates = $this->getRadiologyTemplatesForReport($reportRow);
 
         return view('diagnosis/lab_final_report_show_xray', [
@@ -1084,6 +1113,35 @@ class Diagnosis extends BaseController
         $reportRow = $this->db->table('lab_request')->where('id', $labReqId)->get()->getRow();
         if (! $reportRow) {
             return '<div class="alert alert-danger">Report not found</div>';
+        }
+
+        // Record-scoped Mobile Approval Gate when re-editing an already verified/confirmed report (status == 2)
+        if ((int) ($reportRow->status ?? 0) === 2 && function_exists('auth') && auth()->loggedIn()) {
+            $currentUser = auth()->user();
+            $currentUid = (int) ($currentUser->id ?? 0);
+            $notifySvc = new \App\Libraries\BridgeNotifyService();
+            $isSuper = method_exists($currentUser, 'inGroup') && $currentUser->inGroup('superadmin');
+            if (! $isSuper && $notifySvc->isRuleEnabled('NOTIFY_RULE_DIAGNOSIS_REEDIT', true) && $notifySvc->isConfigured()) {
+                $hasGrant = $notifySvc->hasActiveRecordGrant($currentUid, 'lab_request', (string) $labReqId, 'report_reedit');
+                $eligibleApprover = $notifySvc->resolveApproverForUser($currentUid, 'diagnosis', 'diagnosis.report.verify,diagnosis.edit,diagnosis.access');
+                if (! $hasGrant && $eligibleApprover !== null) {
+                    return view('partials/record_approval_gate', [
+                        'gate_title'          => 'Verified Report Locked — Diagnosis Head Approval Required',
+                        'gate_summary'        => sprintf('Re-edit verified %s report (#%d) for %s', (string) ($reportRow->report_name ?? 'Diagnostic'), $labReqId, (string) ($reportRow->patient_name ?? 'Patient')),
+                        'eligible_approver'   => $eligibleApprover,
+                        'patient_label'       => (string) ($reportRow->patient_name ?? ('Patient #' . (int) ($reportRow->patient_id ?? 0))),
+                        'record_label'        => 'Lab Request #' . $labReqId . ' (' . (string) ($reportRow->report_name ?? 'Report') . ')',
+                        'action_type'         => 'report_reedit',
+                        'module_scope'        => 'diagnosis',
+                        'entity_type'         => 'lab_request',
+                        'entity_id'           => (string) $labReqId,
+                        'patient_id'          => (int) ($reportRow->patient_id ?? 0),
+                        'reference_id'        => 'LAB-' . $labReqId,
+                        'required_permission' => 'diagnosis.report.verify,diagnosis.edit,diagnosis.access',
+                        'reload_url'          => current_url() . ($editReason !== '' ? ('?edit_reason=' . urlencode($editReason)) : ''),
+                    ]);
+                }
+            }
         }
 
         $pmFields       = $this->db->getFieldNames('patient_master') ?? [];
@@ -1462,6 +1520,13 @@ class Diagnosis extends BaseController
 
             $this->enqueueLabReportSync($labReqId, 'lab.report.confirmed');
 
+            // Auto-lock any active record-scoped report re-edit grant once report is re-confirmed
+            try {
+                $actorId = function_exists('auth') && auth()->loggedIn() ? (int) (auth()->user()->id ?? 0) : null;
+                (new \App\Libraries\BridgeNotifyService())->closeRecordGrants('lab_request', (string) $labReqId, 'finalized', null, $actorId);
+            } catch (\Throwable $e) {
+            }
+
             // Phase 2: Notify referring/ordering doctor when diagnostic report is verified
             try {
                 $labRow = $this->db->table('lab_request')
@@ -1509,6 +1574,39 @@ class Diagnosis extends BaseController
 
         if ($labReqId <= 0) {
             return '<h3>Invalid request id</h3>';
+        }
+
+        // Record-scoped Mobile Approval Gate for archived/old report reprint (when MOBILE_APPROVAL_OLD_REPORT_DAYS > 0)
+        if (function_exists('auth') && auth()->loggedIn()) {
+            $notifySvc = new \App\Libraries\BridgeNotifyService();
+            $oldDays = (int) $notifySvc->getNumericSetting('MOBILE_APPROVAL_OLD_REPORT_DAYS', 0.0);
+            if ($oldDays > 0 && $notifySvc->isRuleEnabled('NOTIFY_RULE_OLD_REPORT_PRINT', true) && $notifySvc->isConfigured()) {
+                $lr = $this->db->table('lab_request')->select('id, patient_id, patient_name, report_name, Request_Date')->where('id', $labReqId)->get(1)->getRowArray();
+                $reqTs = ! empty($lr['Request_Date']) ? strtotime((string) $lr['Request_Date']) : false;
+                if ($reqTs !== false && $reqTs < strtotime('-' . $oldDays . ' days')) {
+                    $currentUser = auth()->user();
+                    $currentUid = (int) ($currentUser->id ?? 0);
+                    $isSuper = method_exists($currentUser, 'inGroup') && $currentUser->inGroup('superadmin');
+                    if (! $isSuper && ! $notifySvc->hasActiveRecordGrant($currentUid, 'lab_request', (string) $labReqId, 'old_report_print')) {
+                        $eligibleApprover = $notifySvc->resolveApproverForUser($currentUid, 'diagnosis', 'diagnosis.report.verify,diagnosis.edit,diagnosis.access');
+                        return view('partials/record_approval_gate', [
+                            'gate_title'          => 'Archived Report Locked — Approval Required to Print',
+                            'gate_summary'        => sprintf('Reprint archived %s report (#%d, dated %s) for %s', (string) ($lr['report_name'] ?? 'Diagnostic'), $labReqId, date('d-M-Y', $reqTs), (string) ($lr['patient_name'] ?? 'Patient')),
+                            'eligible_approver'   => $eligibleApprover,
+                            'patient_label'       => (string) ($lr['patient_name'] ?? ('Patient #' . (int) ($lr['patient_id'] ?? 0))),
+                            'record_label'        => 'Lab Request #' . $labReqId,
+                            'action_type'         => 'old_report_print',
+                            'module_scope'        => 'diagnosis',
+                            'entity_type'         => 'lab_request',
+                            'entity_id'           => (string) $labReqId,
+                            'patient_id'          => (int) ($lr['patient_id'] ?? 0),
+                            'reference_id'        => 'LAB-PRINT-' . $labReqId,
+                            'required_permission' => 'diagnosis.report.verify,diagnosis.edit,diagnosis.access',
+                            'reload_url'          => current_url() . ($templateId > 0 ? ('?template_id=' . $templateId) : ''),
+                        ]);
+                    }
+                }
+            }
         }
 
         // Auto-link/push diagnostic report to ABDM if patient has ABHA (fail-safe)

@@ -1316,6 +1316,27 @@ class Ipd extends BaseController
                         'message' => 'Approval is invalid, expired, rejected, or already used. Please request approval again.',
                     ]);
                 }
+
+                // Record scoped grant for this specific IPD bill (auto-locks when re-discharged/locked)
+                try {
+                    $uid = function_exists('auth') && auth()->loggedIn() ? (int) (auth()->user()->id ?? 0) : 0;
+                    $approver = $notifySvc->resolveApproverForUser($uid, 'ipd', 'billing.ipd.status.manage');
+                    $notifySvc->recordAccessGrant(
+                        $uid,
+                        (int) ($approver['approver_user_id'] ?? 0),
+                        (int) ($currentIpd['p_id'] ?? 0),
+                        'ipd',
+                        'ipd',
+                        (string) $ipdId,
+                        'ipd_bill_unlock',
+                        $approvalUuid,
+                        'billing.ipd.status.manage',
+                        'Unlock finalized IPD bill #' . $ipdCode,
+                        true,
+                        30
+                    );
+                } catch (\Throwable $e) {
+                }
             }
         }
         
@@ -1332,6 +1353,13 @@ class Ipd extends BaseController
                 \Config\Database::connect()->table('organization_case_master')
                     ->where('id', $caseId)
                     ->update(['status' => 1]);
+            }
+
+            // Auto-lock any active record-scoped IPD unlock grant when re-locked
+            try {
+                $actorId = function_exists('auth') && auth()->loggedIn() ? (int) (auth()->user()->id ?? 0) : null;
+                (new \App\Libraries\BridgeNotifyService())->closeRecordGrants('ipd', (string) $ipdId, 'finalized', null, $actorId);
+            } catch (\Throwable $e) {
             }
         }
 

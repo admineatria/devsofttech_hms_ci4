@@ -350,6 +350,8 @@
                                 window.requestMobileApproval({
                                     action_type: res.action_type || 'pharmacy_bill_unlock',
                                     reference_id: res.reference_id || '',
+                                    module_scope: 'pharmacy',
+                                    required_permission: 'pharmacy.invoice.edit,pharmacy.invoice.admin',
                                     approver_role: 'admin',
                                     summary: res.summary || 'Unlock pharmacy bill approval required',
                                     details: res.details || {},
@@ -385,6 +387,8 @@
                         window.requestMobileApproval({
                             action_type: data.action_type || 'pharmacy_discount',
                             reference_id: data.reference_id || '',
+                            module_scope: 'pharmacy',
+                            required_permission: 'pharmacy.invoice.edit,pharmacy.invoice.admin',
                             approver_role: 'admin',
                             summary: data.summary || 'Pharmacy discount approval required',
                             details: data.details || {},

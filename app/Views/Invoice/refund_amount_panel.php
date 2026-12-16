@@ -92,6 +92,8 @@ $(document).ready(function() {
                 window.requestMobileApproval({
                     action_type: res.action_type || 'cash_refund',
                     reference_id: res.reference_id || '',
+                    module_scope: 'billing',
+                    required_permission: 'billing.refund.process,billing.charges.cancel',
                     approver_role: 'admin',
                     summary: res.summary || 'Cash refund approval required',
                     details: res.details || {},

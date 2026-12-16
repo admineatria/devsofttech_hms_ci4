@@ -170,6 +170,43 @@
                         </div>
                     </div>
                 </div>
+
+                <!-- Assigned Department Approver (Who approves this user's requests) -->
+                <?php
+                $primaryMapping = ! empty($user_approvers) ? $user_approvers[0] : null;
+                $selectedApproverId = (int) ($primaryMapping['approver_user_id'] ?? 0);
+                $selectedScope = (string) ($primaryMapping['module_scope'] ?? 'all');
+                ?>
+                <div class="row g-3 mt-2 pt-2 border-top align-items-center">
+                    <div class="col-md-5">
+                        <label class="form-label fw-semibold" for="primary_approver_user_id">
+                            <i class="bi bi-person-check-fill text-primary"></i> Assigned Department Approver
+                        </label>
+                        <select class="form-select" id="primary_approver_user_id" name="primary_approver_user_id">
+                            <option value="">-- No Specific Approver Assigned --</option>
+                            <?php foreach (($eligible_approvers ?? []) as $appUser) : ?>
+                                <?php if ((int) ($appUser['id'] ?? 0) === (int) ($user->id ?? 0)) continue; ?>
+                                <option value="<?= (int) $appUser['id'] ?>" <?= $selectedApproverId === (int) $appUser['id'] ? 'selected' : '' ?>>
+                                    <?= esc(trim((string) ($appUser['full_name'] ?: $appUser['username']))) ?>
+                                    (<?= esc((string) ($appUser['notify_google_email'] ?? '')) ?>)
+                                    <?= ! empty($appUser['groups']) ? ' — ' . esc(implode(', ', (array) $appUser['groups'])) : '' ?>
+                                </option>
+                            <?php endforeach ?>
+                        </select>
+                        <div class="form-text">Approval requests &amp; alerts from this user route directly to this Dept Head's mobile app.</div>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label fw-semibold" for="primary_approver_scope">Department / Module Scope</label>
+                        <select class="form-select" id="primary_approver_scope" name="primary_approver_scope">
+                            <?php foreach (($module_scopes ?? ['all' => 'All Departments']) as $scopeKey => $scopeLabel) : ?>
+                                <option value="<?= esc($scopeKey) ?>" <?= $selectedScope === $scopeKey ? 'selected' : '' ?>>
+                                    <?= esc($scopeLabel) ?>
+                                </option>
+                            <?php endforeach ?>
+                        </select>
+                        <div class="form-text">For multi-department approvers, configure in <strong>Mobile App Notify &rarr; Approver Routing</strong>.</div>
+                    </div>
+                </div>
             </div>
 
             <div class="d-flex gap-2 pt-3 border-top">

@@ -1,13 +1,13 @@
 {
-  "version": "26.12.16.1",
-  "released_at": "2026-12-16 18:20:00",
-  "summary": "Mobile App Notification Rules Engine & Full Phase 1-3 Approval/Alert Workflows",
+  "version": "26.12.16.2",
+  "released_at": "2026-12-16 23:20:00",
+  "summary": "Department-Wise Mobile Approver Routing & Record-Scoped Auto-Lock Approvals",
   "highlights": [
-    "Added Notification Rules & Approval Limits tab inside Admin -> User Management -> Mobile App Notify to configure discount/refund thresholds and toggle all 18 rules ON/OFF",
-    "Phase 1: Wired Admin 1-tap/OTP approval gates on IPD discharge unlock, Pharmacy bill/IPD unlock, Pharmacy discounts, Cash refunds above limit, and post-payment bill corrections, plus alerts on Cash mode changes and IPD charge/package deletions",
-    "Phase 2: Wired Doctor & Admin clinical alerts on IPD admission, IPD discharge, OT surgery requests, Diagnostic report verification, and NABH Break-Glass / MLC / MCCD events",
-    "Phase 3: Wired Admin alerts on Doctor payouts, Medical store credit approvals, Bank reconcile unmatch, Pharmacy stock audit variances, User security changes, and System Operations"
+    "Added hmis_user_approvers and hmis_record_access_grants tables for per-user department approver routing and patient/record-scoped temporary unlocks",
+    "Added Department Approver Routing and Active Record Grants tabs in Admin -> User Management -> Mobile App Notify (plus Assigned Department Approver selector in Edit User)",
+    "Enforced strict approver authority checks so approval requests only route to assigned Dept Heads who hold the required Shield permission (otherwise Access Denied)",
+    "Wired record-scoped unlocks with automatic re-lock on finalize across Pharmacy bills, IPD discharge bills, verified Diagnosis report re-edits, and archived old report reprints"
   ],
-  "run_migrations": false,
+  "run_migrations": true,
   "clear_cache": true
 }

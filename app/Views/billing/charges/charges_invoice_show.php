@@ -378,6 +378,8 @@ $(document).ready(function(){
         window.requestMobileApproval({
           action_type: res.action_type || 'bill_discount',
           reference_id: res.reference_id || '',
+          module_scope: 'billing',
+          required_permission: 'billing.charges.edit',
           approver_role: 'admin',
           summary: res.summary || 'Discount approval required',
           details: res.details || {},
@@ -440,6 +442,8 @@ $(document).ready(function(){
         window.requestMobileApproval({
           action_type: res.action_type || 'bill_correction',
           reference_id: res.reference_id || '',
+          module_scope: 'billing',
+          required_permission: 'billing.charges.correct',
           approver_role: 'admin',
           summary: res.summary || 'Bill correction approval required',
           details: res.details || {},

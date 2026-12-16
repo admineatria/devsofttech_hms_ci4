@@ -301,6 +301,9 @@ class UserManagement extends BaseController
         } catch (\Throwable $e) {
         }
 
+        $approverModel = new \App\Models\UserApproverModel();
+        $userApprovers = $approverModel->getApproversForUser($userId);
+
         return view('Setting/Admin/UserManagement/edit', [
             'user'                => $user,
             'email'               => $email,
@@ -315,6 +318,9 @@ class UserManagement extends BaseController
             'notify_role'         => trim((string) ($profile['notify_role'] ?? 'staff')),
             'notify_enabled'      => (int) ($profile['notify_enabled'] ?? 0),
             'notify_synced_at'    => (string) ($profile['notify_synced_at'] ?? ''),
+            'eligible_approvers'  => $approverModel->getEligibleApproverUsers(),
+            'user_approvers'      => $userApprovers,
+            'module_scopes'       => \App\Models\UserApproverModel::MODULE_SCOPES,
             'idle_logoff_enabled' => $idleLogoffEnabled === '0' ? 0 : 1,
             'roles'               => $this->availableRoles(),
             'current_role'        => (string) (($user->getGroups() ?? [])[0] ?? ''),
@@ -497,6 +503,21 @@ class UserManagement extends BaseController
             }
 
             $profileModel->saveNotifySettings($userId, $notifyUpdate);
+        }
+
+        // Save optional Primary Department Approver mapping from Edit User form
+        $primaryApproverId = (int) ($this->request->getPost('primary_approver_user_id') ?? 0);
+        $primaryApproverScope = strtolower(trim((string) ($this->request->getPost('primary_approver_scope') ?: 'all')));
+        if ($primaryApproverId > 0 && $primaryApproverId !== $userId && $this->db->tableExists('hmis_user_approvers')) {
+            (new \App\Models\UserApproverModel())->saveMapping(
+                $userId,
+                $primaryApproverId,
+                $primaryApproverScope,
+                true,
+                true,
+                1,
+                $this->currentUserId()
+            );
         }
 
         $this->syncIdentityMeta($userId, $personName, $phoneNo);
@@ -1012,11 +1033,80 @@ class UserManagement extends BaseController
         $profileModel = $this->profileModel();
         $users = $profileModel->getUsersList(['active' => '1']);
         $notifySvc = new BridgeNotifyService();
+        $approverModel = new \App\Models\UserApproverModel();
+        $grantModel = new \App\Models\RecordAccessGrantModel();
 
         return view('Setting/Admin/UserManagement/mobile_notify', [
-            'users'         => $users,
-            'bridge_config' => $notifySvc->getConfigurationSummary(),
-            'rules_config'  => $notifySvc->getRulesConfig(),
+            'users'             => $users,
+            'bridge_config'     => $notifySvc->getConfigurationSummary(),
+            'rules_config'      => $notifySvc->getRulesConfig(),
+            'eligible_approvers'=> $approverModel->getEligibleApproverUsers(),
+            'approver_mappings' => $approverModel->getAllMappings(),
+            'module_scopes'     => \App\Models\UserApproverModel::MODULE_SCOPES,
+            'active_grants'     => $grantModel->getActiveGrantsList(100),
+        ]);
+    }
+
+    /**
+     * AJAX: Save a User -> Department Approver mapping.
+     */
+    public function saveApproverMapping()
+    {
+        $staffUserId = (int) ($this->request->getPost('user_id') ?? 0);
+        $approverUserId = (int) ($this->request->getPost('approver_user_id') ?? 0);
+        $moduleScope = strtolower(trim((string) ($this->request->getPost('module_scope') ?: 'all')));
+        $canApprove = (int) ($this->request->getPost('can_approve') ?? 1) === 1;
+        $receiveAlerts = (int) ($this->request->getPost('receive_alerts') ?? 1) === 1;
+        $priority = (int) ($this->request->getPost('priority') ?? 1);
+
+        if ($staffUserId <= 0 || $approverUserId <= 0) {
+            return $this->response->setStatusCode(422)->setJSON([
+                'ok'       => false,
+                'message'  => 'Please select both a Staff User and a Department Approver.',
+                'csrfName' => csrf_token(),
+                'csrfHash' => csrf_hash(),
+            ]);
+        }
+
+        if ($staffUserId === $approverUserId) {
+            return $this->response->setStatusCode(422)->setJSON([
+                'ok'       => false,
+                'message'  => 'A user cannot be assigned as their own approver.',
+                'csrfName' => csrf_token(),
+                'csrfHash' => csrf_hash(),
+            ]);
+        }
+
+        $saved = (new \App\Models\UserApproverModel())->saveMapping(
+            $staffUserId,
+            $approverUserId,
+            $moduleScope,
+            $canApprove,
+            $receiveAlerts,
+            $priority,
+            $this->currentUserId()
+        );
+
+        return $this->response->setStatusCode($saved ? 200 : 500)->setJSON([
+            'ok'       => $saved,
+            'message'  => $saved ? 'Department approver mapping saved.' : 'Unable to save approver mapping.',
+            'csrfName' => csrf_token(),
+            'csrfHash' => csrf_hash(),
+        ]);
+    }
+
+    /**
+     * AJAX: Delete a User -> Department Approver mapping.
+     */
+    public function deleteApproverMapping(int $mappingId)
+    {
+        $deleted = $mappingId > 0 && (bool) (new \App\Models\UserApproverModel())->delete($mappingId);
+
+        return $this->response->setJSON([
+            'ok'       => $deleted,
+            'message'  => $deleted ? 'Approver mapping removed.' : 'Mapping not found.',
+            'csrfName' => csrf_token(),
+            'csrfHash' => csrf_hash(),
         ]);
     }
 
@@ -1027,14 +1117,16 @@ class UserManagement extends BaseController
     {
         $discountLimit = (float) ($this->request->getPost('discount_limit') ?? 500);
         $refundLimit = (float) ($this->request->getPost('refund_limit') ?? 1000);
+        $oldReportDays = (int) ($this->request->getPost('old_report_days') ?? 0);
         $rulesPost = $this->request->getPost('rules');
         $rulesMap = is_array($rulesPost) ? $rulesPost : [];
 
         $notifySvc = new BridgeNotifyService();
         $saved = $notifySvc->saveRulesConfig([
-            'discount_limit' => $discountLimit,
-            'refund_limit'   => $refundLimit,
-            'rules'          => $rulesMap,
+            'discount_limit'  => $discountLimit,
+            'refund_limit'    => $refundLimit,
+            'old_report_days' => $oldReportDays,
+            'rules'           => $rulesMap,
         ]);
 
         if ($saved) {

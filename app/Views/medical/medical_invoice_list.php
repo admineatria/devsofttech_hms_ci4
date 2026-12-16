@@ -275,6 +275,8 @@
                         window.requestMobileApproval({
                             action_type: data.action_type || 'pharmacy_bill_unlock',
                             reference_id: data.reference_id || '',
+                            module_scope: 'pharmacy',
+                            required_permission: 'pharmacy.invoice.edit,pharmacy.invoice.admin',
                             approver_role: 'admin',
                             summary: data.summary || 'Unlock IPD medical bills approval required',
                             details: data.details || {},
@@ -312,6 +314,8 @@
                         window.requestMobileApproval({
                             action_type: data.action_type || 'pharmacy_discount',
                             reference_id: data.reference_id || '',
+                            module_scope: 'pharmacy',
+                            required_permission: 'pharmacy.invoice.edit,pharmacy.invoice.admin',
                             approver_role: 'admin',
                             summary: data.summary || 'Pharmacy group discount approval required',
                             details: data.details || {},

@@ -454,6 +454,20 @@ class BridgeNotifyService
                 'target'  => 'doctor',
                 'default' => true,
             ],
+            'NOTIFY_RULE_DIAGNOSIS_REEDIT' => [
+                'label'   => 'Re-Edit Verified Lab / Radiology Report (Record-Scoped)',
+                'phase'   => 'Phase 2',
+                'mode'    => 'permission',
+                'target'  => 'diagnosis head',
+                'default' => true,
+            ],
+            'NOTIFY_RULE_OLD_REPORT_PRINT' => [
+                'label'   => 'Reprint / View Archived Old Report (beyond configured days)',
+                'phase'   => 'Phase 2',
+                'mode'    => 'permission',
+                'target'  => 'diagnosis head',
+                'default' => true,
+            ],
             'NOTIFY_RULE_FINANCE_APPROVALS' => [
                 'label'   => 'Doctor Payout & Medical Store Credit Approvals',
                 'phase'   => 'Phase 3',
@@ -537,9 +551,10 @@ class BridgeNotifyService
         }
 
         return [
-            'discount_limit' => $this->getNumericSetting('MOBILE_APPROVAL_DISCOUNT_LIMIT', 500.0),
-            'refund_limit'   => $this->getNumericSetting('MOBILE_APPROVAL_REFUND_LIMIT', 1000.0),
-            'rules'          => $rules,
+            'discount_limit'  => $this->getNumericSetting('MOBILE_APPROVAL_DISCOUNT_LIMIT', 500.0),
+            'refund_limit'    => $this->getNumericSetting('MOBILE_APPROVAL_REFUND_LIMIT', 1000.0),
+            'old_report_days' => (int) $this->getNumericSetting('MOBILE_APPROVAL_OLD_REPORT_DAYS', 0.0),
+            'rules'           => $rules,
         ];
     }
 
@@ -562,6 +577,9 @@ class BridgeNotifyService
             }
             if (array_key_exists('refund_limit', $input)) {
                 $toSave['MOBILE_APPROVAL_REFUND_LIMIT'] = (string) max(0, round((float) $input['refund_limit'], 2));
+            }
+            if (array_key_exists('old_report_days', $input)) {
+                $toSave['MOBILE_APPROVAL_OLD_REPORT_DAYS'] = (string) max(0, (int) $input['old_report_days']);
             }
 
             $enabledMap = is_array($input['rules'] ?? null) ? $input['rules'] : [];
@@ -610,7 +628,236 @@ class BridgeNotifyService
     }
 
     /**
+     * Resolve the eligible Department Approver for a given staff user and module scope.
+     *
+     * STRICT SECURITY RULES:
+     * 1. Approver cannot be the requester themselves (no self-approval).
+     * 2. Approver must have active Mobile App Notify (notify_enabled = 1 & valid Gmail).
+     * 3. If $requiredPermission is provided (comma-separated OR list), the approver MUST
+     *    hold at least one of those permissions in Shield. If not, returns null (Access Denied).
+     *
+     * @return array{approver_user_id:int,approver_name:string,approver_email:string,module_scope:string}|null
+     */
+    public function resolveApproverForUser(
+        int $requesterUserId,
+        string $moduleScope = 'all',
+        ?string $requiredPermission = null
+    ): ?array {
+        if ($requesterUserId <= 0) {
+            return null;
+        }
+
+        $model = new \App\Models\UserApproverModel();
+        $candidates = $model->getApproversForUser($requesterUserId, $moduleScope);
+        if (empty($candidates)) {
+            return null;
+        }
+
+        $permList = [];
+        if ($requiredPermission !== null && trim($requiredPermission) !== '') {
+            foreach (explode(',', $requiredPermission) as $p) {
+                $p = trim($p);
+                if ($p !== '') {
+                    $permList[] = $p;
+                }
+            }
+        }
+
+        $userModel = ! empty($permList) ? model(\CodeIgniter\Shield\Models\UserModel::class) : null;
+
+        foreach ($candidates as $cand) {
+            $approverId = (int) ($cand['approver_user_id'] ?? 0);
+            if ($approverId <= 0 || $approverId === $requesterUserId) {
+                continue;
+            }
+            if ((int) ($cand['can_approve'] ?? 0) !== 1 || (int) ($cand['approver_notify_enabled'] ?? 0) !== 1) {
+                continue;
+            }
+            $email = strtolower(trim((string) ($cand['approver_email'] ?? '')));
+            if ($email === '' || ! filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                continue;
+            }
+
+            if (! empty($permList) && $userModel !== null) {
+                $approverEntity = $userModel->withGroups()->withPermissions()->find($approverId);
+                if ($approverEntity === null || ! $this->userHasAnyPermission($approverEntity, $permList)) {
+                    continue;
+                }
+            }
+
+            $name = trim((string) ($cand['approver_name'] ?? ''));
+            if ($name === '') {
+                $name = trim((string) ($cand['approver_username'] ?? ('Approver #' . $approverId)));
+            }
+
+            return [
+                'approver_user_id' => $approverId,
+                'approver_name'    => $name,
+                'approver_email'   => $email,
+                'module_scope'     => (string) ($cand['module_scope'] ?? 'all'),
+            ];
+        }
+
+        return null;
+    }
+
+    /**
+     * Check whether a Shield User entity holds ANY of the listed permissions.
+     *
+     * @param list<string> $permissions
+     */
+    public function userHasAnyPermission(object $userEntity, array $permissions): bool
+    {
+        if (empty($permissions)) {
+            return true;
+        }
+        if (method_exists($userEntity, 'inGroup') && $userEntity->inGroup('superadmin')) {
+            return true;
+        }
+        if (! method_exists($userEntity, 'can')) {
+            return false;
+        }
+        foreach ($permissions as $perm) {
+            if ($userEntity->can($perm)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Resolve assigned alert recipient emails for an actor and module scope.
+     *
+     * @return list<string>
+     */
+    public function resolveAlertRecipientsForUser(int $actorUserId, string $moduleScope = 'all'): array
+    {
+        if ($actorUserId <= 0) {
+            return [];
+        }
+
+        $model = new \App\Models\UserApproverModel();
+        $candidates = $model->getApproversForUser($actorUserId, $moduleScope);
+        $emails = [];
+        foreach ($candidates as $cand) {
+            if ((int) ($cand['receive_alerts'] ?? 0) !== 1 || (int) ($cand['approver_notify_enabled'] ?? 0) !== 1) {
+                continue;
+            }
+            $email = strtolower(trim((string) ($cand['approver_email'] ?? '')));
+            if ($email !== '' && filter_var($email, FILTER_VALIDATE_EMAIL) && ! in_array($email, $emails, true)) {
+                $emails[] = $email;
+            }
+        }
+
+        return $emails;
+    }
+
+    /**
+     * Check if a staff user currently has an active record-scoped grant for a specific entity.
+     */
+    public function hasActiveRecordGrant(
+        int $userId,
+        string $entityType,
+        string $entityId,
+        ?string $actionType = null
+    ): bool {
+        $grant = (new \App\Models\RecordAccessGrantModel())->findActiveGrant($userId, $entityType, $entityId, $actionType);
+        return $grant !== null;
+    }
+
+    /**
+     * Record a scoped unlock grant in hmis_record_access_grants after an approval UUID is consumed.
+     */
+    public function recordAccessGrant(
+        int $userId,
+        int $approverUserId,
+        int $patientId,
+        string $moduleScope,
+        string $entityType,
+        string $entityId,
+        string $actionType,
+        string $approvalRequestUuid,
+        ?string $requiredPermission = null,
+        string $reason = '',
+        bool $autoLockOnFinalize = true,
+        int $ttlMinutes = 30
+    ): ?int {
+        $model = new \App\Models\RecordAccessGrantModel();
+        $db = \Config\Database::connect();
+        if (! $db->tableExists('hmis_record_access_grants')) {
+            return null;
+        }
+
+        $nowTs = time();
+        $inserted = $model->insert([
+            'user_id'               => $userId,
+            'approver_user_id'      => $approverUserId,
+            'patient_id'            => max(0, $patientId),
+            'module_scope'          => $moduleScope !== '' ? $moduleScope : 'billing',
+            'entity_type'           => $entityType,
+            'entity_id'             => $entityId,
+            'action_type'           => $actionType,
+            'required_permission'   => $requiredPermission !== '' ? $requiredPermission : null,
+            'approval_request_uuid' => $approvalRequestUuid,
+            'reason'                => $reason !== '' ? mb_substr($reason, 0, 255) : null,
+            'auto_lock_on_finalize' => $autoLockOnFinalize ? 1 : 0,
+            'granted_at'            => date('Y-m-d H:i:s', $nowTs),
+            'expires_at'            => date('Y-m-d H:i:s', $nowTs + (max(5, min(240, $ttlMinutes)) * 60)),
+        ]);
+
+        return $inserted ? (int) $model->getInsertID() : null;
+    }
+
+    /**
+     * Auto-lock / close open record-scoped grants when a bill is finalized or report re-confirmed.
+     */
+    public function closeRecordGrants(
+        string $entityType,
+        string $entityId,
+        string $reason = 'finalized',
+        ?int $userId = null,
+        ?int $closedBy = null
+    ): int {
+        return (new \App\Models\RecordAccessGrantModel())->closeGrantsForEntity($entityType, $entityId, $reason, $userId, $closedBy);
+    }
+
+    /**
+     * Map metadata module string to a canonical hmis_user_approvers.module_scope.
+     */
+    private function normalizeModuleScope(string $raw): string
+    {
+        $raw = strtolower(trim($raw));
+        if ($raw === '' || $raw === 'all') {
+            return 'all';
+        }
+        if (str_contains($raw, 'pharm') || str_contains($raw, 'med')) {
+            return 'pharmacy';
+        }
+        if (str_contains($raw, 'diag') || str_contains($raw, 'lab') || str_contains($raw, 'rad')) {
+            return 'diagnosis';
+        }
+        if (str_contains($raw, 'ipd')) {
+            return 'ipd';
+        }
+        if (str_contains($raw, 'opd')) {
+            return 'opd';
+        }
+        if (str_contains($raw, 'fin')) {
+            return 'finance';
+        }
+        if (str_contains($raw, 'bill') || str_contains($raw, 'refund') || str_contains($raw, 'pay')) {
+            return 'billing';
+        }
+        if (str_contains($raw, 'user') || str_contains($raw, 'auth') || str_contains($raw, 'sys') || str_contains($raw, 'set')) {
+            return 'settings';
+        }
+        return 'all';
+    }
+
+    /**
      * Send a non-blocking admin alert/log if the given rule is enabled.
+     * Routes to the current user's assigned Dept Head(s) when mapped in hmis_user_approvers,
+     * falling back to role='admin' when no per-user mapping exists.
      *
      * @param array<string, mixed> $metadata
      * @return array<string, mixed>
@@ -628,13 +875,38 @@ class BridgeNotifyService
                 return ['ok' => false, 'status' => 0, 'message' => 'Rule disabled or Bridge not configured.', 'data' => null];
             }
 
+            $cat = in_array($category, ['alert', 'log', 'message'], true) ? $category : 'alert';
+            $prio = in_array($priority, ['high', 'normal'], true) ? $priority : 'high';
+            $payloadMeta = array_merge(['rule' => $ruleKey], $metadata);
+
+            // Department-wise routing: send directly to actor's assigned approver(s) if configured
+            $actorUserId = (function_exists('auth') && auth()->loggedIn()) ? (int) (auth()->user()->id ?? 0) : 0;
+            $scope = $this->normalizeModuleScope((string) ($metadata['module_scope'] ?? $metadata['module'] ?? 'all'));
+            $deptRecipients = $actorUserId > 0 ? $this->resolveAlertRecipientsForUser($actorUserId, $scope) : [];
+
+            if (! empty($deptRecipients)) {
+                $lastRes = ['ok' => false, 'status' => 0, 'message' => '', 'data' => null];
+                foreach ($deptRecipients as $email) {
+                    $lastRes = $this->sendNotification([
+                        'google_email'       => $email,
+                        'category'           => $cat,
+                        'priority'           => $prio,
+                        'title'              => $title,
+                        'body'               => $body,
+                        'payload'            => $payloadMeta,
+                        'expires_in_seconds' => 86400,
+                    ]);
+                }
+                return $lastRes;
+            }
+
             return $this->sendNotification([
                 'role'               => 'admin',
-                'category'           => in_array($category, ['alert', 'log', 'message'], true) ? $category : 'alert',
-                'priority'           => in_array($priority, ['high', 'normal'], true) ? $priority : 'high',
+                'category'           => $cat,
+                'priority'           => $prio,
                 'title'              => $title,
                 'body'               => $body,
-                'payload'            => array_merge(['rule' => $ruleKey], $metadata),
+                'payload'            => $payloadMeta,
                 'expires_in_seconds' => 86400,
             ]);
         } catch (\Throwable $e) {

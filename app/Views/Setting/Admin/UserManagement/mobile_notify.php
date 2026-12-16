@@ -1,7 +1,11 @@
 <?php
 $bridgeCfg = $bridge_config ?? ['configured' => false, 'base_url' => '', 'hfr_id' => '', 'has_key' => false];
 $isConfigured = ! empty($bridgeCfg['configured']);
-$rulesCfg = $rules_config ?? ['discount_limit' => 500, 'refund_limit' => 1000, 'rules' => []];
+$rulesCfg = $rules_config ?? ['discount_limit' => 500, 'refund_limit' => 1000, 'old_report_days' => 0, 'rules' => []];
+$eligibleApprovers = $eligible_approvers ?? [];
+$approverMappings = $approver_mappings ?? [];
+$moduleScopes = $module_scopes ?? ['all' => 'All Departments'];
+$activeGrants = $active_grants ?? [];
 ?>
 <div class="card shadow-sm border-0">
     <div class="card-header bg-white py-3 d-flex align-items-center justify-content-between flex-wrap gap-2 border-bottom">
@@ -55,6 +59,18 @@ $rulesCfg = $rules_config ?? ['discount_limit' => 500, 'refund_limit' => 1000, '
             <li class="nav-item" role="presentation">
                 <button class="nav-link fw-semibold" id="mn-tab-rules" data-bs-toggle="tab" data-bs-target="#mn-pane-rules" type="button" role="tab">
                     <i class="bi bi-sliders me-1"></i> Notification Rules &amp; Approval Limits
+                </button>
+            </li>
+            <li class="nav-item" role="presentation">
+                <button class="nav-link fw-semibold" id="mn-tab-approvers" data-bs-toggle="tab" data-bs-target="#mn-pane-approvers" type="button" role="tab">
+                    <i class="bi bi-diagram-3-fill me-1"></i> Department Approver Routing
+                    <span class="badge bg-primary-subtle text-primary ms-1"><?= count($approverMappings) ?></span>
+                </button>
+            </li>
+            <li class="nav-item" role="presentation">
+                <button class="nav-link fw-semibold" id="mn-tab-grants" data-bs-toggle="tab" data-bs-target="#mn-pane-grants" type="button" role="tab">
+                    <i class="bi bi-unlock-fill me-1"></i> Active Record Grants
+                    <span class="badge bg-warning-subtle text-warning-emphasis ms-1"><?= count($activeGrants) ?></span>
                 </button>
             </li>
         </ul>
@@ -187,21 +203,28 @@ $rulesCfg = $rules_config ?? ['discount_limit' => 500, 'refund_limit' => 1000, '
         <div class="tab-pane fade" id="mn-pane-rules" role="tabpanel">
             <form id="frm_mn_rules">
                 <div class="row g-3 mb-3 p-3 bg-light rounded border">
-                    <div class="col-md-4">
+                    <div class="col-md-3">
                         <label class="form-label fw-semibold small mb-1" for="mn_discount_limit">
-                            Bill / Pharmacy Discount Approval Limit (Rs.)
+                            Discount Approval Limit (Rs.)
                         </label>
                         <input type="number" step="1" min="0" class="form-control form-control-sm" id="mn_discount_limit" name="discount_limit" value="<?= esc((string) ($rulesCfg['discount_limit'] ?? 500), 'attr') ?>">
-                        <div class="form-text small">Discounts above this amount require 1-tap / OTP Admin approval. Set 0 for all discounts.</div>
+                        <div class="form-text small">Discounts above this require Dept approval.</div>
                     </div>
-                    <div class="col-md-4">
+                    <div class="col-md-3">
                         <label class="form-label fw-semibold small mb-1" for="mn_refund_limit">
-                            Patient Cash Refund Approval Limit (Rs.)
+                            Refund Approval Limit (Rs.)
                         </label>
                         <input type="number" step="1" min="0" class="form-control form-control-sm" id="mn_refund_limit" name="refund_limit" value="<?= esc((string) ($rulesCfg['refund_limit'] ?? 1000), 'attr') ?>">
-                        <div class="form-text small">Cash refunds above this amount require Admin approval (all refunds still send an alert).</div>
+                        <div class="form-text small">Cash refunds above this require approval.</div>
                     </div>
-                    <div class="col-md-4 d-flex align-items-end justify-content-md-end">
+                    <div class="col-md-3">
+                        <label class="form-label fw-semibold small mb-1" for="mn_old_report_days">
+                            Old Report Reprint Lock (Days)
+                        </label>
+                        <input type="number" step="1" min="0" class="form-control form-control-sm" id="mn_old_report_days" name="old_report_days" value="<?= esc((string) ($rulesCfg['old_report_days'] ?? 0), 'attr') ?>">
+                        <div class="form-text small">0 = off; e.g. 30 = require approval for reports &gt;30 days old.</div>
+                    </div>
+                    <div class="col-md-3 d-flex align-items-end justify-content-md-end">
                         <button type="submit" class="btn btn-primary btn-sm px-3" id="btn_save_mn_rules">
                             <i class="bi bi-save"></i> Save Rules &amp; Limits
                         </button>
@@ -246,6 +269,147 @@ $rulesCfg = $rules_config ?? ['discount_limit' => 500, 'refund_limit' => 1000, '
                 </div>
             </form>
         </div><!-- /#mn-pane-rules -->
+
+        <!-- Tab 3: Department Approver Routing -->
+        <div class="tab-pane fade" id="mn-pane-approvers" role="tabpanel">
+            <form id="frm_mn_approver_map" class="row g-2 p-3 mb-3 bg-light rounded border align-items-end">
+                <div class="col-md-3">
+                    <label class="form-label small fw-semibold mb-1">Staff User (Requester)</label>
+                    <select class="form-select form-select-sm" name="user_id" required>
+                        <option value="">-- Select Staff User --</option>
+                        <?php foreach (($users ?? []) as $u) : ?>
+                            <option value="<?= (int) $u['id'] ?>">
+                                <?= esc(trim((string) (($u['full_name'] ?: $u['username']) . ' (' . ($u['username'] ?? '') . ')'))) ?>
+                            </option>
+                        <?php endforeach ?>
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label small fw-semibold mb-1">Assigned Dept Head / Approver</label>
+                    <select class="form-select form-select-sm" name="approver_user_id" required>
+                        <option value="">-- Select Linked Approver --</option>
+                        <?php foreach ($eligibleApprovers as $ap) : ?>
+                            <option value="<?= (int) $ap['id'] ?>">
+                                <?= esc(trim((string) ($ap['full_name'] ?: $ap['username']))) ?> (<?= esc((string) ($ap['notify_google_email'] ?? '')) ?>)
+                            </option>
+                        <?php endforeach ?>
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label small fw-semibold mb-1">Department Scope</label>
+                    <select class="form-select form-select-sm" name="module_scope">
+                        <?php foreach ($moduleScopes as $sk => $sl) : ?>
+                            <option value="<?= esc($sk) ?>"><?= esc($sl) ?></option>
+                        <?php endforeach ?>
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <div class="form-check form-check-inline small">
+                        <input class="form-check-input" type="checkbox" name="can_approve" value="1" id="mn_map_approve" checked>
+                        <label class="form-check-label" for="mn_map_approve">Approvals</label>
+                    </div>
+                    <div class="form-check form-check-inline small">
+                        <input class="form-check-input" type="checkbox" name="receive_alerts" value="1" id="mn_map_alerts" checked>
+                        <label class="form-check-label" for="mn_map_alerts">Alerts</label>
+                    </div>
+                </div>
+                <div class="col-md-2 text-end">
+                    <button type="submit" class="btn btn-primary btn-sm w-100" id="btn_add_approver_map">
+                        <i class="bi bi-plus-circle"></i> Assign Approver
+                    </button>
+                </div>
+            </form>
+
+            <div class="table-responsive">
+                <table class="table table-sm table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Staff User</th>
+                            <th>Department Scope</th>
+                            <th>Assigned Approver (Mobile App Gmail)</th>
+                            <th>Routing</th>
+                            <th class="text-end">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php if (! empty($approverMappings)) : ?>
+                            <?php foreach ($approverMappings as $mp) : ?>
+                                <tr>
+                                    <td class="fw-semibold">
+                                        <?= esc(trim((string) (($mp['staff_name'] ?: $mp['staff_username']) ?? ''))) ?>
+                                        <code class="small ms-1"><?= esc((string) ($mp['staff_username'] ?? '')) ?></code>
+                                    </td>
+                                    <td><span class="badge bg-primary-subtle text-primary border"><?= esc((string) ($moduleScopes[$mp['module_scope'] ?? 'all'] ?? ($mp['module_scope'] ?? 'all'))) ?></span></td>
+                                    <td>
+                                        <div class="fw-semibold"><?= esc(trim((string) (($mp['approver_name'] ?: $mp['approver_username']) ?? ''))) ?></div>
+                                        <div class="small text-muted"><?= esc((string) ($mp['approver_email'] ?? '')) ?></div>
+                                    </td>
+                                    <td class="small">
+                                        <?php if (! empty($mp['can_approve'])) : ?><span class="badge bg-warning-subtle text-warning-emphasis border">Approvals</span><?php endif ?>
+                                        <?php if (! empty($mp['receive_alerts'])) : ?><span class="badge bg-info-subtle text-info-emphasis border">Alerts</span><?php endif ?>
+                                    </td>
+                                    <td class="text-end">
+                                        <button type="button" class="btn btn-outline-danger btn-sm btn-del-approver-map" data-id="<?= (int) ($mp['id'] ?? 0) ?>">
+                                            <i class="bi bi-trash"></i>
+                                        </button>
+                                    </td>
+                                </tr>
+                            <?php endforeach ?>
+                        <?php else : ?>
+                            <tr>
+                                <td colspan="5" class="text-center text-muted py-4">No department-wise approver mappings configured yet. Use the form above to assign staff to their Department Head.</td>
+                            </tr>
+                        <?php endif ?>
+                    </tbody>
+                </table>
+            </div>
+        </div><!-- /#mn-pane-approvers -->
+
+        <!-- Tab 4: Active Record-Scoped Grants -->
+        <div class="tab-pane fade" id="mn-pane-grants" role="tabpanel">
+            <div class="table-responsive">
+                <table class="table table-sm table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Patient</th>
+                            <th>Locked Record / Action</th>
+                            <th>Staff User</th>
+                            <th>Approved By</th>
+                            <th>Expires At</th>
+                            <th class="text-end">Control</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php if (! empty($activeGrants)) : ?>
+                            <?php foreach ($activeGrants as $gr) : ?>
+                                <tr>
+                                    <td>
+                                        <div class="fw-semibold"><?= esc((string) ($gr['patient_name'] ?: ('Patient #' . (int) ($gr['patient_id'] ?? 0)))) ?></div>
+                                        <?php if (! empty($gr['patient_uhid'])) : ?><code class="small"><?= esc((string) $gr['patient_uhid']) ?></code><?php endif ?>
+                                    </td>
+                                    <td class="small">
+                                        <span class="badge bg-secondary-subtle text-dark border"><?= esc((string) ($gr['entity_type'] ?? '')) ?> #<?= esc((string) ($gr['entity_id'] ?? '')) ?></span>
+                                        <div class="text-muted"><?= esc((string) ($gr['action_type'] ?? '')) ?></div>
+                                    </td>
+                                    <td class="small"><?= esc((string) ($gr['staff_name'] ?: $gr['staff_username'] ?: ('User #' . ($gr['user_id'] ?? '')))) ?></td>
+                                    <td class="small"><?= esc((string) ($gr['approver_name'] ?: $gr['approver_username'] ?: ('User #' . ($gr['approver_user_id'] ?? '')))) ?></td>
+                                    <td class="small text-muted"><?= esc(! empty($gr['expires_at']) ? date('d-M H:i', strtotime((string) $gr['expires_at'])) : '-') ?></td>
+                                    <td class="text-end">
+                                        <button type="button" class="btn btn-outline-danger btn-sm btn-revoke-grant" data-id="<?= (int) ($gr['id'] ?? 0) ?>">
+                                            <i class="bi bi-lock-fill"></i> Lock Now
+                                        </button>
+                                    </td>
+                                </tr>
+                            <?php endforeach ?>
+                        <?php else : ?>
+                            <tr>
+                                <td colspan="6" class="text-center text-muted py-4">No active record-scoped unlock grants right now. Grants automatically close when bills/reports are finalized.</td>
+                            </tr>
+                        <?php endif ?>
+                    </tbody>
+                </table>
+            </div>
+        </div><!-- /#mn-pane-grants -->
         </div><!-- /.tab-content -->
     </div>
 </div>
@@ -390,6 +554,64 @@ $rulesCfg = $rules_config ?? ['discount_limit' => 500, 'refund_limit' => 1000, '
             showToast('error', 'Notification Rules', res.message || 'Failed to save rules.');
         }).always(function() {
             $btn.prop('disabled', false).html(origHtml);
+        });
+    });
+
+    $('#frm_mn_approver_map').off('submit.mnApproverMap').on('submit.mnApproverMap', function(e) {
+        e.preventDefault();
+        var $btn = $('#btn_add_approver_map');
+        var origHtml = $btn.html();
+        $btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm"></span>');
+
+        $.ajax({
+            url: '<?= base_url('setting/admin/user-management/mobile-notify/approvers/save') ?>',
+            method: 'POST',
+            dataType: 'json',
+            data: $(this).serialize()
+        }).done(function(res) {
+            updateCsrf(res);
+            if (res && res.ok) {
+                showToast('success', 'Approver Routing', res.message || 'Saved.');
+                load_form_div('<?= base_url('setting/admin/user-management/mobile-notify') ?>', 'maindiv', 'Mobile App Notify');
+            } else {
+                showToast('error', 'Approver Routing', (res && res.message) || 'Save failed.');
+            }
+        }).fail(function(xhr) {
+            var res = xhr.responseJSON || {};
+            updateCsrf(res);
+            showToast('error', 'Approver Routing', res.message || 'Request failed.');
+        }).always(function() {
+            $btn.prop('disabled', false).html(origHtml);
+        });
+    });
+
+    $(document).off('click.mnDelMap', '.btn-del-approver-map').on('click.mnDelMap', '.btn-del-approver-map', function() {
+        var id = $(this).data('id');
+        if (!id || !confirm('Remove this department approver mapping?')) return;
+        $.ajax({
+            url: '<?= base_url('setting/admin/user-management/mobile-notify/approvers/delete') ?>/' + id,
+            method: 'POST',
+            dataType: 'json',
+            data: {}
+        }).done(function(res) {
+            updateCsrf(res);
+            showToast('success', 'Approver Routing', (res && res.message) || 'Removed.');
+            load_form_div('<?= base_url('setting/admin/user-management/mobile-notify') ?>', 'maindiv', 'Mobile App Notify');
+        });
+    });
+
+    $(document).off('click.mnRevokeGrant', '.btn-revoke-grant').on('click.mnRevokeGrant', '.btn-revoke-grant', function() {
+        var id = $(this).data('id');
+        if (!id || !confirm('Lock this record grant immediately?')) return;
+        $.ajax({
+            url: '<?= base_url('notify-approval/revoke-grant') ?>/' + id,
+            method: 'POST',
+            dataType: 'json',
+            data: {}
+        }).done(function(res) {
+            updateCsrf(res);
+            showToast('success', 'Record Grant', (res && res.message) || 'Locked.');
+            load_form_div('<?= base_url('setting/admin/user-management/mobile-notify') ?>', 'maindiv', 'Mobile App Notify');
         });
     });
 
