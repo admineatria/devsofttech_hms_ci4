@@ -1021,6 +1021,12 @@ class Charges extends BaseController
         }
 
         $totalAmount = (float) ($row['total_amount'] ?? 0);
+        if ($discountAmount > $totalAmount) {
+            return $this->response->setStatusCode(422)->setJSON([
+                'update'     => 0,
+                'error_text' => sprintf('Discount amount (Rs. %.2f) cannot exceed total amount (Rs. %.2f).', $discountAmount, $totalAmount),
+            ]);
+        }
         $existingDiscount = (float) ($row['discount_amount'] ?? 0);
         $invCode = trim((string) (($row['invoice_code'] ?? '') ?: ('INV-' . $invId)));
 

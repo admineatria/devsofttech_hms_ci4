@@ -1,10 +1,10 @@
 {
-  "version": "26.12.16.3",
-  "released_at": "2026-12-16 23:35:00",
-  "summary": "Add Record-Scoped 'Request Edit Access' Button on Charge Invoices",
+  "version": "26.12.17.1",
+  "released_at": "2026-12-17 00:16:00",
+  "summary": "Show Post-Finalization Discount Option Under Record-Scoped Edit Approval",
   "highlights": [
-    "Added a 'Request Edit Access' button on Charge Invoices for users without billing.charges.edit when their assigned Billing Approver holds edit rights",
-    "Approving via Mobile App (1-tap or 6-digit OTP) unlocks Edit Invoice Items strictly for that single invoice and auto-locks on finalize (or via 'Finish & Re-Lock')"
+    "Enabled the Deduction / Update Discount option on finalized Charge Invoices when temporary record-scoped edit access is granted via mobile approval",
+    "Added validation preventing discount amounts from exceeding invoice total amount"
   ],
   "run_migrations": false,
   "clear_cache": true

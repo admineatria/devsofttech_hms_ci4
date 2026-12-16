@@ -337,7 +337,7 @@ $showPatientId = (int) ($invoice_master[0]->attach_id ?? 0);
         <?php endif; ?>
       </div>
 
-      <?php if ($canChargeCorrect && ((int) ($invoice_master[0]->payment_mode ?? 0) === 1 || (int) ($invoice_master[0]->payment_mode ?? 0) === 2)) : ?>
+      <?php if (($canChargeCorrect || $hasTempEditGrant) && ((int) ($invoice_master[0]->payment_mode ?? 0) === 1 || (int) ($invoice_master[0]->payment_mode ?? 0) === 2)) : ?>
         <hr />
         <div class="row">
           <table class="table">
