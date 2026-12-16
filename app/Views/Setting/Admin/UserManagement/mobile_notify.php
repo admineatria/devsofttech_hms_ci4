@@ -6,6 +6,8 @@ $eligibleApprovers = $eligible_approvers ?? [];
 $approverMappings = $approver_mappings ?? [];
 $moduleScopes = $module_scopes ?? ['all' => 'All Departments'];
 $activeGrants = $active_grants ?? [];
+$approvalLogs = $approval_logs ?? [];
+$activityLogs = $activity_logs ?? [];
 ?>
 <div class="card shadow-sm border-0">
     <div class="card-header bg-white py-3 d-flex align-items-center justify-content-between flex-wrap gap-2 border-bottom">
@@ -71,6 +73,12 @@ $activeGrants = $active_grants ?? [];
                 <button class="nav-link fw-semibold" id="mn-tab-grants" data-bs-toggle="tab" data-bs-target="#mn-pane-grants" type="button" role="tab">
                     <i class="bi bi-unlock-fill me-1"></i> Active Record Grants
                     <span class="badge bg-warning-subtle text-warning-emphasis ms-1"><?= count($activeGrants) ?></span>
+                </button>
+            </li>
+            <li class="nav-item" role="presentation">
+                <button class="nav-link fw-semibold" id="mn-tab-logs" data-bs-toggle="tab" data-bs-target="#mn-pane-logs" type="button" role="tab">
+                    <i class="bi bi-journal-text me-1"></i> Approval &amp; Edit Logs
+                    <span class="badge bg-secondary-subtle text-secondary ms-1"><?= count($approvalLogs) + count($activityLogs) ?></span>
                 </button>
             </li>
         </ul>
@@ -410,6 +418,89 @@ $activeGrants = $active_grants ?? [];
                 </table>
             </div>
         </div><!-- /#mn-pane-grants -->
+
+        <!-- Tab 5: Approval & Billing/Edit Activity Logs -->
+        <div class="tab-pane fade" id="mn-pane-logs" role="tabpanel">
+            <h6 class="fw-bold text-dark mb-2"><i class="bi bi-pencil-square text-primary me-1"></i> Recent Billing, Discount, Payment &amp; Grant Edit Logs</h6>
+            <div class="table-responsive mb-4">
+                <table class="table table-sm table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th style="width:145px;">Time</th>
+                            <th style="width:130px;">Module</th>
+                            <th style="width:140px;">Action / Field</th>
+                            <th style="width:130px;">Record / Invoice</th>
+                            <th style="width:130px;">Staff User</th>
+                            <th>Changes (Old &rarr; New)</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php if (! empty($activityLogs)) : ?>
+                            <?php foreach ($activityLogs as $al) : ?>
+                                <tr>
+                                    <td class="small text-muted"><?= esc(! empty($al['action_at']) ? date('d-M H:i:s', strtotime((string) $al['action_at'])) : '-') ?></td>
+                                    <td><span class="badge bg-light text-dark border"><?= esc((string) ($al['module'] ?? '')) ?></span></td>
+                                    <td class="small fw-semibold"><?= esc((string) ($al['field_name'] ?? '')) ?></td>
+                                    <td class="small"><code><?= esc((string) ($al['record_id'] ?? '')) ?></code></td>
+                                    <td class="small"><?= esc(trim((string) (($al['actor_name'] ?: $al['actor_username']) ?: ('User #' . ($al['user_id'] ?? ''))))) ?></td>
+                                    <td class="small text-break">
+                                        <?php if (! empty($al['old_value']) && $al['old_value'] !== 'null') : ?>
+                                            <span class="text-muted">Old: <code><?= esc(mb_substr((string) $al['old_value'], 0, 120)) ?></code></span><br>
+                                        <?php endif ?>
+                                        <span class="text-dark">New: <code><?= esc(mb_substr((string) ($al['new_value'] ?? ''), 0, 160)) ?></code></span>
+                                    </td>
+                                </tr>
+                            <?php endforeach ?>
+                        <?php else : ?>
+                            <tr>
+                                <td colspan="6" class="text-center text-muted py-3">No billing/edit activity logs recorded yet.</td>
+                            </tr>
+                        <?php endif ?>
+                    </tbody>
+                </table>
+            </div>
+
+            <h6 class="fw-bold text-dark mb-2"><i class="bi bi-shield-check text-success me-1"></i> Mobile Approval Request History</h6>
+            <div class="table-responsive">
+                <table class="table table-sm table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th style="width:145px;">Requested At</th>
+                            <th>Action / Ref</th>
+                            <th>Requested By</th>
+                            <th>Approver Email</th>
+                            <th style="width:110px;">Status</th>
+                            <th style="width:145px;">Consumed At</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php if (! empty($approvalLogs)) : ?>
+                            <?php foreach ($approvalLogs as $ap) : ?>
+                                <?php
+                                $st = strtolower((string) ($ap['status'] ?? 'pending'));
+                                $stBadge = $st === 'approved' ? 'bg-success' : ($st === 'rejected' ? 'bg-danger' : ($st === 'expired' ? 'bg-secondary' : 'bg-warning text-dark'));
+                                ?>
+                                <tr>
+                                    <td class="small text-muted"><?= esc(! empty($ap['created_at']) ? date('d-M H:i:s', strtotime((string) $ap['created_at'])) : '-') ?></td>
+                                    <td class="small">
+                                        <strong><?= esc((string) ($ap['action_type'] ?? '')) ?></strong>
+                                        <?php if (! empty($ap['reference_id'])) : ?><code class="ms-1"><?= esc((string) $ap['reference_id']) ?></code><?php endif ?>
+                                    </td>
+                                    <td class="small"><?= esc((string) ($ap['requested_by_user_id'] ?? '')) ?></td>
+                                    <td class="small"><?= esc((string) ($ap['decided_by_email'] ?: ($ap['approver_email'] ?? '-'))) ?></td>
+                                    <td><span class="badge <?= $stBadge ?>"><?= esc(ucfirst($st)) ?></span></td>
+                                    <td class="small text-muted"><?= esc(! empty($ap['consumed_at']) ? date('d-M H:i:s', strtotime((string) $ap['consumed_at'])) : '-') ?></td>
+                                </tr>
+                            <?php endforeach ?>
+                        <?php else : ?>
+                            <tr>
+                                <td colspan="6" class="text-center text-muted py-3">No mobile approval requests yet.</td>
+                            </tr>
+                        <?php endif ?>
+                    </tbody>
+                </table>
+            </div>
+        </div><!-- /#mn-pane-logs -->
         </div><!-- /.tab-content -->
     </div>
 </div>

@@ -1036,6 +1036,28 @@ class UserManagement extends BaseController
         $approverModel = new \App\Models\UserApproverModel();
         $grantModel = new \App\Models\RecordAccessGrantModel();
 
+        $approvalLogs = [];
+        if ($this->db->tableExists('hmis_approval_logs')) {
+            $approvalLogs = $this->db->table('hmis_approval_logs')
+                ->orderBy('id', 'DESC')
+                ->limit(60)
+                ->get()
+                ->getResultArray();
+        }
+
+        $activityLogs = [];
+        if ($this->db->tableExists('clinical_audit_trail')) {
+            $activityLogs = $this->db->table('clinical_audit_trail cat')
+                ->select('cat.*, u.username as actor_username, p.full_name as actor_name')
+                ->join('users u', 'u.id = CAST(cat.user_id AS UNSIGNED)', 'left', false)
+                ->join('user_profiles p', 'p.user_id = u.id', 'left')
+                ->whereIn('cat.module', ['billing_charges', 'mobile_record_grant', 'user_management', 'nabh_break_glass'])
+                ->orderBy('cat.id', 'DESC')
+                ->limit(60)
+                ->get()
+                ->getResultArray();
+        }
+
         return view('Setting/Admin/UserManagement/mobile_notify', [
             'users'             => $users,
             'bridge_config'     => $notifySvc->getConfigurationSummary(),
@@ -1044,6 +1066,8 @@ class UserManagement extends BaseController
             'approver_mappings' => $approverModel->getAllMappings(),
             'module_scopes'     => \App\Models\UserApproverModel::MODULE_SCOPES,
             'active_grants'     => $grantModel->getActiveGrantsList(100),
+            'approval_logs'     => $approvalLogs,
+            'activity_logs'     => $activityLogs,
         ]);
     }
 

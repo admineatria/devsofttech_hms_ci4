@@ -403,6 +403,11 @@ class Charges extends BaseController
 
         $invoiceModel = new InvoiceModel();
 
+        $auditItemOld = null;
+        $auditItemNew = null;
+        $auditItemLabel = '';
+        $auditItemAmt = 0.0;
+
         if ($type === 1) {
             $insId = (int) ($this->request->getVar('ins_id') ?? 0);
             $itemId = (int) ($this->request->getVar('itype_name_id') ?? 0);
@@ -457,17 +462,31 @@ class Charges extends BaseController
 
             if (count($itemCheck) < 1) {
                 $invoiceModel->addInvoiceItem($insertInvoiceItem);
+                $auditItemNew = ['item_name' => $insertInvoiceItem['item_name'], 'qty' => $insertInvoiceItem['item_qty'], 'rate' => $insertInvoiceItem['item_rate'], 'amount' => $insertInvoiceItem['item_amount']];
+                $auditItemLabel = (string) $insertInvoiceItem['item_name'];
+                $auditItemAmt = (float) $insertInvoiceItem['item_amount'];
             }
         } elseif ($type === 2) {
+            $targetItemId = (int) ($this->request->getVar('itemid') ?? 0);
+            $oldItemRow = $this->db->table('invoice_item')->where('id', $targetItemId)->get(1)->getRowArray();
             $amountValue = (float) ($this->request->getVar('update_qty') ?? 1) * (float) ($this->request->getVar('item_rate') ?? 0);
             $updateInvoiceItem = [
                 'item_added_date' => str_to_MysqlDate(date('d/m/Y')),
                 'item_qty' => (float) ($this->request->getVar('update_qty') ?? 1),
                 'item_amount' => $amountValue,
             ];
-            $invoiceModel->updateItem($updateInvoiceItem, (int) ($this->request->getVar('itemid') ?? 0));
+            $invoiceModel->updateItem($updateInvoiceItem, $targetItemId);
+            $auditItemOld = $oldItemRow ? ['item_name' => $oldItemRow['item_name'] ?? '', 'qty' => $oldItemRow['item_qty'] ?? 0, 'amount' => $oldItemRow['item_amount'] ?? 0] : null;
+            $auditItemNew = ['item_name' => $oldItemRow['item_name'] ?? ('Item #' . $targetItemId), 'qty' => $updateInvoiceItem['item_qty'], 'amount' => $amountValue];
+            $auditItemLabel = (string) ($oldItemRow['item_name'] ?? ('Item #' . $targetItemId));
+            $auditItemAmt = $amountValue;
         } else {
-            $invoiceModel->deleteInvoiceItem((int) ($this->request->getVar('itemid') ?? 0));
+            $targetItemId = (int) ($this->request->getVar('itemid') ?? 0);
+            $oldItemRow = $this->db->table('invoice_item')->where('id', $targetItemId)->get(1)->getRowArray();
+            $invoiceModel->deleteInvoiceItem($targetItemId);
+            $auditItemOld = $oldItemRow ? ['item_name' => $oldItemRow['item_name'] ?? '', 'qty' => $oldItemRow['item_qty'] ?? 0, 'amount' => $oldItemRow['item_amount'] ?? 0] : null;
+            $auditItemLabel = (string) ($oldItemRow['item_name'] ?? ('Item #' . $targetItemId));
+            $auditItemAmt = (float) ($oldItemRow['item_amount'] ?? 0);
         }
 
         $invoiceId = (int) ($this->request->getVar('lab_invoice_id') ?? 0);
@@ -491,6 +510,29 @@ class Charges extends BaseController
             'total_amount' => $totalAmount,
             'net_amount' => $netAmount,
         ], $invoiceId);
+
+        // Audit trail + Mobile App Log notification for Invoice Item Add/Update/Delete
+        if ($auditItemLabel !== '') {
+            $actionKey = $type === 1 ? 'item_add' : ($type === 2 ? 'item_update' : 'item_delete');
+            $actionVerb = $type === 1 ? 'added' : ($type === 2 ? 'updated' : 'removed');
+            $invCode = (string) (($invoiceMaster[0]->invoice_code ?? '') ?: ('INV-' . $invoiceId));
+            $this->auditClinicalUpdate('billing_charges', $actionKey, $invCode, $auditItemOld, array_merge(
+                is_array($auditItemNew) ? $auditItemNew : ['deleted_item' => $auditItemLabel, 'amount' => $auditItemAmt],
+                ['new_net_amount' => $netAmount]
+            ));
+            try {
+                $actor = function_exists('auth') && auth()->loggedIn() ? (string) (auth()->user()->username ?? 'Staff') : 'Staff';
+                (new \App\Libraries\BridgeNotifyService())->sendRuleAdminAlert(
+                    'NOTIFY_RULE_BILL_DISCOUNT',
+                    'Invoice Item ' . ucfirst($actionVerb),
+                    sprintf('User %s %s "%s" (Rs. %.2f) on Invoice #%s. New Net: Rs. %.2f.', $actor, $actionVerb, $auditItemLabel, $auditItemAmt, $invCode, $netAmount),
+                    ['module' => 'billing', 'event' => $actionKey, 'invoice_id' => $invoiceId, 'invoice_code' => $invCode, 'item' => $auditItemLabel, 'amount' => $auditItemAmt, 'net_amount' => $netAmount, 'actor' => $actor],
+                    'normal',
+                    'log'
+                );
+            } catch (\Throwable $e) {
+            }
+        }
 
         echo '<table class="table table-striped ">
             <tr>
@@ -798,6 +840,20 @@ class Charges extends BaseController
 
             $invoiceModel->updateInvoiceFinal($invId);
 
+            $invCode = (string) (($invoice['invoice_code'] ?? '') ?: ('INV-' . $invId));
+            $this->auditClinicalUpdate('billing_charges', 'payment_cash', $invCode, ['pending_before' => $pendingAmt], ['received_amount' => $receivedAmount, 'pending_after' => $newPending]);
+            try {
+                (new \App\Libraries\BridgeNotifyService())->sendRuleAdminAlert(
+                    'NOTIFY_RULE_BILL_DISCOUNT',
+                    'Cash Payment Recorded',
+                    sprintf('User %s received Cash Rs. %.2f on Invoice #%s (Remaining: Rs. %.2f).', $userNameInfo, $receivedAmount, $invCode, max(0, $newPending)),
+                    ['module' => 'billing', 'event' => 'payment_cash', 'invoice_id' => $invId, 'invoice_code' => $invCode, 'amount' => $receivedAmount, 'actor' => $userNameInfo],
+                    'normal',
+                    'log'
+                );
+            } catch (\Throwable $e) {
+            }
+
             return $this->response->setJSON([
                 'update' => 1,
                 'showcontent' => 'Cash',
@@ -852,6 +908,20 @@ class Charges extends BaseController
             ]);
 
             $invoiceModel->updateInvoiceFinal($invId);
+
+            $invCode = (string) (($invoice['invoice_code'] ?? '') ?: ('INV-' . $invId));
+            $this->auditClinicalUpdate('billing_charges', 'payment_online', $invCode, ['pending_before' => $pendingAmt], ['received_amount' => $receivedAmount, 'card_tran_id' => $cardTran, 'pending_after' => $newPending]);
+            try {
+                (new \App\Libraries\BridgeNotifyService())->sendRuleAdminAlert(
+                    'NOTIFY_RULE_BILL_DISCOUNT',
+                    'Bank/Online Payment Recorded',
+                    sprintf('User %s received Bank/Online Rs. %.2f on Invoice #%s (Ref: %s).', $userNameInfo, $receivedAmount, $invCode, $cardTran),
+                    ['module' => 'billing', 'event' => 'payment_online', 'invoice_id' => $invId, 'invoice_code' => $invCode, 'amount' => $receivedAmount, 'actor' => $userNameInfo],
+                    'normal',
+                    'log'
+                );
+            } catch (\Throwable $e) {
+            }
 
             return $this->response->setJSON([
                 'update' => 1,
@@ -1082,7 +1152,7 @@ class Charges extends BaseController
             ]);
 
         if ($updated) {
-            $this->auditClinicalUpdate('billing_charges', 'discount_update', $invId, [
+            $this->auditClinicalUpdate('billing_charges', 'discount_update', $invCode, [
                 'discount_amount' => $existingDiscount,
             ], [
                 'discount_amount'       => $discountAmount,
@@ -1090,6 +1160,20 @@ class Charges extends BaseController
                 'net_amount'            => $netAmount,
                 'approval_request_uuid' => $approvalUuid !== '' ? $approvalUuid : null,
             ]);
+
+            // Send Mobile App Log notification to Approver / Admin
+            try {
+                $actor = function_exists('auth') && auth()->loggedIn() ? (string) (auth()->user()->username ?? 'Staff') : 'Staff';
+                $notifySvc->sendRuleAdminAlert(
+                    'NOTIFY_RULE_BILL_DISCOUNT',
+                    'Invoice Discount Updated',
+                    sprintf('User %s updated discount on Invoice #%s: Rs. %.2f -> Rs. %.2f (New Net: Rs. %.2f).%s', $actor, $invCode, $existingDiscount, $discountAmount, $netAmount, $discountDesc !== '' ? (' Reason: ' . $discountDesc) : ''),
+                    ['module' => 'billing', 'event' => 'discount_update', 'invoice_id' => $invId, 'invoice_code' => $invCode, 'old_discount' => $existingDiscount, 'new_discount' => $discountAmount, 'net_amount' => $netAmount, 'actor' => $actor],
+                    'normal',
+                    'log'
+                );
+            } catch (\Throwable $e) {
+            }
         }
 
         return $this->response->setJSON([
