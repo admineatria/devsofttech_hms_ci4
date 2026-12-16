@@ -448,6 +448,19 @@ class Finance extends BaseController
 
         $this->doctorPayoutModel->update($payoutId, $update);
 
+        // Phase 3: Admin alert on doctor payout approval/payment transition
+        try {
+            $amt = (float) ($row['net_payable'] ?? $row['payout_amount'] ?? $row['total_amount'] ?? 0);
+            (new \App\Libraries\BridgeNotifyService())->sendRuleAdminAlert(
+                'NOTIFY_RULE_FINANCE_APPROVALS',
+                'Doctor Payout ' . ucwords(str_replace('_', ' ', (string) $update['status'])),
+                sprintf('User %s updated Doctor Payout #%d (Rs. %.2f) to %s.', $user, $payoutId, $amt, (string) $update['status']),
+                ['module' => 'finance', 'event' => 'doctor_payout_approve', 'payout_id' => $payoutId, 'status' => (string) $update['status'], 'amount' => $amt],
+                'normal'
+            );
+        } catch (\Throwable $e) {
+        }
+
         return $this->response->setJSON([
             'status' => 1,
             'message' => 'Payout status updated to ' . $update['status'] . '.',
@@ -1661,6 +1674,19 @@ class Finance extends BaseController
             $remarks
         );
 
+        // Phase 3: High-priority admin alert on bank reconciliation unmatch
+        try {
+            $amt = (float) ($payment['amount'] ?? 0);
+            (new \App\Libraries\BridgeNotifyService())->sendRuleAdminAlert(
+                'NOTIFY_RULE_FINANCE_ALERTS',
+                'Bank Reconciliation Unmatched',
+                sprintf('User %s reversed bank reconciliation match on Payment #%d (Rs. %.2f).%s', $this->currentUserName(), $paymentId, $amt, $remarks !== '' ? (' Note: ' . mb_substr($remarks, 0, 80)) : ''),
+                ['module' => 'finance', 'event' => 'bank_reconcile_unmatch', 'payment_id' => $paymentId, 'amount' => $amt],
+                'high'
+            );
+        } catch (\Throwable $e) {
+        }
+
         return $this->response->setJSON(['status' => 1, 'message' => 'Match reversed.']);
     }
 
@@ -2138,6 +2164,19 @@ class Finance extends BaseController
         $this->doctorPayoutModel->delete($payoutId);
 
         $this->db->transComplete();
+
+        // Phase 3: High-priority admin alert on payout draft deletion
+        try {
+            $amt = (float) ($row['net_payable'] ?? $row['payout_amount'] ?? $row['total_amount'] ?? 0);
+            (new \App\Libraries\BridgeNotifyService())->sendRuleAdminAlert(
+                'NOTIFY_RULE_FINANCE_ALERTS',
+                'Doctor Payout Draft Deleted',
+                sprintf('User %s deleted Doctor Payout Draft #%d (Rs. %.2f).', $this->currentUserName(), $payoutId, $amt),
+                ['module' => 'finance', 'event' => 'payout_draft_deleted', 'payout_id' => $payoutId, 'amount' => $amt],
+                'high'
+            );
+        } catch (\Throwable $e) {
+        }
 
         if (! $this->db->transStatus()) {
             return $this->response->setStatusCode(500)->setJSON(['status' => 0, 'message' => 'Failed to delete payout draft.']);
@@ -3689,7 +3728,21 @@ class Finance extends BaseController
 
     public function medicalStoreRequestApprove()
     {
-        return $this->transitionMedicalStoreRequestStatus('approved', ['finance_review']);
+        $resp = $this->transitionMedicalStoreRequestStatus('approved', ['finance_review']);
+        if ($resp->getStatusCode() >= 200 && $resp->getStatusCode() < 300) {
+            try {
+                $reqId = (int) ($this->request->getPost('request_id') ?? 0);
+                (new \App\Libraries\BridgeNotifyService())->sendRuleAdminAlert(
+                    'NOTIFY_RULE_FINANCE_APPROVALS',
+                    'Medical Store Credit Request Approved',
+                    sprintf('User %s approved Medical Store Credit Request #%d.', $this->currentUserName(), $reqId),
+                    ['module' => 'finance', 'event' => 'medical_store_request_approved', 'request_id' => $reqId],
+                    'normal'
+                );
+            } catch (\Throwable $e) {
+            }
+        }
+        return $resp;
     }
 
     public function medicalStoreRequestReject()

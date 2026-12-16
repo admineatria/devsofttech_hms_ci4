@@ -78,6 +78,7 @@ class SystemOps extends BaseController
         } catch (\Throwable $e) {
             $result = ['ok' => false, 'message' => $e->getMessage()];
         }
+        $this->notifySystemOp('Direct ZIP Update', $result);
         $result['csrfName'] = csrf_token();
         $result['csrfHash'] = csrf_hash();
 
@@ -96,6 +97,7 @@ class SystemOps extends BaseController
         } catch (\Throwable $e) {
             $result = ['ok' => false, 'message' => $e->getMessage()];
         }
+        $this->notifySystemOp('Git Pull Update', $result);
         $result['csrfName'] = csrf_token();
         $result['csrfHash'] = csrf_hash();
 
@@ -114,6 +116,7 @@ class SystemOps extends BaseController
         } catch (\Throwable $e) {
             $result = ['ok' => false, 'message' => $e->getMessage()];
         }
+        $this->notifySystemOp('Post-Deploy Maintenance', $result);
         $result['csrfName'] = csrf_token();
         $result['csrfHash'] = csrf_hash();
 
@@ -130,5 +133,28 @@ class SystemOps extends BaseController
         $diag = $ops->getGitDiagnosticsForWeb();
 
         return $this->response->setJSON($diag);
+    }
+
+    /**
+     * Phase 3: Non-blocking admin log/alert for System Operations actions.
+     *
+     * @param array<string, mixed> $result
+     */
+    private function notifySystemOp(string $operation, array $result): void
+    {
+        try {
+            $actor = function_exists('auth') && auth()->loggedIn() ? (string) (auth()->user()->username ?? 'Admin') : 'Admin';
+            $ok = ! empty($result['ok']);
+            $msg = trim((string) ($result['message'] ?? ($ok ? 'Completed' : 'Failed')));
+            (new \App\Libraries\BridgeNotifyService())->sendRuleAdminAlert(
+                'NOTIFY_RULE_SYSTEM_OPS',
+                'System Ops: ' . $operation . ($ok ? ' Succeeded' : ' Failed'),
+                sprintf('Admin %s ran %s: %s', $actor, $operation, mb_substr($msg, 0, 180)),
+                ['module' => 'system_ops', 'operation' => $operation, 'ok' => $ok, 'actor' => $actor],
+                $ok ? 'normal' : 'high',
+                $ok ? 'log' : 'alert'
+            );
+        } catch (\Throwable $e) {
+        }
     }
 }

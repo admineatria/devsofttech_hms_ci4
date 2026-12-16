@@ -60,8 +60,9 @@ class Payment extends BaseController
     public function changeToCash()
     {
         $paymentId = (int) $this->request->getPost('pay_id');
+        $payment = $paymentId > 0 ? $this->paymentModel->findPayment($paymentId) : null;
 
-        return $this->applyCorrection($paymentId, [
+        $resp = $this->applyCorrection($paymentId, [
             'payment_mode' => 1,
             'pay_bank_id' => 0,
             'card_bank' => '',
@@ -72,6 +73,23 @@ class Payment extends BaseController
             'insert_code' => '',
             'update_remark' => 'Changed to Cash',
         ], 1, 'Payment mode changed to CASH');
+
+        if ($resp->getStatusCode() >= 200 && $resp->getStatusCode() < 300) {
+            try {
+                $actor = function_exists('auth') && auth()->loggedIn() ? (string) (auth()->user()->username ?? 'Staff') : 'Staff';
+                $amt = (float) ($payment['amount'] ?? 0);
+                $code = (string) (($payment['payof_code'] ?? '') ?: ('PAY-' . $paymentId));
+                (new \App\Libraries\BridgeNotifyService())->sendRuleAdminAlert(
+                    'NOTIFY_RULE_PAYMENT_MODE_CASH',
+                    'Payment Mode Changed to Cash',
+                    sprintf('User %s changed Payment #%d (%s, Rs. %.2f) mode to CASH.', $actor, $paymentId, $code, $amt),
+                    ['module' => 'payment', 'event' => 'payment_mode_cash', 'payment_id' => $paymentId, 'code' => $code, 'amount' => $amt, 'actor' => $actor]
+                );
+            } catch (\Throwable $e) {
+            }
+        }
+
+        return $resp;
     }
 
     public function changeUser()

@@ -440,6 +440,29 @@ class Ipd extends BaseController
         ]);
 
         if ($insertId > 0) {
+            // Phase 2: Notify assigned doctor(s) of new IPD admission
+            try {
+                $notifySvc = new \App\Libraries\BridgeNotifyService();
+                $pName = trim((string) ($master['P_name'] ?? 'Patient'));
+                $admType = strtoupper(trim((string) ($master['admission_type'] ?? 'IPD')));
+                $problem = trim((string) ($master['problem'] ?? ''));
+                $docIds = is_array($docList) ? $docList : [(int) $docList];
+                foreach ($docIds as $dId) {
+                    $dId = (int) $dId;
+                    if ($dId > 0) {
+                        $notifySvc->sendRuleDoctorAlert(
+                            'NOTIFY_RULE_IPD_ADMIT_DOCTOR',
+                            $dId,
+                            'New IPD Admission (' . $admType . ')',
+                            sprintf('Patient %s admitted under your care (IPD #%d)%s.', $pName, $insertId, $problem !== '' ? (' — ' . mb_substr($problem, 0, 80)) : ''),
+                            ['module' => 'ipd', 'event' => 'ipd_admitted', 'ipd_id' => $insertId, 'patient_id' => $patientId, 'admission_type' => $admType],
+                            $isMlc ? 'high' : 'normal'
+                        );
+                    }
+                }
+            } catch (\Throwable $e) {
+            }
+
             $roomId = (int) ($this->request->getPost('room_list') ?? 0);
             if ($roomId > 0) {
                 $this->ipdEditModel->bedAssign([
@@ -1019,7 +1042,7 @@ class Ipd extends BaseController
         $notifySvc = new \App\Libraries\BridgeNotifyService();
         $discountLimit = $notifySvc->getNumericSetting('MOBILE_APPROVAL_DISCOUNT_LIMIT', 500.0);
         $refId = 'IPD-' . $ipdId . '-DISC' . $slot;
-        if ($amount > 0 && $amount > $discountLimit && $notifySvc->isConfigured() && $notifySvc->hasActiveApprover('admin')) {
+        if ($notifySvc->requiresAdminApproval('NOTIFY_RULE_BILL_DISCOUNT', $amount, 'MOBILE_APPROVAL_DISCOUNT_LIMIT', 500.0)) {
             if ($approvalUuid === '') {
                 return $this->response->setStatusCode(409)->setJSON([
                     'update'            => 0,
@@ -1199,6 +1222,29 @@ class Ipd extends BaseController
             } catch (\Throwable $e) {
                 log_message('warning', '[updateDischargeStatus] ABDM discharge sync trigger failed: ' . $e->getMessage());
             }
+
+            // Phase 2: Notify assigned doctor(s) + Admin when IPD discharge is finalized
+            try {
+                $notifySvc = new \App\Libraries\BridgeNotifyService();
+                $ipdCode = (string) (($currentIpd['ipd_code'] ?? '') ?: ('IPD-' . $ipdId));
+                $pName = trim((string) ($currentIpd['P_name'] ?? 'Patient'));
+                $title = 'IPD Discharge Finalized';
+                $body = sprintf('Patient %s (%s) has been discharged.', $pName, $ipdCode);
+                $meta = ['module' => 'ipd', 'event' => 'ipd_discharged', 'ipd_id' => $ipdId, 'ipd_code' => $ipdCode];
+
+                $notifySvc->sendRuleAdminAlert('NOTIFY_RULE_IPD_DISCHARGE', $title, $body, $meta, 'normal');
+
+                if ($this->db->tableExists('ipd_master_doc_list')) {
+                    $docRows = $this->db->table('ipd_master_doc_list')->select('doc_id')->where('ipd_id', $ipdId)->get()->getResultArray();
+                    foreach ($docRows as $dr) {
+                        $dId = (int) ($dr['doc_id'] ?? 0);
+                        if ($dId > 0) {
+                            $notifySvc->sendRuleDoctorAlert('NOTIFY_RULE_IPD_DISCHARGE', $dId, $title, $body, $meta, 'normal');
+                        }
+                    }
+                }
+            } catch (\Throwable $e) {
+            }
         }
 
         return $this->buildDischargeProcessResponse($ipdId, 'Discharge status updated.');
@@ -1240,6 +1286,38 @@ class Ipd extends BaseController
         }
 
         $currentStatus = (int) ($currentIpd['ipd_status'] ?? 0);
+
+        // Mobile Admin Approval Gate when re-opening / unlocking a finalized IPD discharge bill
+        if ($newStatus === 0 && $currentStatus === 1) {
+            $approvalUuid = trim((string) ($this->request->getPost('approval_request_uuid') ?? ''));
+            $ipdCode = trim((string) (($currentIpd['ipd_code'] ?? '') ?: ('IPD-' . $ipdId)));
+            $notifySvc = new \App\Libraries\BridgeNotifyService();
+            if ($notifySvc->requiresAdminApproval('NOTIFY_RULE_IPD_BILL_UNLOCK')) {
+                if ($approvalUuid === '') {
+                    return $this->response->setStatusCode(409)->setJSON([
+                        'update'            => 0,
+                        'approval_required' => true,
+                        'action_type'       => 'ipd_bill_unlock',
+                        'reference_id'      => $ipdCode,
+                        'summary'           => sprintf('Re-open / Unlock finalized IPD Discharge Bill #%s', $ipdCode),
+                        'details'           => [
+                            'module'   => 'IPD Billing',
+                            'ipd_id'   => $ipdId,
+                            'ipd_code' => $ipdCode,
+                            'action'   => 'Unlock discharged IPD bill for editing',
+                        ],
+                        'message'           => 'Admin mobile approval is required to unlock a discharged IPD bill.',
+                    ]);
+                }
+
+                if (! \App\Controllers\NotifyApprovalController::consumeApprovedRequest($approvalUuid, 'ipd_bill_unlock', $ipdCode)) {
+                    return $this->response->setStatusCode(403)->setJSON([
+                        'update'  => 0,
+                        'message' => 'Approval is invalid, expired, rejected, or already used. Please request approval again.',
+                    ]);
+                }
+            }
+        }
         
         // Update status
         $update = ['ipd_status' => $newStatus];
@@ -1819,12 +1897,30 @@ class Ipd extends BaseController
             return $this->response->setStatusCode(400)->setJSON(['error' => 'Invalid request']);
         }
 
+        $itemRow = $this->db->tableExists('ipd_invoice_item')
+            ? $this->db->table('ipd_invoice_item')->where('id', $itemId)->get(1)->getRowArray()
+            : null;
+
         $result = $this->ipdEditModel->deleteIpdInvoiceItem($itemId);
         if ($result !== 1) {
             return $this->response->setJSON([
                 'ok' => false,
                 'error' => 'Unable to remove charge item. Please refresh and try again.',
             ]);
+        }
+
+        try {
+            $actor = function_exists('auth') && auth()->loggedIn() ? (string) (auth()->user()->username ?? 'Staff') : 'Staff';
+            $itemName = (string) ($itemRow['item_name'] ?? ('Item #' . $itemId));
+            $itemAmt = (float) ($itemRow['item_amount'] ?? 0);
+            $ipdRef = (int) ($itemRow['ipd_id'] ?? 0);
+            (new \App\Libraries\BridgeNotifyService())->sendRuleAdminAlert(
+                'NOTIFY_RULE_IPD_CHARGE_DELETE',
+                'IPD Charge Deleted',
+                sprintf('User %s deleted IPD charge "%s" (Rs. %.2f) on IPD #%d.', $actor, $itemName, $itemAmt, $ipdRef),
+                ['module' => 'ipd_billing', 'event' => 'ipd_charge_deleted', 'ipd_id' => $ipdRef, 'item_id' => $itemId, 'amount' => $itemAmt, 'actor' => $actor]
+            );
+        } catch (\Throwable $e) {
         }
 
         return $this->response->setJSON([
@@ -1978,6 +2074,18 @@ class Ipd extends BaseController
                 continue;
             }
             $this->ipdEditModel->deleteIpdInvoiceItem($invoiceId);
+        }
+
+        try {
+            $chgName = (string) ($row['item_name'] ?? $row['charge_name'] ?? ('Nursing Charge #' . $chargeId));
+            $chgAmt = (float) ($row['amount'] ?? $row['total_amount'] ?? 0);
+            (new \App\Libraries\BridgeNotifyService())->sendRuleAdminAlert(
+                'NOTIFY_RULE_IPD_CHARGE_DELETE',
+                'IPD Nursing Charge Removed',
+                sprintf('User %s removed nursing charge "%s" (Rs. %.2f) on IPD #%d.', $updatedBy, $chgName, $chgAmt, $ipdId),
+                ['module' => 'ipd_billing', 'event' => 'nursing_charge_deleted', 'ipd_id' => $ipdId, 'charge_id' => $chargeId, 'amount' => $chgAmt, 'actor' => $updatedBy]
+            );
+        } catch (\Throwable $e) {
         }
 
         return $this->response->setJSON(['ok' => true]);
@@ -2342,7 +2450,27 @@ class Ipd extends BaseController
             return $this->response->setStatusCode(400)->setJSON(['error' => 'Invalid request']);
         }
 
+        $pkgRow = $this->db->tableExists('ipd_package')
+            ? $this->db->table('ipd_package')->where('id', $packageItemId)->get(1)->getRowArray()
+            : null;
+
         $result = $this->ipdEditModel->deletePackage($packageItemId);
+
+        if ($result === 1) {
+            try {
+                $actor = function_exists('auth') && auth()->loggedIn() ? (string) (auth()->user()->username ?? 'Staff') : 'Staff';
+                $pkgName = (string) ($pkgRow['package_name'] ?? ('Package #' . $packageItemId));
+                $pkgAmt = (float) ($pkgRow['package_Amount'] ?? $pkgRow['package_amount'] ?? 0);
+                $ipdRef = (int) ($pkgRow['ipd_id'] ?? 0);
+                (new \App\Libraries\BridgeNotifyService())->sendRuleAdminAlert(
+                    'NOTIFY_RULE_IPD_CHARGE_DELETE',
+                    'IPD Package Deleted',
+                    sprintf('User %s deleted IPD package "%s" (Rs. %.2f) on IPD #%d.', $actor, $pkgName, $pkgAmt, $ipdRef),
+                    ['module' => 'ipd_billing', 'event' => 'ipd_package_deleted', 'ipd_id' => $ipdRef, 'package_id' => $packageItemId, 'amount' => $pkgAmt, 'actor' => $actor]
+                );
+            } catch (\Throwable $e) {
+            }
+        }
 
         return $this->response->setJSON(['ok' => $result === 1]);
     }

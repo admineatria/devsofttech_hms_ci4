@@ -1462,6 +1462,38 @@ class Diagnosis extends BaseController
 
             $this->enqueueLabReportSync($labReqId, 'lab.report.confirmed');
 
+            // Phase 2: Notify referring/ordering doctor when diagnostic report is verified
+            try {
+                $labRow = $this->db->table('lab_request')
+                    ->select('id, patient_name, report_name, charge_id, ipd_id')
+                    ->where('id', $labReqId)
+                    ->get(1)
+                    ->getRowArray();
+
+                $docId = 0;
+                $chargeId = (int) ($labRow['charge_id'] ?? 0);
+                if ($chargeId > 0 && $this->db->tableExists('invoice_master')) {
+                    $invRow = $this->db->table('invoice_master')->select('refer_by_id')->where('id', $chargeId)->get(1)->getRowArray();
+                    $docId = (int) ($invRow['refer_by_id'] ?? 0);
+                }
+                if ($docId > 0) {
+                    (new \App\Libraries\BridgeNotifyService())->sendRuleDoctorAlert(
+                        'NOTIFY_RULE_DIAGNOSIS_CRITICAL',
+                        $docId,
+                        'Diagnostic Report Verified',
+                        sprintf(
+                            '%s report for %s has been verified by %s.',
+                            (string) ($labRow['report_name'] ?? 'Lab'),
+                            (string) ($labRow['patient_name'] ?? 'Patient'),
+                            $userName !== '' ? $userName : 'Pathologist'
+                        ),
+                        ['module' => 'diagnosis', 'event' => 'lab_report_confirmed', 'lab_req_id' => $labReqId],
+                        'normal'
+                    );
+                }
+            } catch (\Throwable $e) {
+            }
+
             return $this->response->setJSON(['status' => 'success', 'message' => 'Verified and Ready for Print']);
         } catch (\Throwable $e) {
             return $this->response->setJSON(['status' => 'error', 'message' => $e->getMessage()]);

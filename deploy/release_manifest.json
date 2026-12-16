@@ -1,9 +1,12 @@
 {
-  "version": "26.12.15.2",
-  "released_at": "2026-12-15 02:00:00",
-  "summary": "Fix NotifyApprovalController JSON/Form POST Parsing on CI4 4.7",
+  "version": "26.12.16.1",
+  "released_at": "2026-12-16 18:20:00",
+  "summary": "Mobile App Notification Rules Engine & Full Phase 1-3 Approval/Alert Workflows",
   "highlights": [
-    "Fixed HTTPException ('Failed to parse JSON string') in NotifyApprovalController::request() and verifyOtp() when submitting form-encoded AJAX requests from the mobile approval modal"
+    "Added Notification Rules & Approval Limits tab inside Admin -> User Management -> Mobile App Notify to configure discount/refund thresholds and toggle all 18 rules ON/OFF",
+    "Phase 1: Wired Admin 1-tap/OTP approval gates on IPD discharge unlock, Pharmacy bill/IPD unlock, Pharmacy discounts, Cash refunds above limit, and post-payment bill corrections, plus alerts on Cash mode changes and IPD charge/package deletions",
+    "Phase 2: Wired Doctor & Admin clinical alerts on IPD admission, IPD discharge, OT surgery requests, Diagnostic report verification, and NABH Break-Glass / MLC / MCCD events",
+    "Phase 3: Wired Admin alerts on Doctor payouts, Medical store credit approvals, Bank reconcile unmatch, Pharmacy stock audit variances, User security changes, and System Operations"
   ],
   "run_migrations": false,
   "clear_cache": true

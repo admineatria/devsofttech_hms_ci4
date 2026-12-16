@@ -210,6 +210,19 @@ class UserManagement extends BaseController
                 'department'    => $department,
                 'employee_code' => $employeeCode,
             ]);
+
+            // Phase 3: User security alert on new user account creation
+            try {
+                $actor = function_exists('auth') && auth()->loggedIn() ? (string) (auth()->user()->username ?? 'Admin') : 'Admin';
+                (new BridgeNotifyService())->sendRuleAdminAlert(
+                    'NOTIFY_RULE_USER_SECURITY',
+                    'New HMIS User Created',
+                    sprintf('Admin %s created user "%s" with role "%s".', $actor, (string) $savedUser->username, $role),
+                    ['module' => 'user_security', 'event' => 'user_created', 'target_user_id' => (int) $savedUser->id, 'role' => $role],
+                    in_array($role, ['superadmin', 'admin', 'developer'], true) ? 'high' : 'normal'
+                );
+            } catch (\Throwable $e) {
+            }
         }
 
         if ($this->request->isAJAX()) {
@@ -603,6 +616,19 @@ class UserManagement extends BaseController
                 'force_reset' => 1,
                 'updated_at' => date('Y-m-d H:i:s'),
             ]);
+
+        // Phase 3: User security alert on password reset
+        try {
+            $actor = function_exists('auth') && auth()->loggedIn() ? (string) (auth()->user()->username ?? 'Admin') : 'Admin';
+            (new BridgeNotifyService())->sendRuleAdminAlert(
+                'NOTIFY_RULE_USER_SECURITY',
+                'User Password Reset',
+                sprintf('Admin %s reset password / temporary PIN for user "%s" (ID #%d).', $actor, (string) ($user->username ?? $userId), $userId),
+                ['module' => 'user_security', 'event' => 'password_reset', 'target_user_id' => $userId],
+                'high'
+            );
+        } catch (\Throwable $e) {
+        }
         (new UserSessionRegistry($this->db))->revokeUser($userId, $this->currentUserId(), 'password_reset');
         $this->auditClinicalUpdate('user_management', 'password_reset', $userId, null, ['force_reset' => 1]);
 
@@ -733,6 +759,19 @@ class UserManagement extends BaseController
         $oldPermissions = $userModel->withPermissions()->find($userId)?->getPermissions() ?? [];
         $user->syncPermissions(...$permissions);
         $this->auditClinicalUpdate('user_management', 'permissions', $userId, $oldPermissions, $permissions);
+
+        // Phase 3: User security alert on additional permissions modified
+        try {
+            $actor = function_exists('auth') && auth()->loggedIn() ? (string) (auth()->user()->username ?? 'Admin') : 'Admin';
+            (new BridgeNotifyService())->sendRuleAdminAlert(
+                'NOTIFY_RULE_USER_SECURITY',
+                'User Permissions Modified',
+                sprintf('Admin %s updated direct permissions for user "%s" (%d permission(s) assigned).', $actor, (string) ($user->username ?? $userId), count($permissions)),
+                ['module' => 'user_security', 'event' => 'permissions_updated', 'target_user_id' => $userId, 'count' => count($permissions)],
+                'high'
+            );
+        } catch (\Throwable $e) {
+        }
 
         if ($this->request->isAJAX()) {
             $users = $userModel
@@ -977,6 +1016,40 @@ class UserManagement extends BaseController
         return view('Setting/Admin/UserManagement/mobile_notify', [
             'users'         => $users,
             'bridge_config' => $notifySvc->getConfigurationSummary(),
+            'rules_config'  => $notifySvc->getRulesConfig(),
+        ]);
+    }
+
+    /**
+     * AJAX: Save Notification Rules & Approval Threshold Limits into hospital_setting.
+     */
+    public function saveMobileNotifyRules()
+    {
+        $discountLimit = (float) ($this->request->getPost('discount_limit') ?? 500);
+        $refundLimit = (float) ($this->request->getPost('refund_limit') ?? 1000);
+        $rulesPost = $this->request->getPost('rules');
+        $rulesMap = is_array($rulesPost) ? $rulesPost : [];
+
+        $notifySvc = new BridgeNotifyService();
+        $saved = $notifySvc->saveRulesConfig([
+            'discount_limit' => $discountLimit,
+            'refund_limit'   => $refundLimit,
+            'rules'          => $rulesMap,
+        ]);
+
+        if ($saved) {
+            $this->auditClinicalUpdate('user_management', 'mobile_notify_rules', 0, null, [
+                'discount_limit' => $discountLimit,
+                'refund_limit'   => $refundLimit,
+                'enabled_rules'  => array_keys(array_filter($rulesMap)),
+            ]);
+        }
+
+        return $this->response->setStatusCode($saved ? 200 : 500)->setJSON([
+            'ok'       => $saved,
+            'message'  => $saved ? 'Notification rules and approval thresholds saved.' : 'Failed to save notification rules.',
+            'csrfName' => csrf_token(),
+            'csrfHash' => csrf_hash(),
         ]);
     }
 

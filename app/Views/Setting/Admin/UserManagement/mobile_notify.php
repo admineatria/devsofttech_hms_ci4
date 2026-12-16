@@ -1,6 +1,7 @@
 <?php
 $bridgeCfg = $bridge_config ?? ['configured' => false, 'base_url' => '', 'hfr_id' => '', 'has_key' => false];
 $isConfigured = ! empty($bridgeCfg['configured']);
+$rulesCfg = $rules_config ?? ['discount_limit' => 500, 'refund_limit' => 1000, 'rules' => []];
 ?>
 <div class="card shadow-sm border-0">
     <div class="card-header bg-white py-3 d-flex align-items-center justify-content-between flex-wrap gap-2 border-bottom">
@@ -43,6 +44,23 @@ $isConfigured = ! empty($bridgeCfg['configured']);
                 Zero Firebase secrets stored in HMIS
             </div>
         </div>
+
+        <!-- Tabs: Staff Linking vs Notification Rules -->
+        <ul class="nav nav-tabs mb-3" id="mnTabs" role="tablist">
+            <li class="nav-item" role="presentation">
+                <button class="nav-link active fw-semibold" id="mn-tab-users" data-bs-toggle="tab" data-bs-target="#mn-pane-users" type="button" role="tab">
+                    <i class="bi bi-people-fill me-1"></i> Linked Staff &amp; Devices
+                </button>
+            </li>
+            <li class="nav-item" role="presentation">
+                <button class="nav-link fw-semibold" id="mn-tab-rules" data-bs-toggle="tab" data-bs-target="#mn-pane-rules" type="button" role="tab">
+                    <i class="bi bi-sliders me-1"></i> Notification Rules &amp; Approval Limits
+                </button>
+            </li>
+        </ul>
+
+        <div class="tab-content" id="mnTabContent">
+        <div class="tab-pane fade show active" id="mn-pane-users" role="tabpanel">
 
         <!-- Search filter -->
         <div class="row g-2 mb-3 align-items-center">
@@ -164,6 +182,71 @@ $isConfigured = ! empty($bridgeCfg['configured']);
                 </tbody>
             </table>
         </div>
+        </div><!-- /#mn-pane-users -->
+
+        <div class="tab-pane fade" id="mn-pane-rules" role="tabpanel">
+            <form id="frm_mn_rules">
+                <div class="row g-3 mb-3 p-3 bg-light rounded border">
+                    <div class="col-md-4">
+                        <label class="form-label fw-semibold small mb-1" for="mn_discount_limit">
+                            Bill / Pharmacy Discount Approval Limit (Rs.)
+                        </label>
+                        <input type="number" step="1" min="0" class="form-control form-control-sm" id="mn_discount_limit" name="discount_limit" value="<?= esc((string) ($rulesCfg['discount_limit'] ?? 500), 'attr') ?>">
+                        <div class="form-text small">Discounts above this amount require 1-tap / OTP Admin approval. Set 0 for all discounts.</div>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label fw-semibold small mb-1" for="mn_refund_limit">
+                            Patient Cash Refund Approval Limit (Rs.)
+                        </label>
+                        <input type="number" step="1" min="0" class="form-control form-control-sm" id="mn_refund_limit" name="refund_limit" value="<?= esc((string) ($rulesCfg['refund_limit'] ?? 1000), 'attr') ?>">
+                        <div class="form-text small">Cash refunds above this amount require Admin approval (all refunds still send an alert).</div>
+                    </div>
+                    <div class="col-md-4 d-flex align-items-end justify-content-md-end">
+                        <button type="submit" class="btn btn-primary btn-sm px-3" id="btn_save_mn_rules">
+                            <i class="bi bi-save"></i> Save Rules &amp; Limits
+                        </button>
+                    </div>
+                </div>
+
+                <div class="table-responsive">
+                    <table class="table table-sm table-hover align-middle mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th style="width:90px;">Phase</th>
+                                <th>Trigger / Workflow</th>
+                                <th style="width:120px;">Mode</th>
+                                <th style="width:130px;">Target</th>
+                                <th style="width:90px;" class="text-center">Enabled</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php foreach (($rulesCfg['rules'] ?? []) as $ruleKey => $rule) : ?>
+                                <tr>
+                                    <td><span class="badge bg-secondary-subtle text-secondary border"><?= esc((string) ($rule['phase'] ?? '')) ?></span></td>
+                                    <td class="fw-semibold text-dark small"><?= esc((string) ($rule['label'] ?? $ruleKey)) ?></td>
+                                    <td>
+                                        <?php $mode = (string) ($rule['mode'] ?? 'alert'); ?>
+                                        <span class="badge <?= $mode === 'permission' ? 'bg-warning-subtle text-warning-emphasis border border-warning-subtle' : 'bg-info-subtle text-info-emphasis border border-info-subtle' ?>">
+                                            <?= esc(ucfirst($mode)) ?>
+                                        </span>
+                                    </td>
+                                    <td class="small text-muted"><?= esc((string) ($rule['target'] ?? 'admin')) ?></td>
+                                    <td class="text-center">
+                                        <div class="form-check form-switch d-inline-block mb-0">
+                                            <input class="form-check-input" type="checkbox" role="switch"
+                                                   name="rules[<?= esc($ruleKey, 'attr') ?>]"
+                                                   value="1"
+                                                   <?= ! empty($rule['enabled']) ? 'checked' : '' ?>>
+                                        </div>
+                                    </td>
+                                </tr>
+                            <?php endforeach ?>
+                        </tbody>
+                    </table>
+                </div>
+            </form>
+        </div><!-- /#mn-pane-rules -->
+        </div><!-- /.tab-content -->
     </div>
 </div>
 
@@ -278,6 +361,33 @@ $isConfigured = ! empty($bridgeCfg['configured']);
             var res = xhr.responseJSON || {};
             updateCsrf(res);
             showToast('error', 'Test Notification', res.message || 'Failed to send test notification.');
+        }).always(function() {
+            $btn.prop('disabled', false).html(origHtml);
+        });
+    });
+
+    $('#frm_mn_rules').off('submit.mnRules').on('submit.mnRules', function(e) {
+        e.preventDefault();
+        var $btn = $('#btn_save_mn_rules');
+        var origHtml = $btn.html();
+        $btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm"></span> Saving...');
+
+        $.ajax({
+            url: '<?= base_url('setting/admin/user-management/mobile-notify/rules') ?>',
+            method: 'POST',
+            dataType: 'json',
+            data: $(this).serialize()
+        }).done(function(res) {
+            updateCsrf(res);
+            if (res && res.ok) {
+                showToast('success', 'Notification Rules', res.message || 'Saved.');
+            } else {
+                showToast('error', 'Notification Rules', (res && res.message) || 'Save failed.');
+            }
+        }).fail(function(xhr) {
+            var res = xhr.responseJSON || {};
+            updateCsrf(res);
+            showToast('error', 'Notification Rules', res.message || 'Failed to save rules.');
         }).always(function() {
             $btn.prop('disabled', false).html(origHtml);
         });

@@ -355,6 +355,375 @@ class BridgeNotifyService
     }
 
     /**
+     * Catalog of configurable HMIS notification & approval rules.
+     * Stored in hospital_setting with value '1' (enabled) or '0' (disabled).
+     *
+     * @return array<string, array{label:string,phase:string,mode:string,target:string,default:bool}>
+     */
+    public static function ruleCatalog(): array
+    {
+        return [
+            'NOTIFY_RULE_BILL_DISCOUNT' => [
+                'label'   => 'OPD/Charges & IPD Bill Discount Approval (above limit)',
+                'phase'   => 'Phase 1',
+                'mode'    => 'permission',
+                'target'  => 'admin',
+                'default' => true,
+            ],
+            'NOTIFY_RULE_IPD_BILL_UNLOCK' => [
+                'label'   => 'Re-open / Unlock Finalized IPD Discharge Bill',
+                'phase'   => 'Phase 1',
+                'mode'    => 'permission',
+                'target'  => 'admin',
+                'default' => true,
+            ],
+            'NOTIFY_RULE_PHARMACY_BILL_UNLOCK' => [
+                'label'   => 'Unlock Finalized Pharmacy Invoice / IPD Medical Lock',
+                'phase'   => 'Phase 1',
+                'mode'    => 'permission',
+                'target'  => 'admin',
+                'default' => true,
+            ],
+            'NOTIFY_RULE_PHARMACY_DISCOUNT' => [
+                'label'   => 'Pharmacy Bill / IPD Group Discount Approval (above limit)',
+                'phase'   => 'Phase 1',
+                'mode'    => 'permission',
+                'target'  => 'admin',
+                'default' => true,
+            ],
+            'NOTIFY_RULE_REFUND_APPROVAL' => [
+                'label'   => 'Patient Cash Refund Approval (above refund limit) + Alert',
+                'phase'   => 'Phase 1',
+                'mode'    => 'permission',
+                'target'  => 'admin',
+                'default' => true,
+            ],
+            'NOTIFY_RULE_BILL_CORRECTION' => [
+                'label'   => 'Post-Payment Bill Correction Approval (Credit/Debit)',
+                'phase'   => 'Phase 1',
+                'mode'    => 'permission',
+                'target'  => 'admin',
+                'default' => true,
+            ],
+            'NOTIFY_RULE_PAYMENT_MODE_CASH' => [
+                'label'   => 'Payment Mode Changed to Cash (Card/UPI -> Cash)',
+                'phase'   => 'Phase 1',
+                'mode'    => 'alert',
+                'target'  => 'admin',
+                'default' => true,
+            ],
+            'NOTIFY_RULE_IPD_CHARGE_DELETE' => [
+                'label'   => 'IPD Charge / Nursing Charge / Package Deleted',
+                'phase'   => 'Phase 1',
+                'mode'    => 'alert',
+                'target'  => 'admin',
+                'default' => true,
+            ],
+            'NOTIFY_RULE_IPD_ADMIT_DOCTOR' => [
+                'label'   => 'IPD Admission Alert to Assigned Doctor',
+                'phase'   => 'Phase 2',
+                'mode'    => 'alert',
+                'target'  => 'doctor',
+                'default' => true,
+            ],
+            'NOTIFY_RULE_IPD_DISCHARGE' => [
+                'label'   => 'IPD Discharge Finalized Alert (Doctor + Admin)',
+                'phase'   => 'Phase 2',
+                'mode'    => 'alert',
+                'target'  => 'doctor + admin',
+                'default' => true,
+            ],
+            'NOTIFY_RULE_OT_SCHEDULED' => [
+                'label'   => 'OT / Surgery Scheduled Alert to Assigned Doctor',
+                'phase'   => 'Phase 2',
+                'mode'    => 'alert',
+                'target'  => 'doctor',
+                'default' => true,
+            ],
+            'NOTIFY_RULE_NABH_INCIDENT' => [
+                'label'   => 'NABH Incident / Sentinel Event / ADR Alert',
+                'phase'   => 'Phase 2',
+                'mode'    => 'alert',
+                'target'  => 'admin + doctor',
+                'default' => true,
+            ],
+            'NOTIFY_RULE_DIAGNOSIS_CRITICAL' => [
+                'label'   => 'Critical Lab / Diagnostic Report Alert to Doctor',
+                'phase'   => 'Phase 2',
+                'mode'    => 'alert',
+                'target'  => 'doctor',
+                'default' => true,
+            ],
+            'NOTIFY_RULE_FINANCE_APPROVALS' => [
+                'label'   => 'Doctor Payout & Medical Store Credit Approvals',
+                'phase'   => 'Phase 3',
+                'mode'    => 'alert',
+                'target'  => 'admin',
+                'default' => true,
+            ],
+            'NOTIFY_RULE_FINANCE_ALERTS' => [
+                'label'   => 'Bank Reconcile Unmatch & Payout Draft Deletion',
+                'phase'   => 'Phase 3',
+                'mode'    => 'alert',
+                'target'  => 'admin',
+                'default' => true,
+            ],
+            'NOTIFY_RULE_PHARMACY_STORE_ALERTS' => [
+                'label'   => 'Pharmacy Medicine Return & Stock Audit Reconciliation',
+                'phase'   => 'Phase 3',
+                'mode'    => 'alert',
+                'target'  => 'admin',
+                'default' => true,
+            ],
+            'NOTIFY_RULE_USER_SECURITY' => [
+                'label'   => 'User Created, Permissions Changed, or Password Reset',
+                'phase'   => 'Phase 3',
+                'mode'    => 'alert',
+                'target'  => 'admin',
+                'default' => true,
+            ],
+            'NOTIFY_RULE_SYSTEM_OPS' => [
+                'label'   => 'System Update, DB Backup & Maintenance Operations',
+                'phase'   => 'Phase 3',
+                'mode'    => 'log',
+                'target'  => 'admin',
+                'default' => true,
+            ],
+        ];
+    }
+
+    /**
+     * Check whether a specific notification/approval rule is enabled in hospital_setting.
+     */
+    public function isRuleEnabled(string $ruleKey, bool $default = true): bool
+    {
+        try {
+            $db = \Config\Database::connect();
+            if (! $db->tableExists('hospital_setting')) {
+                return $default;
+            }
+
+            $row = $db->table('hospital_setting')
+                ->select('s_value')
+                ->where('s_name', $ruleKey)
+                ->get(1)
+                ->getRowArray();
+
+            if (! is_array($row) || trim((string) ($row['s_value'] ?? '')) === '') {
+                return $default;
+            }
+
+            $val = strtolower(trim((string) $row['s_value']));
+            return ! in_array($val, ['0', 'false', 'no', 'off'], true);
+        } catch (\Throwable $e) {
+            return $default;
+        }
+    }
+
+    /**
+     * Load current thresholds and rule toggles for Admin UI.
+     *
+     * @return array<string, mixed>
+     */
+    public function getRulesConfig(): array
+    {
+        $catalog = self::ruleCatalog();
+        $rules = [];
+        foreach ($catalog as $key => $meta) {
+            $rules[$key] = array_merge($meta, [
+                'key'     => $key,
+                'enabled' => $this->isRuleEnabled($key, $meta['default']),
+            ]);
+        }
+
+        return [
+            'discount_limit' => $this->getNumericSetting('MOBILE_APPROVAL_DISCOUNT_LIMIT', 500.0),
+            'refund_limit'   => $this->getNumericSetting('MOBILE_APPROVAL_REFUND_LIMIT', 1000.0),
+            'rules'          => $rules,
+        ];
+    }
+
+    /**
+     * Persist threshold settings and rule toggles into hospital_setting.
+     *
+     * @param array<string, mixed> $input
+     */
+    public function saveRulesConfig(array $input): bool
+    {
+        try {
+            $db = \Config\Database::connect();
+            if (! $db->tableExists('hospital_setting')) {
+                return false;
+            }
+
+            $toSave = [];
+            if (array_key_exists('discount_limit', $input)) {
+                $toSave['MOBILE_APPROVAL_DISCOUNT_LIMIT'] = (string) max(0, round((float) $input['discount_limit'], 2));
+            }
+            if (array_key_exists('refund_limit', $input)) {
+                $toSave['MOBILE_APPROVAL_REFUND_LIMIT'] = (string) max(0, round((float) $input['refund_limit'], 2));
+            }
+
+            $enabledMap = is_array($input['rules'] ?? null) ? $input['rules'] : [];
+            foreach (array_keys(self::ruleCatalog()) as $ruleKey) {
+                $toSave[$ruleKey] = ! empty($enabledMap[$ruleKey]) ? '1' : '0';
+            }
+
+            foreach ($toSave as $name => $value) {
+                $existing = $db->table('hospital_setting')->where('s_name', $name)->get(1)->getRowArray();
+                if (is_array($existing) && $existing !== []) {
+                    $db->table('hospital_setting')->where('s_name', $name)->update(['s_value' => $value]);
+                } else {
+                    $db->table('hospital_setting')->insert([
+                        's_name'  => $name,
+                        's_value' => $value,
+                    ]);
+                }
+            }
+
+            return true;
+        } catch (\Throwable $e) {
+            log_message('warning', '[BridgeNotify] saveRulesConfig failed: ' . $e->getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * Unified check for whether a sensitive action currently requires mobile Admin approval.
+     */
+    public function requiresAdminApproval(
+        string $ruleKey,
+        float $amount = 0.0,
+        ?string $limitSettingKey = null,
+        float $defaultLimit = 0.0
+    ): bool {
+        if (! $this->isRuleEnabled($ruleKey, true)) {
+            return false;
+        }
+        if ($limitSettingKey !== null) {
+            $limit = $this->getNumericSetting($limitSettingKey, $defaultLimit);
+            if ($amount <= 0 || $amount <= $limit) {
+                return false;
+            }
+        }
+        return $this->isConfigured() && $this->hasActiveApprover('admin');
+    }
+
+    /**
+     * Send a non-blocking admin alert/log if the given rule is enabled.
+     *
+     * @param array<string, mixed> $metadata
+     * @return array<string, mixed>
+     */
+    public function sendRuleAdminAlert(
+        string $ruleKey,
+        string $title,
+        string $body,
+        array $metadata = [],
+        string $priority = 'high',
+        string $category = 'alert'
+    ): array {
+        try {
+            if (! $this->isRuleEnabled($ruleKey, true) || ! $this->isConfigured()) {
+                return ['ok' => false, 'status' => 0, 'message' => 'Rule disabled or Bridge not configured.', 'data' => null];
+            }
+
+            return $this->sendNotification([
+                'role'               => 'admin',
+                'category'           => in_array($category, ['alert', 'log', 'message'], true) ? $category : 'alert',
+                'priority'           => in_array($priority, ['high', 'normal'], true) ? $priority : 'high',
+                'title'              => $title,
+                'body'               => $body,
+                'payload'            => array_merge(['rule' => $ruleKey], $metadata),
+                'expires_in_seconds' => 86400,
+            ]);
+        } catch (\Throwable $e) {
+            log_message('warning', '[BridgeNotify] sendRuleAdminAlert failed: ' . $e->getMessage());
+            return ['ok' => false, 'status' => 0, 'message' => $e->getMessage(), 'data' => null];
+        }
+    }
+
+    /**
+     * Send a targeted non-blocking notification to a specific doctor (mapped via user_profiles.doctor_id).
+     *
+     * @param array<string, mixed> $metadata
+     * @return array<string, mixed>
+     */
+    public function sendDoctorAlert(
+        int $doctorId,
+        string $title,
+        string $body,
+        array $metadata = [],
+        string $priority = 'normal'
+    ): array {
+        try {
+            if ($doctorId <= 0 || ! $this->isConfigured()) {
+                return ['ok' => false, 'status' => 0, 'message' => 'Invalid doctor or Bridge not configured.', 'data' => null];
+            }
+
+            $db = \Config\Database::connect();
+            if (! $db->tableExists('user_profiles') || ! $db->fieldExists('notify_google_email', 'user_profiles')) {
+                return ['ok' => false, 'status' => 0, 'message' => 'Doctor notify mapping unavailable.', 'data' => null];
+            }
+
+            $profile = $db->table('user_profiles')
+                ->select('notify_google_email, notify_enabled')
+                ->where('doctor_id', $doctorId)
+                ->where('notify_enabled', 1)
+                ->where('notify_google_email IS NOT NULL', null, false)
+                ->where('notify_google_email !=', '')
+                ->get(1)
+                ->getRowArray();
+
+            $googleEmail = strtolower(trim((string) ($profile['notify_google_email'] ?? '')));
+            if ($googleEmail === '') {
+                return ['ok' => false, 'status' => 0, 'message' => 'No active mobile notify Gmail linked for doctor #' . $doctorId, 'data' => null];
+            }
+
+            return $this->sendNotification([
+                'google_email'       => $googleEmail,
+                'category'           => 'alert',
+                'priority'           => in_array($priority, ['high', 'normal'], true) ? $priority : 'normal',
+                'title'              => $title,
+                'body'               => $body,
+                'payload'            => array_merge(['doctor_id' => $doctorId], $metadata),
+                'expires_in_seconds' => 86400,
+            ]);
+        } catch (\Throwable $e) {
+            log_message('warning', '[BridgeNotify] sendDoctorAlert failed: ' . $e->getMessage());
+            return ['ok' => false, 'status' => 0, 'message' => $e->getMessage(), 'data' => null];
+        }
+    }
+
+    /**
+     * Send a rule-gated doctor alert (and optionally also notify admins).
+     *
+     * @param array<string, mixed> $metadata
+     */
+    public function sendRuleDoctorAlert(
+        string $ruleKey,
+        int $doctorId,
+        string $title,
+        string $body,
+        array $metadata = [],
+        string $priority = 'normal',
+        bool $alsoNotifyAdmin = false
+    ): void {
+        try {
+            if (! $this->isRuleEnabled($ruleKey, true) || ! $this->isConfigured()) {
+                return;
+            }
+            if ($doctorId > 0) {
+                $this->sendDoctorAlert($doctorId, $title, $body, array_merge(['rule' => $ruleKey], $metadata), $priority);
+            }
+            if ($alsoNotifyAdmin) {
+                $this->sendAdminAlert($title, $body, array_merge(['rule' => $ruleKey, 'doctor_id' => $doctorId], $metadata), $priority);
+            }
+        } catch (\Throwable $e) {
+        }
+    }
+
+    /**
      * Check whether an approval threshold/gate is configured for a given hospital setting key.
      * Example: MOBILE_APPROVAL_DISCOUNT_LIMIT (in Rs). Returns 0.0 when not set.
      */

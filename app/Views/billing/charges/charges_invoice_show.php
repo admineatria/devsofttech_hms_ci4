@@ -410,22 +410,52 @@ $(document).ready(function(){
     }
   });
 
-  $('#btn_update_corr').click(function(){
+  function submitChargeCorrection(approvalUuid) {
     var csrf_value = $('input[name="<?= csrf_token() ?>"]').first().val() || '<?= csrf_hash() ?>';
+    var payload = {
+      "invoice_id": $('#invoice_id').val(),
+      "input_corr_desc": $('#input_corr_desc').val(),
+      "input_corr_amt": $('#input_corr_amt').val(),
+      "optionsRadios_crdr": $('input[name="optionsRadios_crdr"]:checked').val(),
+      "<?= csrf_token() ?>": csrf_value
+    };
+    if (approvalUuid) {
+      payload.approval_request_uuid = approvalUuid;
+    }
+
+    $.ajax({
+      url: '<?= base_url('billing/charges/update-correction') ?>',
+      method: 'POST',
+      dataType: 'json',
+      data: payload
+    }).done(function(data){
+      if (data && data.update) {
+        load_form('<?= base_url('billing/charges/show') ?>/' + $('#invoice_id').val());
+      } else if (data && data.error_text) {
+        $('div.jsError').html(data.error_text);
+      }
+    }).fail(function(xhr){
+      var res = xhr.responseJSON || {};
+      if (xhr.status === 409 && res.approval_required && typeof window.requestMobileApproval === 'function') {
+        window.requestMobileApproval({
+          action_type: res.action_type || 'bill_correction',
+          reference_id: res.reference_id || '',
+          approver_role: 'admin',
+          summary: res.summary || 'Bill correction approval required',
+          details: res.details || {},
+          onApproved: function(requestUuid) {
+            submitChargeCorrection(requestUuid);
+          }
+        });
+        return;
+      }
+      $('div.jsError').html(res.error_text || 'Unable to process bill correction.');
+    });
+  }
+
+  $('#btn_update_corr').click(function(){
     if (confirm('Are you sure process this correction')) {
-      $.post('<?= base_url('billing/charges/update-correction') ?>', {
-        "invoice_id": $('#invoice_id').val(),
-        "input_corr_desc": $('#input_corr_desc').val(),
-        "input_corr_amt": $('#input_corr_amt').val(),
-        "optionsRadios_crdr": $('input[name="optionsRadios_crdr"]:checked').val(),
-        "<?= csrf_token() ?>": csrf_value
-      }, function(data){
-        if (data && data.update) {
-          load_form('<?= base_url('billing/charges/show') ?>/' + $('#invoice_id').val());
-        } else if (data && data.error_text) {
-          $('div.jsError').html(data.error_text);
-        }
-      }, 'json');
+      submitChargeCorrection('');
     }
   });
 });

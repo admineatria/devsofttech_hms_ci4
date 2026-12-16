@@ -268,30 +268,69 @@
 
         var lockBtn = document.getElementById('btn_lock_ipd');
         if (lockBtn) {
-            lockBtn.addEventListener('click', function () {
-                var lockValue = lockBtn.textContent.indexOf('Unlock') >= 0 ? 0 : 1;
-                postJson('<?= base_url('Medical/lock_ipd/' . (int) $ipdId) ?>/' + lockValue, {}, function (data) {
+            function submitIpdMedLock(lockValue, approvalUuid) {
+                var payload = approvalUuid ? { approval_request_uuid: approvalUuid } : {};
+                postJson('<?= base_url('Medical/lock_ipd/' . (int) $ipdId) ?>/' + lockValue, payload, function (data) {
+                    if (data && data.approval_required && typeof window.requestMobileApproval === 'function') {
+                        window.requestMobileApproval({
+                            action_type: data.action_type || 'pharmacy_bill_unlock',
+                            reference_id: data.reference_id || '',
+                            approver_role: 'admin',
+                            summary: data.summary || 'Unlock IPD medical bills approval required',
+                            details: data.details || {},
+                            onApproved: function (requestUuid) {
+                                submitIpdMedLock(lockValue, requestUuid);
+                            }
+                        });
+                        return;
+                    }
                     if (!parseInt((data && data.update) ? data.update : 0, 10)) {
                         alert((data && data.msg_text) ? data.msg_text : 'Something Wrong');
                         return;
                     }
                     refreshList();
                 });
+            }
+
+            lockBtn.addEventListener('click', function () {
+                var lockValue = lockBtn.textContent.indexOf('Unlock') >= 0 ? 0 : 1;
+                submitIpdMedLock(lockValue, '');
             });
         }
 
         var discountBtn = document.getElementById('btn_update_group_discount');
         if (discountBtn) {
-            discountBtn.addEventListener('click', function () {
-                postJson('<?= base_url('Medical/update_group_discount/' . (int) $ipdId) ?>', {
+            function submitGroupDiscount(approvalUuid) {
+                var payload = {
                     input_discount: (document.getElementById('input_discount') ? document.getElementById('input_discount').value : '0')
-                }, function (data) {
+                };
+                if (approvalUuid) {
+                    payload.approval_request_uuid = approvalUuid;
+                }
+                postJson('<?= base_url('Medical/update_group_discount/' . (int) $ipdId) ?>', payload, function (data) {
+                    if (data && data.approval_required && typeof window.requestMobileApproval === 'function') {
+                        window.requestMobileApproval({
+                            action_type: data.action_type || 'pharmacy_discount',
+                            reference_id: data.reference_id || '',
+                            approver_role: 'admin',
+                            summary: data.summary || 'Pharmacy group discount approval required',
+                            details: data.details || {},
+                            onApproved: function (requestUuid) {
+                                submitGroupDiscount(requestUuid);
+                            }
+                        });
+                        return;
+                    }
                     if (!parseInt((data && data.update) ? data.update : 0, 10)) {
                         alert((data && data.msg_text) ? data.msg_text : 'Something Wrong');
                         return;
                     }
                     refreshList();
                 });
+            }
+
+            discountBtn.addEventListener('click', function () {
+                submitGroupDiscount('');
             });
         }
     })();

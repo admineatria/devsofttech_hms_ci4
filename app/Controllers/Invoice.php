@@ -338,6 +338,49 @@ class Invoice extends BaseController
             ]);
         }
 
+        $refundAmount = (float) ($refundOrder[0]->refund_amount ?? 0);
+        $refundRef = trim((string) (($refundOrder[0]->refund_type_code ?? '') ?: ('REF-' . $refundId)));
+        $approvalUuid = trim((string) ($this->request->getPost('approval_request_uuid') ?? ''));
+        $notifySvc = new \App\Libraries\BridgeNotifyService();
+        $refundLimit = $notifySvc->getNumericSetting('MOBILE_APPROVAL_REFUND_LIMIT', 1000.0);
+
+        if ($notifySvc->requiresAdminApproval('NOTIFY_RULE_REFUND_APPROVAL', $refundAmount, 'MOBILE_APPROVAL_REFUND_LIMIT', 1000.0)) {
+            if ($approvalUuid === '') {
+                return $this->response->setStatusCode(409)->setJSON([
+                    'update'            => 0,
+                    'approval_required' => true,
+                    'action_type'       => 'cash_refund',
+                    'reference_id'      => $refundRef,
+                    'summary'           => sprintf(
+                        'Cash Refund of Rs. %.2f requested for %s (#%s)',
+                        $refundAmount,
+                        (string) ($refundOrder[0]->patient_name ?? 'Patient'),
+                        $refundRef
+                    ),
+                    'details'           => [
+                        'module'        => 'Refunds',
+                        'refund_id'     => $refundId,
+                        'reference'     => $refundRef,
+                        'patient_name'  => (string) ($refundOrder[0]->patient_name ?? ''),
+                        'refund_amount' => $refundAmount,
+                        'reason'        => (string) ($refundOrder[0]->refund_type_reason ?? 'Cash Refund'),
+                    ],
+                    'showcontent'       => sprintf('Admin mobile approval is required for cash refunds above Rs. %.2f.', $refundLimit),
+                    'csrfName'          => csrf_token(),
+                    'csrfHash'          => csrf_hash(),
+                ]);
+            }
+
+            if (! \App\Controllers\NotifyApprovalController::consumeApprovedRequest($approvalUuid, 'cash_refund', $refundRef)) {
+                return $this->response->setStatusCode(403)->setJSON([
+                    'update'      => 0,
+                    'showcontent' => 'Approval is invalid, expired, rejected, or already used. Please request approval again.',
+                    'csrfName'    => csrf_token(),
+                    'csrfHash'    => csrf_hash(),
+                ]);
+            }
+        }
+
         $refundType = (int) ($refundOrder[0]->refund_type ?? 0);
         $payofType = match ($refundType) {
             1 => '1',
@@ -385,6 +428,30 @@ class Invoice extends BaseController
                 'refund_datetime' => date('Y-m-d H:i:s'),
                 'pay_id' => $insertId,
             ]);
+
+        // Non-blocking admin alert for all processed cash refunds
+        try {
+            $notifySvc->sendRuleAdminAlert(
+                'NOTIFY_RULE_REFUND_APPROVAL',
+                'Cash Refund Processed',
+                sprintf(
+                    'User %s processed cash refund of Rs. %.2f for %s (#%s).',
+                    $userName,
+                    $refundAmount,
+                    (string) ($refundOrder[0]->patient_name ?? 'Patient'),
+                    $refundRef
+                ),
+                [
+                    'module'        => 'refunds',
+                    'event'         => 'cash_refund_processed',
+                    'refund_id'     => $refundId,
+                    'reference'     => $refundRef,
+                    'refund_amount' => $refundAmount,
+                    'actor'         => $userName,
+                ]
+            );
+        } catch (\Throwable $e) {
+        }
 
         if ($refundType === 2) {
             $invoiceModel = new InvoiceModel();

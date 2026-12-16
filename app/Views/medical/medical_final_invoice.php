@@ -44,7 +44,7 @@
             <?php if (!empty($ipd) && !empty($ipd->ipd_code)): ?> / <strong>IPD :</strong> <?= esc($ipd->ipd_code) ?><?php endif; ?>
             <?php if (!empty($orgCase) && !empty($orgCase->case_id_code)): ?> / <strong>Org Case :</strong> <?= esc($orgCase->case_id_code) ?><?php endif; ?>
             <?php if (!empty($canEditInvoice)): ?>
-                <a class="btn btn-warning btn-sm ms-2" href="javascript:load_form_div('<?= base_url('Medical/open_invoice_edit/' . $invoiceId) ?>','medical-main');">Open Bill For Edit</a>
+                <a class="btn btn-warning btn-sm ms-2" id="btn_open_med_bill_edit" href="javascript:void(0);">Open Bill For Edit</a>
             <?php else: ?>
                 <?php $editAlertText = (string) ($editBlockReason ?? 'No permission to edit this invoice.'); ?>
                 <a class="btn btn-warning btn-sm ms-2" href="javascript:void(0);" title="<?= esc($editAlertText) ?>" onclick='return showMedicalPermissionAlert(this, <?= json_encode($editAlertText) ?>);'>Open Bill For Edit</a>
@@ -335,8 +335,73 @@
             });
         }
 
+        var btnOpenEdit = document.getElementById('btn_open_med_bill_edit');
+        if (btnOpenEdit) {
+            btnOpenEdit.addEventListener('click', function () {
+                var openUrl = '<?= base_url('Medical/open_invoice_edit/' . $invoiceId) ?>';
+                fetch(openUrl, {
+                    method: 'GET',
+                    headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                    credentials: 'same-origin'
+                }).then(function (resp) {
+                    if (resp.status === 409) {
+                        return resp.json().then(function (res) {
+                            if (res && res.approval_required && typeof window.requestMobileApproval === 'function') {
+                                window.requestMobileApproval({
+                                    action_type: res.action_type || 'pharmacy_bill_unlock',
+                                    reference_id: res.reference_id || '',
+                                    approver_role: 'admin',
+                                    summary: res.summary || 'Unlock pharmacy bill approval required',
+                                    details: res.details || {},
+                                    onApproved: function (requestUuid) {
+                                        load_form_div(openUrl + '?approval_request_uuid=' + encodeURIComponent(requestUuid), 'medical-main');
+                                    }
+                                });
+                            } else {
+                                showError((res && res.error_text) ? res.error_text : 'Admin approval required.');
+                            }
+                        });
+                    }
+                    load_form_div(openUrl, 'medical-main');
+                }).catch(function () {
+                    load_form_div(openUrl, 'medical-main');
+                });
+            });
+        }
+
         var btnDed = document.getElementById('btn_update_ded');
         if (btnDed) {
+            function submitMedDiscount(discountAmount, approvalUuid) {
+                var payload = {
+                    med_invoice_id: invoiceId,
+                    input_dis_desc: document.getElementById('input_dis_desc').value || '',
+                    input_dis_amt: discountAmount
+                };
+                if (approvalUuid) {
+                    payload.approval_request_uuid = approvalUuid;
+                }
+                postAction('<?= base_url('Medical/update_discount') ?>', payload, function (data) {
+                    if (data && data.approval_required && typeof window.requestMobileApproval === 'function') {
+                        window.requestMobileApproval({
+                            action_type: data.action_type || 'pharmacy_discount',
+                            reference_id: data.reference_id || '',
+                            approver_role: 'admin',
+                            summary: data.summary || 'Pharmacy discount approval required',
+                            details: data.details || {},
+                            onApproved: function (requestUuid) {
+                                submitMedDiscount(discountAmount, requestUuid);
+                            }
+                        });
+                        return;
+                    }
+                    if (!parseInt((data && data.update) ? data.update : 0, 10)) {
+                        showError((data && data.error_text) ? data.error_text : 'Unable to update deduction.');
+                        return;
+                    }
+                    refreshFinal();
+                });
+            }
+
             btnDed.addEventListener('click', function () {
                 var grossAmount = parseFloat('<?= (float)($invoice->gross_amount ?? 0) ?>');
                 var discountAmount = parseFloat(document.getElementById('input_dis_amt').value || '0');
@@ -346,18 +411,7 @@
                     showError('Discount Amount is greater than allowed limit. Max : ' + maxDiscount.toFixed(2) + ' (' + discountPercentLimit.toFixed(2).replace(/\.00$/, '') + '%)');
                     return;
                 }
-
-                postAction('<?= base_url('Medical/update_discount') ?>', {
-                    med_invoice_id: invoiceId,
-                    input_dis_desc: document.getElementById('input_dis_desc').value || '',
-                    input_dis_amt: discountAmount
-                }, function (data) {
-                    if (!parseInt((data && data.update) ? data.update : 0, 10)) {
-                        showError((data && data.error_text) ? data.error_text : 'Unable to update deduction.');
-                        return;
-                    }
-                    refreshFinal();
-                });
+                submitMedDiscount(discountAmount, '');
             });
         }
 

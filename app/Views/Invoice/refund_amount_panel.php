@@ -57,31 +57,68 @@ $(document).ready(function() {
         $('#btn_update_refund').attr('disabled', false);
     }
 
-    $('#btn_update_refund').click(function() {
+    function submitRefundProcess(approvalUuid) {
         var r_name = $('#input_name').val();
         var r_phone = $('#input_phone').val();
         var r_id = $('#refund_id').val();
         var csrf_value = $('input[name="<?= csrf_token() ?>"]').first().val() || '<?= csrf_hash() ?>';
+        var payload = {
+            "r_id": r_id,
+            "r_name": r_name,
+            "r_phone": r_phone,
+            "<?= csrf_token() ?>": csrf_value
+        };
+        if (approvalUuid) {
+            payload.approval_request_uuid = approvalUuid;
+        }
 
+        $.ajax({
+            url: '<?= base_url('Invoice/refund_process') ?>',
+            method: 'POST',
+            dataType: 'json',
+            data: payload
+        }).done(function(data) {
+            if (data && data.update == 0) {
+                $('div.jsError').html(data.showcontent || 'Unable to process refund');
+                setTimeout(enable_btn, 2000);
+                return;
+            }
+            if (typeof load_form === 'function') {
+                load_form('<?= base_url('Invoice/refund_form') ?>/' + r_id);
+            }
+        }).fail(function(xhr) {
+            var res = xhr.responseJSON || {};
+            if (xhr.status === 409 && res.approval_required && typeof window.requestMobileApproval === 'function') {
+                window.requestMobileApproval({
+                    action_type: res.action_type || 'cash_refund',
+                    reference_id: res.reference_id || '',
+                    approver_role: 'admin',
+                    summary: res.summary || 'Cash refund approval required',
+                    details: res.details || {},
+                    onApproved: function(requestUuid) {
+                        submitRefundProcess(requestUuid);
+                    },
+                    onCancelled: function() {
+                        enable_btn();
+                    },
+                    onRejected: function() {
+                        enable_btn();
+                    }
+                });
+                return;
+            }
+            $('div.jsError').html(res.showcontent || 'Unable to process refund.');
+            setTimeout(enable_btn, 2000);
+        });
+    }
+
+    $('#btn_update_refund').click(function() {
         $('#btn_update_refund').attr('disabled', true);
 
         if (confirm('Are you sure process this Refund')) {
-            $.post('<?= base_url('Invoice/refund_process') ?>', {
-                "r_id": r_id,
-                "r_name": r_name,
-                "r_phone": r_phone,
-                "<?= csrf_token() ?>": csrf_value
-            }, function(data) {
-                if (data.update == 0) {
-                    $('div.jsError').html(data.showcontent);
-                    setTimeout(enable_btn, 5000);
-                }
-                if (typeof load_form === 'function') {
-                    load_form('<?= base_url('Invoice/refund_form') ?>/' + r_id);
-                }
-            }, 'json');
+            submitRefundProcess('');
         } else {
-            setTimeout(enable_btn, 5000);
+            enable_btn();
         }
     });
 });

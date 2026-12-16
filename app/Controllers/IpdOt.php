@@ -145,6 +145,37 @@ class IpdOt extends BaseController
             return $this->jsonResult(false, 'Unable to record surgery request history.', [], 500);
         }
         $this->db->transCommit();
+
+        // Phase 2: Notify assigned surgeon of new OT / Surgery request
+        if ($surgeonId > 0) {
+            try {
+                $prio = in_array((string) ($data['priority'] ?? ''), ['urgent', 'emergency'], true) ? 'high' : 'normal';
+                (new \App\Libraries\BridgeNotifyService())->sendRuleDoctorAlert(
+                    'NOTIFY_RULE_OT_SCHEDULED',
+                    $surgeonId,
+                    'OT Surgery Scheduled (' . strtoupper((string) $data['priority']) . ')',
+                    sprintf(
+                        'Procedure "%s" requested for IPD #%d on %s%s (Req: %s).',
+                        $procedureName,
+                        $ipdId,
+                        $requestedDate,
+                        ! empty($data['requested_time']) ? (' at ' . $data['requested_time']) : '',
+                        (string) $data['request_no']
+                    ),
+                    [
+                        'module'     => 'ipd_ot',
+                        'event'      => 'ot_case_created',
+                        'case_id'    => $caseId,
+                        'ipd_id'     => $ipdId,
+                        'request_no' => (string) $data['request_no'],
+                        'priority'   => (string) $data['priority'],
+                    ],
+                    $prio
+                );
+            } catch (\Throwable $e) {
+            }
+        }
+
         return $this->jsonResult(true, 'Surgery request created.', ['id' => $caseId]);
     }
 

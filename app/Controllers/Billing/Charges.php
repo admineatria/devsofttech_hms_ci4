@@ -954,11 +954,8 @@ class Charges extends BaseController
         // Mobile Admin Approval Gate for discounts exceeding configured threshold
         $notifySvc = new \App\Libraries\BridgeNotifyService();
         $discountLimit = $notifySvc->getNumericSetting('MOBILE_APPROVAL_DISCOUNT_LIMIT', 500.0);
-        $requiresApproval = $discountAmount > 0
-            && $discountAmount > $discountLimit
-            && abs($discountAmount - $existingDiscount) > 0.009
-            && $notifySvc->isConfigured()
-            && $notifySvc->hasActiveApprover('admin');
+        $requiresApproval = abs($discountAmount - $existingDiscount) > 0.009
+            && $notifySvc->requiresAdminApproval('NOTIFY_RULE_BILL_DISCOUNT', $discountAmount, 'MOBILE_APPROVAL_DISCOUNT_LIMIT', 500.0);
 
         if ($requiresApproval) {
             if ($approvalUuid === '') {
@@ -1114,6 +1111,44 @@ class Charges extends BaseController
         $netAmount = (float) ($invoice['net_amount'] ?? 0);
         if ($corrCrdr === 1 && $netAmount < $corrAmount) {
             return $this->response->setJSON(['update' => 0, 'error_text' => 'Correction amount cannot exceed net amount']);
+        }
+
+        $invCode = trim((string) (($invoice['invoice_code'] ?? '') ?: ('INV-' . $invoiceId)));
+        $approvalUuid = trim((string) $this->request->getPost('approval_request_uuid'));
+        $notifySvc = new \App\Libraries\BridgeNotifyService();
+        if ($notifySvc->requiresAdminApproval('NOTIFY_RULE_BILL_CORRECTION')) {
+            if ($approvalUuid === '') {
+                $corrTypeLabel = $corrCrdr === 1 ? 'Credit/Deduction' : 'Debit/Addition';
+                return $this->response->setStatusCode(409)->setJSON([
+                    'update'            => 0,
+                    'approval_required' => true,
+                    'action_type'       => 'bill_correction',
+                    'reference_id'      => $invCode,
+                    'summary'           => sprintf(
+                        'Post-payment %s correction of Rs. %.2f on Bill #%s',
+                        $corrTypeLabel,
+                        $corrAmount,
+                        $invCode
+                    ),
+                    'details'           => [
+                        'module'            => 'Billing',
+                        'invoice_id'        => $invoiceId,
+                        'invoice_code'      => $invCode,
+                        'correction_type'   => $corrTypeLabel,
+                        'correction_amount' => $corrAmount,
+                        'net_amount'        => $netAmount,
+                        'reason'            => $corrDesc !== '' ? $corrDesc : 'Bill correction',
+                    ],
+                    'error_text'        => 'Admin mobile approval is required for post-payment bill corrections.',
+                ]);
+            }
+
+            if (! \App\Controllers\NotifyApprovalController::consumeApprovedRequest($approvalUuid, 'bill_correction', $invCode)) {
+                return $this->response->setStatusCode(403)->setJSON([
+                    'update'     => 0,
+                    'error_text' => 'Approval is invalid, expired, rejected, or already used. Please request approval again.',
+                ]);
+            }
         }
 
         $correctionNetAmount = $corrCrdr === 1 ? ($netAmount - $corrAmount) : ($netAmount + $corrAmount);

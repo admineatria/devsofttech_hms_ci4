@@ -397,6 +397,47 @@ $canManageIpdStatus = auth()->user()?->can('billing.ipd.status.manage') ?? false
                 });
             });
 
+            function submitToggleIpdStatus(newStatus, approvalUuid) {
+                var payload = { ipd_status: newStatus };
+                if (approvalUuid) {
+                    payload.approval_request_uuid = approvalUuid;
+                }
+
+                post('<?= site_url('billing/ipd/panel/' . $ipdId . '/discharge/toggle-status') ?>', payload)
+                    .done(function(response) {
+                        if (response && Number(response.update || 0) === 1) {
+                            refreshDischargeTab(response);
+                            if (typeof window.notify === 'function') {
+                                window.notify('success', 'IPD Status', response.message || 'Status updated successfully');
+                            }
+                            setTimeout(function() {
+                                if (typeof window.loadIpdPanel === 'function') {
+                                    window.loadIpdPanel(ipdId);
+                                }
+                            }, 500);
+                        } else {
+                            alert(response.message || 'Unable to update IPD status');
+                        }
+                    }).fail(function(xhr) {
+                        var res = xhr.responseJSON || {};
+                        if (xhr.status === 409 && res.approval_required && typeof window.requestMobileApproval === 'function') {
+                            window.requestMobileApproval({
+                                action_type: res.action_type || 'ipd_bill_unlock',
+                                reference_id: res.reference_id || '',
+                                approver_role: 'admin',
+                                summary: res.summary || 'Unlock IPD bill approval required',
+                                details: res.details || {},
+                                onApproved: function(requestUuid) {
+                                    submitToggleIpdStatus(newStatus, requestUuid);
+                                }
+                            });
+                            return;
+                        }
+                        var msg = res.message ? res.message : 'Unable to update IPD status';
+                        alert(msg);
+                    });
+            }
+
             $(document)
                 .off('click', '#tab_discharge_content .js-toggle-ipd-status')
                 .on('click.ipdDischargeProcess', '#tab_discharge_content .js-toggle-ipd-status', function() {
@@ -408,27 +449,7 @@ $canManageIpdStatus = auth()->user()?->can('billing.ipd.status.manage') ?? false
                     return;
                 }
 
-                post('<?= site_url('billing/ipd/panel/' . $ipdId . '/discharge/toggle-status') ?>', {
-                    ipd_status: newStatus
-                }).done(function(response) {
-                    if (response && Number(response.update || 0) === 1) {
-                        refreshDischargeTab(response);
-                        if (typeof window.notify === 'function') {
-                            window.notify('success', 'IPD Status', response.message || 'Status updated successfully');
-                        }
-                        // Refresh entire panel to update other tabs
-                        setTimeout(function() {
-                            if (typeof window.loadIpdPanel === 'function') {
-                                window.loadIpdPanel(ipdId);
-                            }
-                        }, 500);
-                    } else {
-                        alert(response.message || 'Unable to update IPD status');
-                    }
-                }).fail(function(xhr) {
-                    var msg = (xhr.responseJSON && xhr.responseJSON.message) ? xhr.responseJSON.message : 'Unable to update IPD status';
-                    alert(msg);
-                });
+                submitToggleIpdStatus(newStatus, '');
             });
         })();
     </script>

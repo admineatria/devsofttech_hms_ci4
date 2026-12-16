@@ -1616,6 +1616,18 @@ class NabhIms extends BaseController
             $this->db->table('mlc_records')->insert($payload);
             $this->auditClinicalUpdate('nabh_mlc', 'create', $mlcNo, null, $payload, $this->currentActorId(), 'IMS.4d MLC case registered');
             $msg = 'MLC case ' . $mlcNo . ' registered with Legal Hold.';
+
+            // Phase 2: High-priority NABH MLC registration alert
+            try {
+                (new \App\Libraries\BridgeNotifyService())->sendRuleAdminAlert(
+                    'NOTIFY_RULE_NABH_INCIDENT',
+                    'NABH MLC Case Registered',
+                    sprintf('Medico-Legal Case %s registered by %s.', $mlcNo, $this->currentActorName()),
+                    ['module' => 'nabh_ims', 'event' => 'mlc_registered', 'mlc_no' => $mlcNo],
+                    'high'
+                );
+            } catch (\Throwable $e) {
+            }
         }
 
         return $this->response->setJSON([
@@ -1863,6 +1875,18 @@ class NabhIms extends BaseController
 
         $this->db->table('ipd_death_certificates')->insert($payload);
         $this->auditClinicalUpdate('nabh_death_mccd', 'create', $certNo, null, $payload, $this->currentActorId(), 'IMS.3e WHO MCCD Death Certificate issued');
+
+        // Phase 2: High-priority NABH Death Certificate (MCCD) alert
+        try {
+            (new \App\Libraries\BridgeNotifyService())->sendRuleAdminAlert(
+                'NOTIFY_RULE_NABH_INCIDENT',
+                'Death Certificate (MCCD) Issued',
+                sprintf('WHO MCCD Certificate %s issued for %s (Cause: %s).', $certNo, $patientName, mb_substr($immediateCause, 0, 100)),
+                ['module' => 'nabh_ims', 'event' => 'death_cert_issued', 'cert_no' => $certNo, 'ipd_id' => $ipdId],
+                'high'
+            );
+        } catch (\Throwable $e) {
+        }
 
         return $this->response->setJSON([
             'ok' => 1,
@@ -2664,6 +2688,24 @@ class NabhIms extends BaseController
             $this->currentActorId(),
             'IMS.3f Emergency Break-Glass: ' . $reason
         );
+
+        // Phase 2: High-priority NABH Break-Glass Emergency Access alert
+        try {
+            (new \App\Libraries\BridgeNotifyService())->sendRuleAdminAlert(
+                'NOTIFY_RULE_NABH_INCIDENT',
+                'NABH Break-Glass Emergency Access',
+                sprintf(
+                    'User %s accessed patient %s (%s) via Emergency Break-Glass. Reason: %s',
+                    $this->currentActorName(),
+                    (string) ($patient['p_fname'] ?? 'Patient'),
+                    $uhid ?: ('PID#' . $patientId),
+                    mb_substr($reason, 0, 120)
+                ),
+                ['module' => 'nabh_ims', 'event' => 'break_glass_access', 'patient_id' => $patientId, 'uhid' => $uhid],
+                'high'
+            );
+        } catch (\Throwable $e) {
+        }
 
         $opdRecent = $this->db->tableExists('opd_master')
             ? $this->db->table('opd_master')->select('opd_id, opd_code, apointment_date, doc_name, doc_spec')->where('p_id', $patientId)->orderBy('opd_id', 'DESC')->limit(5)->get()->getResultArray()

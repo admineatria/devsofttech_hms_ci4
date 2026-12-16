@@ -2611,6 +2611,33 @@ class Medical extends BaseController
             return service('response')->setJSON(['update' => 0, 'msg_text' => 'lock_medical field missing']);
         }
 
+        // Mobile Admin Approval Gate when unlocking IPD medical bills ($lock === 0)
+        if ($lock === 0) {
+            $approvalUuid = trim((string) ($this->request->getPost('approval_request_uuid') ?? ''));
+            $refId = 'IPD-MED-UNLOCK-' . $ipdId;
+            $notifySvc = new \App\Libraries\BridgeNotifyService();
+            if ($notifySvc->requiresAdminApproval('NOTIFY_RULE_PHARMACY_BILL_UNLOCK')) {
+                if ($approvalUuid === '') {
+                    return service('response')->setStatusCode(409)->setJSON([
+                        'update'            => 0,
+                        'approval_required' => true,
+                        'action_type'       => 'pharmacy_bill_unlock',
+                        'reference_id'      => $refId,
+                        'summary'           => sprintf('Unlock Pharmacy / Medical Bills for IPD #%d', $ipdId),
+                        'details'           => ['module' => 'Pharmacy', 'ipd_id' => $ipdId, 'action' => 'Unlock IPD medical bills'],
+                        'msg_text'          => 'Admin mobile approval is required to unlock IPD medical bills.',
+                    ]);
+                }
+
+                if (! \App\Controllers\NotifyApprovalController::consumeApprovedRequest($approvalUuid, 'pharmacy_bill_unlock', $refId)) {
+                    return service('response')->setStatusCode(403)->setJSON([
+                        'update'   => 0,
+                        'msg_text' => 'Approval is invalid, expired, rejected, or already used. Please request approval again.',
+                    ]);
+                }
+            }
+        }
+
         $this->db->table('ipd_master')->where('id', $ipdId)->update(['lock_medical' => $lock]);
 
         return service('response')->setJSON(['update' => 1, 'msg_text' => 'Update Success']);
@@ -2950,6 +2977,36 @@ class Medical extends BaseController
         }
 
         $invoiceId = (int) ($invoice->id ?? 0);
+        $approvalUuid = trim((string) ($this->request->getPost('approval_request_uuid') ?? ''));
+        $refId = 'IPD-MED-DISC-' . $ipdId;
+        $notifySvc = new \App\Libraries\BridgeNotifyService();
+        $discountLimit = $notifySvc->getNumericSetting('MOBILE_APPROVAL_DISCOUNT_LIMIT', 500.0);
+        if ($notifySvc->requiresAdminApproval('NOTIFY_RULE_PHARMACY_DISCOUNT', $discount, 'MOBILE_APPROVAL_DISCOUNT_LIMIT', 500.0)) {
+            if ($approvalUuid === '') {
+                return service('response')->setStatusCode(409)->setJSON([
+                    'update'            => 0,
+                    'approval_required' => true,
+                    'action_type'       => 'pharmacy_discount',
+                    'reference_id'      => $refId,
+                    'summary'           => sprintf('Pharmacy IPD Group Discount of Rs. %.2f requested on IPD #%d', $discount, $ipdId),
+                    'details'           => [
+                        'module'          => 'Pharmacy',
+                        'ipd_id'          => $ipdId,
+                        'invoice_id'      => $invoiceId,
+                        'gross_amount'    => $grossAmount,
+                        'discount_amount' => $discount,
+                    ],
+                    'msg_text'          => sprintf('Admin mobile approval is required for pharmacy discounts above Rs. %.2f.', $discountLimit),
+                ]);
+            }
+
+            if (! \App\Controllers\NotifyApprovalController::consumeApprovedRequest($approvalUuid, 'pharmacy_discount', $refId)) {
+                return service('response')->setStatusCode(403)->setJSON([
+                    'update'   => 0,
+                    'msg_text' => 'Approval is invalid, expired, rejected, or already used. Please request approval again.',
+                ]);
+            }
+        }
         $update = [];
         if (in_array('discount_amount', $fields, true)) {
             $update['discount_amount'] = $discount;
@@ -3253,6 +3310,41 @@ class Medical extends BaseController
             return redirect()->to(base_url('Medical/final_invoice/' . $invoiceId . '?msg=' . urlencode((string) $reason)));
         }
 
+        // Mobile Admin Approval Gate when unlocking a finalized pharmacy invoice
+        $invCode = trim((string) (($invoice->inv_med_code ?? '') ?: ('MED-' . $invoiceId)));
+        $approvalUuid = trim((string) ($this->request->getGet('approval_request_uuid') ?: $this->request->getPost('approval_request_uuid') ?: ''));
+        $notifySvc = new \App\Libraries\BridgeNotifyService();
+        if ($notifySvc->requiresAdminApproval('NOTIFY_RULE_PHARMACY_BILL_UNLOCK')) {
+            if ($approvalUuid === '') {
+                $msg = 'Admin mobile approval is required to unlock finalized Pharmacy Invoice #' . $invCode . '.';
+                if ($this->request->isAJAX()) {
+                    return service('response')->setStatusCode(409)->setJSON([
+                        'update'            => 0,
+                        'approval_required' => true,
+                        'action_type'       => 'pharmacy_bill_unlock',
+                        'reference_id'      => $invCode,
+                        'summary'           => sprintf('Unlock finalized Pharmacy Invoice #%s (Rs. %.2f) for editing', $invCode, (float) ($invoice->net_amount ?? $invoice->gross_amount ?? 0)),
+                        'details'           => [
+                            'module'       => 'Pharmacy',
+                            'invoice_id'   => $invoiceId,
+                            'invoice_code' => $invCode,
+                            'net_amount'   => (float) ($invoice->net_amount ?? $invoice->gross_amount ?? 0),
+                        ],
+                        'error_text'        => $msg,
+                    ]);
+                }
+                return redirect()->to(base_url('Medical/final_invoice/' . $invoiceId . '?msg=' . urlencode($msg)));
+            }
+
+            if (! \App\Controllers\NotifyApprovalController::consumeApprovedRequest($approvalUuid, 'pharmacy_bill_unlock', $invCode)) {
+                $msg = 'Approval is invalid, expired, rejected, or already used.';
+                if ($this->request->isAJAX()) {
+                    return service('response')->setStatusCode(403)->setJSON(['update' => 0, 'error_text' => $msg]);
+                }
+                return redirect()->to(base_url('Medical/final_invoice/' . $invoiceId . '?msg=' . urlencode($msg)));
+            }
+        }
+
         $this->reopenInvoiceForEdit($invoiceId);
 
         return redirect()->to(base_url('Medical/invoice_edit/' . $invoiceId . '?msg=' . urlencode('Invoice opened for edit')));
@@ -3395,6 +3487,39 @@ class Medical extends BaseController
                 'update' => 0,
                 'error_text' => (string) $discountError,
             ]);
+        }
+
+        // Mobile Admin Approval Gate for pharmacy bill discounts above threshold
+        $invCode = trim((string) (($invoice->inv_med_code ?? '') ?: ('MED-' . $invoiceId)));
+        $approvalUuid = trim((string) ($this->request->getPost('approval_request_uuid') ?? ''));
+        $notifySvc = new \App\Libraries\BridgeNotifyService();
+        $discountLimit = $notifySvc->getNumericSetting('MOBILE_APPROVAL_DISCOUNT_LIMIT', 500.0);
+        if ($notifySvc->requiresAdminApproval('NOTIFY_RULE_PHARMACY_DISCOUNT', $discountAmount, 'MOBILE_APPROVAL_DISCOUNT_LIMIT', 500.0)) {
+            if ($approvalUuid === '') {
+                return service('response')->setStatusCode(409)->setJSON([
+                    'update'            => 0,
+                    'approval_required' => true,
+                    'action_type'       => 'pharmacy_discount',
+                    'reference_id'      => $invCode,
+                    'summary'           => sprintf('Pharmacy Discount of Rs. %.2f requested on Invoice #%s (Gross: Rs. %.2f)', $discountAmount, $invCode, $grossAmount),
+                    'details'           => [
+                        'module'          => 'Pharmacy',
+                        'invoice_id'      => $invoiceId,
+                        'invoice_code'    => $invCode,
+                        'gross_amount'    => $grossAmount,
+                        'discount_amount' => $discountAmount,
+                        'reason'          => $discountRemark !== '' ? $discountRemark : 'Pharmacy discount',
+                    ],
+                    'error_text'        => sprintf('Admin mobile approval is required for pharmacy discounts above Rs. %.2f.', $discountLimit),
+                ]);
+            }
+
+            if (! \App\Controllers\NotifyApprovalController::consumeApprovedRequest($approvalUuid, 'pharmacy_discount', $invCode)) {
+                return service('response')->setStatusCode(403)->setJSON([
+                    'update'     => 0,
+                    'error_text' => 'Approval is invalid, expired, rejected, or already used. Please request approval again.',
+                ]);
+            }
         }
 
         $user = service('auth')->user();
@@ -12188,181 +12313,6 @@ class Medical extends BaseController
             }
         }
 
-        $payExists = $this->db->tableExists('payment_history_medical');
-        $payFields = $payExists ? ($this->db->getFieldNames('payment_history_medical') ?? []) : [];
-
-        $registerDateCol = in_array('register_date', $ipdFields, true) ? 'i.register_date' : 'null';
-        $dischargeDateCol = in_array('discharge_date', $ipdFields, true) ? 'i.discharge_date' : (in_array('discharged_at', $ipdFields, true) ? 'i.discharged_at' : 'null');
-
-        $ipdCreditCol = in_array('ipd_credit', $invFields, true) ? 'IFNULL(m.ipd_credit,0)' : '0';
-        $ipdCreditTypeCol = in_array('ipd_credit_type', $invFields, true) ? 'IFNULL(m.ipd_credit_type,0)' : '0';
-
-        $saleReturnFilter = in_array('sale_return', $invFields, true)
-            ? 'AND IFNULL(m.sale_return,0)=0'
-            : '';
-
-        $dischargeStatusFilter = in_array('ipd_status', $ipdFields, true)
-            ? 'AND IFNULL(i.ipd_status,0)<>0'
-            : '';
-
-        $paySelect = '0 AS paid_amount';
-        $payJoin = '';
-        if ($payExists && in_array('ipd_id', $payFields, true) && in_array('amount', $payFields, true)) {
-            $creditDebitExpr = in_array('credit_debit', $payFields, true)
-                ? 'SUM(CASE WHEN IFNULL(h.credit_debit,0)=0 THEN IFNULL(h.amount,0) ELSE IFNULL(h.amount,0)*-1 END)'
-                : 'SUM(IFNULL(h.amount,0))';
-
-            $paySelect = 'IFNULL(pay_his.paid_amount,0) AS paid_amount';
-            $payJoin = "LEFT JOIN (
-                    SELECT h.ipd_id, {$creditDebitExpr} AS paid_amount
-                    FROM payment_history_medical h
-                    GROUP BY h.ipd_id
-                                ) pay_his ON pay_his.ipd_id = i.id";
-        }
-
-        $sql = "SELECT
-                                {$ipdIdCol} AS ipd_id,
-                {$ipdCodeCol} AS ipd_code,
-                                {$patientCodeExpr} AS p_code,
-                                {$patientNameExpr} AS p_name,
-                DATE_FORMAT({$registerDateCol}, '%d-%m-%Y') AS admit_date,
-                DATE_FORMAT({$dischargeDateCol}, '%d-%m-%Y') AS discharge_date,
-                                {$tpaExpr} AS tpa_name,
-                                SUM(CASE WHEN {$ipdCreditCol}=0 THEN {$amountExpr} ELSE 0 END) AS ipd_cash_amount,
-                                SUM(CASE WHEN {$ipdCreditCol}=1 AND {$ipdCreditTypeCol}=1 THEN {$amountExpr} ELSE 0 END) AS ipd_credit_amount,
-                                SUM(CASE WHEN {$ipdCreditCol}=1 AND {$ipdCreditTypeCol}=0 THEN {$amountExpr} ELSE 0 END) AS ipd_package_amount,
-                {$paySelect}
-            FROM invoice_med_master m
-                        JOIN ipd_master i ON m.ipd_id=i.id
-                        {$patientJoinSql}
-                        {$insuranceJoinSql}
-            {$payJoin}
-            WHERE IFNULL(m.ipd_id,0)>0
-              {$saleReturnFilter}
-              {$dischargeStatusFilter}
-              AND DATE({$dischargeDateCol}) BETWEEN ? AND ?
-                        GROUP BY {$ipdIdCol}, {$ipdCodeCol}, {$patientCodeExpr}, {$patientNameExpr}, {$registerDateCol}, {$dischargeDateCol}, {$tpaExpr}, paid_amount
-                        ORDER BY DATE({$dischargeDateCol}) ASC, {$ipdIdCol} ASC";
-
-        $rows = $this->db->query($sql, [$dateFrom, $dateTo])->getResultArray();
-
-        foreach ($rows as &$row) {
-            $cash = (float) ($row['ipd_cash_amount'] ?? 0);
-            $paid = (float) ($row['paid_amount'] ?? 0);
-            $balance = (int) round($cash - $paid, 0);
-            if ($balance === 0) {
-                $balance = 0;
-            }
-            $row['cash_balance'] = $balance;
-        }
-        unset($row);
-
-        return $rows;
-    }
-
-    public function drug_patient_distribute($dateRange, $itemName = '-', $scheduleId = '0', $output = 0)
-    {
-        if ($deny = $this->ensurePharmacyAccess()) {
-            return $deny;
-        }
-
-        [$dateFrom, $dateTo] = $this->parseLegacyDateRange((string) $dateRange);
-        $itemName = trim(urldecode((string) $itemName));
-        $scheduleId = trim((string) $scheduleId);
-        $output = (int) $output;
-
-        $rows = $this->getDrugPatientDistributeRows($dateFrom, $dateTo, $itemName, $scheduleId);
-
-        if ($output === 1) {
-            $content = view('medical/report_med_patient_data', [
-                'rows' => $rows,
-                'dateFrom' => $dateFrom,
-                'dateTo' => $dateTo,
-            ]);
-            ExportExcel($content, 'Report_Medical_Drug_Sale_Customer_Wise');
-            return;
-        }
-
-        if ($output === 2) {
-            $html = view('medical/report_med_patient_pdf', [
-                'rows' => $rows,
-                'dateFrom' => $dateFrom,
-                'dateTo' => $dateTo,
-                'searchText' => ($itemName === '-' ? '' : $itemName),
-                'scheduleId' => $scheduleId,
-            ]);
-
-            $mpdf = new Mpdf([
-                'mode' => 'utf-8',
-                'format' => 'A4',
-                'orientation' => 'P',
-                'margin_left' => 8,
-                'margin_right' => 8,
-                'margin_top' => 8,
-                'margin_bottom' => 8,
-                'tempDir' => WRITEPATH . 'cache',
-            ]);
-
-            $mpdf->SetTitle('Drug Sale Customer Wise Report');
-            $mpdf->WriteHTML($html);
-
-            return $this->response
-                ->setHeader('Content-Type', 'application/pdf')
-                ->setBody($mpdf->Output('Drug_Sale_Customer_Wise_' . date('Ymd_His') . '.pdf', 'S'));
-        }
-
-        return view('medical/report_med_patient_data', [
-            'rows' => $rows,
-            'dateFrom' => $dateFrom,
-            'dateTo' => $dateTo,
-        ]);
-    }
-
-    private function getDrugPatientDistributeRows(string $dateFrom, string $dateTo, string $itemName, string $scheduleId): array
-    {
-        if (! $this->db->tableExists('invoice_med_master') || ! $this->db->tableExists('inv_med_item')) {
-            return [];
-        }
-
-        $masterFields = $this->db->getFieldNames('invoice_med_master') ?? [];
-        $itemFields = $this->db->getFieldNames('inv_med_item') ?? [];
-        $hasProduct = $this->db->tableExists('med_product_master');
-        $productFields = $hasProduct ? ($this->db->getFieldNames('med_product_master') ?? []) : [];
-
-        $resolveField = static function (array $fields, array $candidates): ?string {
-            $fieldMap = [];
-            foreach ($fields as $field) {
-                $fieldMap[strtolower((string) $field)] = (string) $field;
-            }
-
-            foreach ($candidates as $candidate) {
-                $key = strtolower((string) $candidate);
-                if (isset($fieldMap[$key])) {
-                    return $fieldMap[$key];
-                }
-            }
-
-            return null;
-        };
-
-        $invDateField = $resolveField($masterFields, ['inv_date']);
-        if ($invDateField === null) {
-            return [];
-        }
-
-        $itemNameField = $resolveField($itemFields, ['item_Name', 'item_name', 'Item_name']);
-        $batchField = $resolveField($itemFields, ['batch_no', 'Batch_no']);
-        $expiryField = $resolveField($itemFields, ['expiry', 'expiry_date']);
-        $invCodeField = $resolveField($masterFields, ['inv_med_code']);
-        $patientCodeField = $resolveField($masterFields, ['patient_code']);
-        $invNameField = $resolveField($masterFields, ['inv_name', 'patient_name']);
-        $ipdCodeField = $resolveField($masterFields, ['ipd_code']);
-
-        $itemNameCol = $itemNameField !== null ? ('t.' . $itemNameField) : "'-'";
-        $batchCol = $batchField !== null ? ('t.' . $batchField) : "'-'";
-        $expiryCol = $expiryField !== null ? ('t.' . $expiryField) : 'null';
-        $invDateCol = 'm.' . $invDateField;
-        $invCodeCol = $invCodeField !== null ? ('m.' . $invCodeField) : 'concat(\'M\', m.id)';
         $patientCodeCol = $patientCodeField !== null ? ('m.' . $patientCodeField) : "'-'";
         $invNameCol = $invNameField !== null ? ('m.' . $invNameField) : "'-'";
         $ipdCodeCol = $ipdCodeField !== null ? ('m.' . $ipdCodeField) : "'-'";
@@ -16595,6 +16545,20 @@ class Medical extends BaseController
             'reconciled_status' => 'RECONCILED',
             'remarks'           => trim(($audit['remarks'] ?? '') . ' [Reconciled by ' . $userName . ' on ' . date('d-m-Y H:i') . ']')
         ]);
+
+        // Phase 3: High-priority admin alert on stock audit reconciliation variance
+        if ($variation !== 0) {
+            try {
+                (new \App\Libraries\BridgeNotifyService())->sendRuleAdminAlert(
+                    'NOTIFY_RULE_PHARMACY_STORE_ALERTS',
+                    'Pharmacy Stock Audit Reconciled',
+                    sprintf('User %s reconciled Stock Audit #%d (Batch #%d, Variance: %+d units).', $userName, $auditId, $batchId, $variation),
+                    ['module' => 'pharmacy_store', 'event' => 'stock_audit_reconciled', 'audit_id' => $auditId, 'batch_id' => $batchId, 'variation_qty' => $variation],
+                    'high'
+                );
+            } catch (\Throwable $e) {
+            }
+        }
 
         return $this->response->setJSON(['status' => 1, 'message' => 'Stock inventory adjusted and audit marked as RECONCILED.']);
     }
