@@ -8,10 +8,46 @@ use Mpdf\Mpdf;
 
 class Charges extends BaseController
 {
-    private function requirePermission(string $permission)
+    private function hasChargeEditGrant(int $invoiceId): bool
+    {
+        if ($invoiceId <= 0 || ! function_exists('auth') || ! auth()->loggedIn()) {
+            return false;
+        }
+        $uid = (int) (auth()->user()->id ?? 0);
+        return (new \App\Libraries\BridgeNotifyService())->hasActiveRecordGrant($uid, 'charge_invoice', (string) $invoiceId, 'charge_invoice_edit');
+    }
+
+    private function hasAnyActiveChargeGrant(): bool
+    {
+        if (! function_exists('auth') || ! auth()->loggedIn() || ! $this->db->tableExists('hmis_record_access_grants')) {
+            return false;
+        }
+        $uid = (int) (auth()->user()->id ?? 0);
+        if ($uid <= 0) {
+            return false;
+        }
+        return $this->db->table('hmis_record_access_grants')
+            ->where('user_id', $uid)
+            ->where('entity_type', 'charge_invoice')
+            ->where('closed_at IS NULL', null, false)
+            ->where('expires_at >=', date('Y-m-d H:i:s'))
+            ->countAllResults() > 0;
+    }
+
+    private function requirePermission(string $permission, ?int $grantInvoiceId = null, bool $allowAnyChargeGrant = false)
     {
         $user = auth()->user();
-        if (!$user || !$user->can($permission)) {
+        $allowed = $user && $user->can($permission);
+
+        if (! $allowed && $permission === 'billing.charges.edit') {
+            if ($grantInvoiceId !== null && $grantInvoiceId > 0 && $this->hasChargeEditGrant($grantInvoiceId)) {
+                $allowed = true;
+            } elseif ($allowAnyChargeGrant && $this->hasAnyActiveChargeGrant()) {
+                $allowed = true;
+            }
+        }
+
+        if (! $allowed) {
             if ($this->request->isAJAX()) {
                 return $this->response->setStatusCode(403)->setJSON([
                     'update' => 0,
@@ -192,7 +228,7 @@ class Charges extends BaseController
 
     public function edit(int $invoiceId)
     {
-        if ($resp = $this->requirePermission('billing.charges.edit')) {
+        if ($resp = $this->requirePermission('billing.charges.edit', $invoiceId)) {
             return $resp;
         }
 
@@ -263,7 +299,7 @@ class Charges extends BaseController
 
     public function listByType()
     {
-        if ($resp = $this->requirePermission('billing.charges.edit')) {
+        if ($resp = $this->requirePermission('billing.charges.edit', null, true)) {
             return $resp;
         }
 
@@ -297,11 +333,10 @@ class Charges extends BaseController
 
     public function updateReferDoc()
     {
-        if ($resp = $this->requirePermission('billing.charges.edit')) {
+        $invoiceId = (int) ($this->request->getVar('inv_id') ?? 0);
+        if ($resp = $this->requirePermission('billing.charges.edit', $invoiceId)) {
             return $resp;
         }
-
-        $invoiceId = (int) ($this->request->getVar('inv_id') ?? 0);
         $docId = (int) ($this->request->getVar('doc_id') ?? 0);
         $rawDate = (string) ($this->request->getVar('inv_date') ?? '');
         $invDate = str_to_MysqlDate($rawDate);
@@ -336,11 +371,33 @@ class Charges extends BaseController
 
         $invoiceModel = new InvoiceModel();
         $invoiceModel->updateInvoice($dataUpdate, $invoiceId);
+
+        // Auto-lock any active record-scoped edit grant once invoice is finalized/saved
+        try {
+            $actorId = function_exists('auth') && auth()->loggedIn() ? (int) (auth()->user()->id ?? 0) : null;
+            (new \App\Libraries\BridgeNotifyService())->closeRecordGrants('charge_invoice', (string) $invoiceId, 'finalized', null, $actorId);
+        } catch (\Throwable $e) {
+        }
+    }
+
+    public function lockEditGrant(int $invoiceId)
+    {
+        if (! function_exists('auth') || ! auth()->loggedIn()) {
+            return $this->response->setStatusCode(401)->setJSON(['ok' => false]);
+        }
+        $uid = (int) (auth()->user()->id ?? 0);
+        (new \App\Libraries\BridgeNotifyService())->closeRecordGrants('charge_invoice', (string) $invoiceId, 'finished', $uid, $uid);
+        return $this->response->setJSON([
+            'ok'       => true,
+            'csrfName' => csrf_token(),
+            'csrfHash' => csrf_hash(),
+        ]);
     }
 
     public function item(int $type)
     {
-        if ($resp = $this->requirePermission('billing.charges.edit')) {
+        $grantInvId = (int) ($this->request->getVar('lab_invoice_id') ?? $this->request->getVar('inv_id') ?? 0);
+        if ($resp = $this->requirePermission('billing.charges.edit', $grantInvId)) {
             return $resp;
         }
 
@@ -585,6 +642,22 @@ class Charges extends BaseController
         $netAmount = (float) ($data['invoice_master'][0]->net_amount ?? 0);
         $paymentMode = (int) ($data['invoice_master'][0]->payment_mode ?? 0);
         $data['pending_amount'] = ($paymentMode === 3 || $paymentMode === 4) ? 0 : ($netAmount - $paidAmount);
+
+        // Record-scoped Mobile Approval support for users without billing.charges.edit
+        $currentUser = function_exists('auth') && auth()->loggedIn() ? auth()->user() : null;
+        $currentUid = (int) ($currentUser->id ?? 0);
+        $hasDirectEdit = $currentUser && method_exists($currentUser, 'can') && $currentUser->can('billing.charges.edit');
+        $data['has_temp_edit_grant'] = ! $hasDirectEdit && $this->hasChargeEditGrant($invoiceId);
+        $data['eligible_edit_approver'] = null;
+        if (! $hasDirectEdit && ! $data['has_temp_edit_grant'] && $currentUid > 0) {
+            try {
+                $notifySvc = new \App\Libraries\BridgeNotifyService();
+                if ($notifySvc->isConfigured()) {
+                    $data['eligible_edit_approver'] = $notifySvc->resolveApproverForUser($currentUid, 'billing', 'billing.charges.edit');
+                }
+            } catch (\Throwable $e) {
+            }
+        }
 
         return view('billing/charges/charges_invoice_show', $data);
     }
@@ -929,11 +1002,11 @@ class Charges extends BaseController
 
     public function updateDiscount()
     {
-        if ($resp = $this->requirePermission('billing.charges.edit')) {
+        $invId = (int) $this->request->getPost('inv_id');
+        if ($resp = $this->requirePermission('billing.charges.edit', $invId)) {
             return $resp;
         }
 
-        $invId = (int) $this->request->getPost('inv_id');
         $discountDesc = trim((string) $this->request->getPost('discount_desc'));
         $discountAmount = max(0.0, (float) $this->request->getPost('discount_amount'));
         $approvalUuid = trim((string) $this->request->getPost('approval_request_uuid'));

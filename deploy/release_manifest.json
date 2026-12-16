@@ -1,13 +1,11 @@
 {
-  "version": "26.12.16.2",
-  "released_at": "2026-12-16 23:20:00",
-  "summary": "Department-Wise Mobile Approver Routing & Record-Scoped Auto-Lock Approvals",
+  "version": "26.12.16.3",
+  "released_at": "2026-12-16 23:35:00",
+  "summary": "Add Record-Scoped 'Request Edit Access' Button on Charge Invoices",
   "highlights": [
-    "Added hmis_user_approvers and hmis_record_access_grants tables for per-user department approver routing and patient/record-scoped temporary unlocks",
-    "Added Department Approver Routing and Active Record Grants tabs in Admin -> User Management -> Mobile App Notify (plus Assigned Department Approver selector in Edit User)",
-    "Enforced strict approver authority checks so approval requests only route to assigned Dept Heads who hold the required Shield permission (otherwise Access Denied)",
-    "Wired record-scoped unlocks with automatic re-lock on finalize across Pharmacy bills, IPD discharge bills, verified Diagnosis report re-edits, and archived old report reprints"
+    "Added a 'Request Edit Access' button on Charge Invoices for users without billing.charges.edit when their assigned Billing Approver holds edit rights",
+    "Approving via Mobile App (1-tap or 6-digit OTP) unlocks Edit Invoice Items strictly for that single invoice and auto-locks on finalize (or via 'Finish & Re-Lock')"
   ],
-  "run_migrations": true,
+  "run_migrations": false,
   "clear_cache": true
 }

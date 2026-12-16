@@ -700,6 +700,7 @@ $routes->post('patient/abdm_content_request_custom/(:num)', 'Patient::abdm_conte
     $routes->get('charges/print_invoice/(:num)/(:num)', 'Billing\\Charges::print_invoice/$1/$2');
     $routes->match(['GET', 'POST'], 'charges/delete', 'Billing\\Charges::delete');
     $routes->match(['GET', 'POST'], 'charges/update-discount', 'Billing\\Charges::updateDiscount');
+    $routes->post('charges/lock-edit-grant/(:num)', 'Billing\\Charges::lockEditGrant/$1');
 });
 
 $routes->get('ipd/patient', 'IpdPatient::index', ['filter' => 'permission:ipd_nursing.view']);

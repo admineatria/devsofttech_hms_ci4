@@ -292,17 +292,46 @@
 <div class="clearfix"></div>
 <input type="hidden" id="spid" value="<?= date('dmyHis') . rand(10000, 99999) ?>" />
 
+<?php
+$hasTempEditGrant = ! empty($has_temp_edit_grant);
+$effectiveCanChargeEdit = $canChargeEdit || $hasTempEditGrant;
+$eligibleEditApprover = $eligible_edit_approver ?? null;
+$showInvId = (int) ($invoice_master[0]->id ?? 0);
+$showInvCode = (string) (($invoice_master[0]->invoice_code ?? '') ?: ('INV-' . $showInvId));
+$showPatientId = (int) ($invoice_master[0]->attach_id ?? 0);
+?>
 <?php if (($invoice_master[0]->payment_status ?? 0) == 1 && $canChargeView) : ?>
   <div class="card mt-3">
     <div class="card-body p-3">
-      <div class="row g-2">
-        <?php if ($canChargeEdit) : ?>
-          <div class="col-md-4">
-            <button type="button" class="btn btn-primary" onclick="load_form('<?= base_url('billing/charges/edit') ?>/<?= esc($invoice_master[0]->id ?? 0) ?>')">Edit Invoice Items</button>
+      <div class="row g-2 align-items-center">
+        <?php if ($effectiveCanChargeEdit) : ?>
+          <div class="col-md-auto">
+            <button type="button" class="btn btn-primary" onclick="load_form('<?= base_url('billing/charges/edit') ?>/<?= $showInvId ?>')">
+              <i class="bi bi-pencil-square"></i> Edit Invoice Items
+            </button>
+          </div>
+          <?php if ($hasTempEditGrant && ! $canChargeEdit) : ?>
+            <div class="col-md-auto">
+              <span class="badge bg-success-subtle text-success border border-success-subtle py-2 px-2">
+                <i class="bi bi-unlock-fill"></i> Temporary Edit Access Active (This Invoice Only)
+              </span>
+              <button type="button" class="btn btn-outline-secondary btn-sm ms-1" id="btn_relock_charge_edit">
+                <i class="bi bi-lock-fill"></i> Finish &amp; Re-Lock
+              </button>
+            </div>
+          <?php endif; ?>
+        <?php elseif (! empty($eligibleEditApprover)) : ?>
+          <div class="col-md-auto">
+            <button type="button" class="btn btn-warning fw-semibold" id="btn_request_charge_edit_access">
+              <i class="bi bi-shield-lock-fill"></i> Request Edit Access
+            </button>
+            <span class="small text-muted ms-2">
+              Approver: <strong><?= esc((string) ($eligibleEditApprover['approver_name'] ?? '')) ?></strong>
+            </span>
           </div>
         <?php endif; ?>
         <?php if ($canChargeCancel) : ?>
-          <div class="col-md-4">
+          <div class="col-md-auto">
             <button type="button" class="btn btn-success" id="btn_cancel_inv">Cancel Invoice</button>
           </div>
         <?php endif; ?>
@@ -395,6 +424,65 @@ $(document).ready(function(){
 
   $('#btn_update_ded').click(function(){
     submitChargeDiscount('');
+  });
+
+  $('#btn_request_charge_edit_access').click(function(){
+    if (typeof window.requestMobileApproval !== 'function') {
+      alert('Mobile approval modal is not available.');
+      return;
+    }
+    var invId = <?= $showInvId ?>;
+    var invCode = <?= json_encode($showInvCode) ?>;
+    var patientId = <?= $showPatientId ?>;
+    window.requestMobileApproval({
+      action_type: 'charge_invoice_edit',
+      reference_id: invCode,
+      module_scope: 'billing',
+      required_permission: 'billing.charges.edit',
+      strict_approver: 1,
+      approver_email: <?= json_encode((string) ($eligibleEditApprover['approver_email'] ?? '')) ?>,
+      summary: 'Request Edit Access for Charge Invoice #' + invCode,
+      details: {
+        module: 'Billing',
+        invoice_id: invId,
+        invoice_code: invCode,
+        patient_id: patientId
+      },
+      onApproved: function(requestUuid) {
+        $.ajax({
+          url: '<?= base_url('notify-approval/grant-record-access') ?>',
+          method: 'POST',
+          dataType: 'json',
+          data: {
+            approval_request_uuid: requestUuid,
+            patient_id: patientId,
+            module_scope: 'billing',
+            entity_type: 'charge_invoice',
+            entity_id: String(invId),
+            action_type: 'charge_invoice_edit',
+            reference_id: invCode,
+            required_permission: 'billing.charges.edit',
+            reason: 'Edit Charge Invoice #' + invCode
+          }
+        }).done(function(res) {
+          if (res && res.ok) {
+            load_form('<?= base_url('billing/charges/show') ?>/' + invId);
+          } else {
+            alert((res && res.message) || 'Unable to unlock invoice edit.');
+          }
+        }).fail(function(xhr) {
+          var r = xhr.responseJSON || {};
+          alert(r.message || 'Unable to grant edit access.');
+        });
+      }
+    });
+  });
+
+  $('#btn_relock_charge_edit').click(function(){
+    var invId = <?= $showInvId ?>;
+    $.post('<?= base_url('billing/charges/lock-edit-grant') ?>/' + invId, {}, function() {
+      load_form('<?= base_url('billing/charges/show') ?>/' + invId);
+    }, 'json');
   });
 });
 
