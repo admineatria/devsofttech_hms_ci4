@@ -1,9 +1,9 @@
 {
-  "version": "26.12.17.12",
-  "released_at": "2026-12-17 19:15:00",
-  "summary": "Remove local-only Withdraw button so NHCX status only changes on NHCX confirmation",
+  "version": "26.12.17.13",
+  "released_at": "2026-12-17 19:38:00",
+  "summary": "Expose Check Discovery (purpose=discovery) button in NHCX Eligibility modal",
   "highlights": [
-    "Removed the redundant local-fallback 'Withdraw' button from NHCX Case Details Drawer (keeping only live NHCX-confirmed UC-12 actions: Cancel Pre-Auth, Reprocess / Appeal Claim, and Release Balance)"
+    "Added a visible 'Check Discovery' button right next to 'Check Eligibility (Validation)' in the NHCX Eligibility modal so users can trigger CoverageEligibilityRequest (purpose=discovery) anytime"
   ],
   "run_migrations": false,
   "clear_cache": true

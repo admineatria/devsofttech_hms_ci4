@@ -277,6 +277,9 @@ $nhcxEligCsrfHash         = csrf_hash();
                             <button type="button" class="btn btn-sm btn-outline-secondary d-none" id="nhcxEligBtnRecheck">
                                 <i class="bi bi-arrow-clockwise me-1"></i>Re-check Now
                             </button>
+                            <button type="button" class="btn btn-sm btn-outline-primary" id="nhcxEligBtnCheckDiscovery" disabled title="Send CoverageEligibilityRequest (purpose=discovery) over NHCX">
+                                <i class="bi bi-compass me-1"></i>Check Discovery
+                            </button>
                             <button type="button" class="btn btn-sm btn-success" id="nhcxEligBtnCheckValidation" disabled>
                                 <i class="bi bi-shield-check me-1"></i>Check Eligibility (Validation)
                             </button>
@@ -511,6 +514,10 @@ $nhcxEligCsrfHash         = csrf_hash();
         var idType = document.getElementById('nhcxEligIdType').value;
         var idVal = document.getElementById('nhcxEligIdValue').value.trim();
         btn.disabled = !(hasSelectedPolicy || manualMember || (idType === 'MemberId' && idVal));
+        var discBtn = document.getElementById('nhcxEligBtnCheckDiscovery');
+        if (discBtn) {
+            discBtn.disabled = !(hasSelectedPolicy || manualMember || idVal || state.selectedPatient);
+        }
     }
 
     function normEligGender(raw) {
@@ -1121,6 +1128,13 @@ $nhcxEligCsrfHash         = csrf_hash();
     document.getElementById('nhcxEligBtnCheckValidation').addEventListener('click', function () {
         handleEligibilityCheck('validation');
     });
+
+    var btnCheckDisc = document.getElementById('nhcxEligBtnCheckDiscovery');
+    if (btnCheckDisc) {
+        btnCheckDisc.addEventListener('click', function () {
+            handleEligibilityCheck('discovery');
+        });
+    }
 
     document.getElementById('nhcxEligBtnDiscovery').addEventListener('click', function () {
         handleEligibilityCheck('discovery');
