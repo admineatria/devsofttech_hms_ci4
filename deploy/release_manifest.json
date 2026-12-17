@@ -1,9 +1,9 @@
 {
-  "version": "26.12.17.13",
-  "released_at": "2026-12-17 19:38:00",
-  "summary": "Expose Check Discovery (purpose=discovery) button in NHCX Eligibility modal",
+  "version": "26.12.17.14",
+  "released_at": "2026-12-17 19:50:00",
+  "summary": "Allow Check Discovery using ABHA/Mobile without running Find Policies first",
   "highlights": [
-    "Added a visible 'Check Discovery' button right next to 'Check Eligibility (Validation)' in the NHCX Eligibility modal so users can trigger CoverageEligibilityRequest (purpose=discovery) anytime"
+    "Updated NHCX Eligibility modal & backend validation so 'Check Discovery' (purpose=discovery) works directly with ABHA/Mobile without requiring Member ID/Policy Number or Find Policies first"
   ],
   "run_migrations": false,
   "clear_cache": true

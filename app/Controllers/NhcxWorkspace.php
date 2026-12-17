@@ -3255,9 +3255,12 @@ class NhcxWorkspace extends BaseController
             $add('scheme_code', 'Scheme Code', 'policy', 'Must be PMJAY, PRIVATE, CGHS, ECHS, or STATE');
         }
 
+        $purpose  = strtolower(trim((string) ($p['purpose'] ?? 'validation')));
         $memberId = trim((string) ($p['member_id'] ?? ''));
         $policyNo = trim((string) ($p['policy_number'] ?? $p['policy_code'] ?? ''));
-        if ($memberId === '' && $policyNo === '') {
+        $abhaNo   = trim((string) ($p['abha_number'] ?? ''));
+        $mobileNo = trim((string) ($p['patient_mobile'] ?? ''));
+        if ($memberId === '' && $policyNo === '' && ! ($purpose === 'discovery' && ($abhaNo !== '' || $mobileNo !== ''))) {
             $add('member_id', 'Member ID / Policy Number', 'policy', 'Enter either Member ID or Policy Number');
         }
 

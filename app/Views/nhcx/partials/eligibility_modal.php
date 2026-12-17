@@ -551,7 +551,8 @@ $nhcxEligCsrfHash         = csrf_hash();
         if (['PMJAY', 'PRIVATE', 'CGHS', 'ECHS', 'STATE'].indexOf(String(p.scheme_code || '').toUpperCase()) === -1) {
             add('scheme_code', 'Scheme Code', 'Select PMJAY, PRIVATE, CGHS, ECHS, or STATE');
         }
-        if (!p.member_id && !p.policy_number) {
+        var isDiscovery = String(p.purpose || '').toLowerCase() === 'discovery';
+        if (!p.member_id && !p.policy_number && !(isDiscovery && (p.abha_number || p.patient_mobile))) {
             add('member_id', 'Member ID / Policy Number', 'Select a policy or enter Member ID / Policy Number');
         }
         if (!String(p.beneficiary_name || '').trim()) {
@@ -984,6 +985,26 @@ $nhcxEligCsrfHash         = csrf_hash();
         var memberId = pol.member_id || document.getElementById('nhcxEligManualMemberId').value.trim() || (idType === 'MemberId' ? idVal : '');
         var policyCode = pol.policy_code || document.getElementById('nhcxEligManualPolicyCode').value.trim() || '';
         var payerId = pol.payer_id || document.getElementById('nhcxEligManualPayerId').value.trim() || '';
+
+        if (purpose === 'discovery') {
+            if (!payerId) {
+                var discBox = document.getElementById('nhcxEligDiscoveryBox');
+                if (discBox) discBox.classList.remove('d-none');
+                var manPayer = document.getElementById('nhcxEligManualPayerId');
+                if (manPayer && !manPayer.value.trim()) {
+                    manPayer.value = '1000004957@hcx';
+                }
+                payerId = manPayer ? manPayer.value.trim() : '1000004957@hcx';
+            }
+            if (!memberId) {
+                memberId = document.getElementById('nhcxEligPatientAbha').value.trim()
+                    || pt.abha_number
+                    || document.getElementById('nhcxEligPatientMobile').value.trim()
+                    || pt.mobile
+                    || idVal
+                    || '';
+            }
+        }
 
         if (!memberId && purpose === 'validation') {
             setGlobalAlert('Please select a policy or enter a Member ID before running eligibility validation.', 'warning');
