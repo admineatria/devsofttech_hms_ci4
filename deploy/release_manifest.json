@@ -1,9 +1,9 @@
 {
-  "version": "26.12.17.3",
-  "released_at": "2026-12-17 12:19:00",
-  "summary": "Show all active doctors on IPD Admission & Panel doctor lists",
+  "version": "26.12.17.4",
+  "released_at": "2026-12-17 12:26:00",
+  "summary": "Fix Assigned Treating Doctors checkbox layout on IPD Admission modal",
   "highlights": [
-    "Fixed IPD Admission registration and IPD Admission panel doctor lists so active doctors without a mapped specialty in doc_spec are still displayed cleanly"
+    "Fixed overlapping checkboxes in Edit Admission Details -> Assigned Treating Doctors with clean responsive card alignment, full-name tooltips, and selected-state highlighting"
   ],
   "run_migrations": false,
   "clear_cache": true

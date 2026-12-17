@@ -94,6 +94,42 @@ $modalId = 'ipdEditAdmissionModal_' . (int) ($ipd->id ?? 0);
         align-items: center;
         gap: 6px;
     }
+    .ipd-adm-doc-card {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
+        padding: 7px 10px;
+        margin: 0;
+        background: #fff;
+        border: 1px solid #cbd5e1;
+        border-radius: 8px;
+        cursor: pointer;
+        transition: border-color .15s ease, background-color .15s ease;
+        user-select: none;
+    }
+    .ipd-adm-doc-card:hover {
+        border-color: #93c5fd;
+        background: #f8fafc;
+    }
+    .ipd-adm-doc-card:has(input:checked) {
+        border-color: #2563eb;
+        background: #eff6ff;
+    }
+    .ipd-adm-doc-card .form-check-input {
+        margin: 0 !important;
+        float: none !important;
+        flex-shrink: 0;
+        cursor: pointer;
+    }
+    .ipd-adm-doc-name {
+        font-size: 13px;
+        color: #1e293b;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
 </style>
 
 <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
@@ -245,13 +281,14 @@ $modalId = 'ipdEditAdmissionModal_' . (int) ($ipd->id ?? 0);
                         <div class="ipd-adm-sec-title mb-0"><i class="bi bi-2-circle-fill text-primary"></i>Assigned Treating Doctors</div>
                         <input type="text" class="form-control form-control-sm" style="max-width: 240px;" id="ipdAdmDocFilter_<?= (int) ($ipd->id ?? 0) ?>" placeholder="Filter doctors...">
                     </div>
-                    <div class="border rounded-3 p-2 bg-light-subtle mb-3" style="max-height: 190px; overflow-y: auto;">
+                    <div class="border rounded-3 p-2 bg-light-subtle mb-3" style="max-height: 210px; overflow-y: auto;">
                         <div class="row g-2" id="ipdAdmDocGrid_<?= (int) ($ipd->id ?? 0) ?>">
                             <?php foreach ($availableDoctors as $doctor) : ?>
-                                <div class="col-xl-4 col-lg-6 col-md-6 ipd-adm-doc-item">
-                                    <label class="form-check d-flex gap-2 align-items-center bg-white border rounded px-2 py-1 mb-0" style="cursor:pointer;">
-                                        <input class="form-check-input mt-0" type="checkbox" name="doc_id[]" value="<?= (int) ($doctor->id ?? 0) ?>" <?= in_array((int) ($doctor->id ?? 0), $selectedDoctorIds, true) ? 'checked' : '' ?>>
-                                        <span class="form-check-label small text-truncate"><?= esc($doctor->DocSpecName ?? $doctor->p_fname ?? '') ?></span>
+                                <?php $docLabel = (string) ($doctor->DocSpecName ?? $doctor->p_fname ?? ''); ?>
+                                <div class="col-lg-4 col-md-6 col-12 ipd-adm-doc-item">
+                                    <label class="ipd-adm-doc-card" title="<?= esc($docLabel) ?>">
+                                        <input class="form-check-input" type="checkbox" name="doc_id[]" value="<?= (int) ($doctor->id ?? 0) ?>" <?= in_array((int) ($doctor->id ?? 0), $selectedDoctorIds, true) ? 'checked' : '' ?>>
+                                        <span class="ipd-adm-doc-name"><?= esc($docLabel) ?></span>
                                     </label>
                                 </div>
                             <?php endforeach; ?>
