@@ -1278,9 +1278,123 @@ $caseApiBaseUrl = base_url('nhcx/api/case');
         }
 
         bindSimplePostAction('nhcxBtnClaimStatus', 'claim/status', null, '', 'Claim status inquiry sent over NHCX.');
-        bindSimplePostAction('nhcxBtnCancelPreauth', 'preauth/cancel', 'Enter reason to cancel this Pre-Auth (UC-12):', 'Patient cancelled planned admission', 'Pre-Auth cancellation task sent over NHCX.');
+
+        // UC-12 Cancel Pre-Auth: Bridge requires coded reason + note
+        var btnCancelPa = document.getElementById('nhcxBtnCancelPreauth');
+        if (btnCancelPa) {
+            btnCancelPa.addEventListener('click', function () {
+                var input = window.prompt(
+                    'Cancel Pre-Auth (UC-12) — enter reason code or description:\n' +
+                    'Codes: patientrequest | treatmentplanchanged | financialconstraints | alternativetreatment | duplicateclaim | administrativeerror | other',
+                    'Patient cancelled planned admission'
+                );
+                if (input === null) return;
+                var raw = String(input).trim() || 'Patient cancelled planned admission';
+                var low = raw.toLowerCase().replace(/[\s_-]+/g, '');
+                var allowed = ['treatmentplanchanged', 'patientrequest', 'financialconstraints', 'alternativetreatment', 'duplicateclaim', 'administrativeerror', 'other'];
+                var reasonCode = '';
+                var noteText = raw;
+                if (allowed.indexOf(low) !== -1) {
+                    reasonCode = low;
+                    noteText = (low === 'other') ? 'Cancelled by hospital desk' : raw;
+                } else if (/patient|cancel|refus|discharg/.test(raw.toLowerCase())) {
+                    reasonCode = 'patientrequest';
+                } else if (/plan|treat|protocol/.test(raw.toLowerCase())) {
+                    reasonCode = 'treatmentplanchanged';
+                } else if (/financ|money|cost|afford/.test(raw.toLowerCase())) {
+                    reasonCode = 'financialconstraints';
+                } else if (/alternat/.test(raw.toLowerCase())) {
+                    reasonCode = 'alternativetreatment';
+                } else if (/duplic/.test(raw.toLowerCase())) {
+                    reasonCode = 'duplicateclaim';
+                } else if (/admin|mistake|typo|wrong|error/.test(raw.toLowerCase())) {
+                    reasonCode = 'administrativeerror';
+                } else {
+                    reasonCode = 'other';
+                }
+
+                var orig = btnCancelPa.innerHTML;
+                btnCancelPa.disabled = true;
+                btnCancelPa.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Sending...';
+                fetch(CASE_API_BASE + '/' + encodeURIComponent(caseId) + '/preauth/cancel', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                    credentials: 'same-origin',
+                    body: JSON.stringify({ reason: reasonCode, note: noteText })
+                })
+                .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, status: r.status, data: d }; }); })
+                .then(function (res) {
+                    var p = res.data || {};
+                    if (!res.ok || p.status === 'error') {
+                        showDrawerBoxFeedback('nhcxExchangeFeedback', 'danger', p.message || ('Cancel failed (HTTP ' + res.status + ')'));
+                        return;
+                    }
+                    var corr = (p.data && p.data.correlation_id) ? (' (Correlation ID: ' + p.data.correlation_id + ')') : (p.correlation_id ? (' (Correlation ID: ' + p.correlation_id + ')') : '');
+                    showDrawerBoxFeedback('nhcxExchangeFeedback', 'success', (p.message || 'Pre-Auth cancellation task sent over NHCX.') + corr);
+                    setTimeout(function () {
+                        loadCaseSnapshot(caseId);
+                        if (typeof window.refreshNhcxWorkspace === 'function') window.refreshNhcxWorkspace();
+                    }, 700);
+                })
+                .catch(function () {
+                    showDrawerBoxFeedback('nhcxExchangeFeedback', 'danger', 'Network error while cancelling Pre-Auth.');
+                })
+                .finally(function () {
+                    btnCancelPa.disabled = false;
+                    btnCancelPa.innerHTML = orig;
+                });
+            });
+        }
+
         bindSimplePostAction('nhcxBtnReprocessClaim', 'claim/reprocess', 'Enter justification to reprocess / appeal this Claim (UC-12):', 'Additional clinical justification submitted for review', 'Claim reprocess task sent over NHCX.');
-        bindSimplePostAction('nhcxBtnReleaseBalance', 'claim/release', 'Enter reason to release remaining balance / shortfall (UC-12):', 'Requesting balance release after settlement', 'Balance release task sent over NHCX.');
+
+        // UC-12 Balance Release: Bridge requires numeric amount + note
+        var btnReleaseBal = document.getElementById('nhcxBtnReleaseBalance');
+        if (btnReleaseBal) {
+            btnReleaseBal.addEventListener('click', function () {
+                var amtRaw = window.prompt('Enter balance amount (₹) to request release (UC-12):', '1000');
+                if (amtRaw === null) return;
+                var amtVal = parseFloat(String(amtRaw).replace(/[^0-9.]/g, '')) || 0;
+                if (amtVal <= 0) {
+                    showDrawerBoxFeedback('nhcxExchangeFeedback', 'warning', 'Please enter a valid balance amount (> ₹0).');
+                    return;
+                }
+                var noteRaw = window.prompt('Enter note / reason for balance release:', 'Requesting release of withheld balance amount');
+                if (noteRaw === null) return;
+                var noteText = String(noteRaw).trim() || 'Requesting release of withheld balance amount';
+
+                var orig = btnReleaseBal.innerHTML;
+                btnReleaseBal.disabled = true;
+                btnReleaseBal.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Sending...';
+                fetch(CASE_API_BASE + '/' + encodeURIComponent(caseId) + '/claim/release', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                    credentials: 'same-origin',
+                    body: JSON.stringify({ amount: amtVal, note: noteText })
+                })
+                .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, status: r.status, data: d }; }); })
+                .then(function (res) {
+                    var p = res.data || {};
+                    if (!res.ok || p.status === 'error') {
+                        showDrawerBoxFeedback('nhcxExchangeFeedback', 'danger', p.message || ('Balance release failed (HTTP ' + res.status + ')'));
+                        return;
+                    }
+                    var corr = (p.data && p.data.correlation_id) ? (' (Correlation ID: ' + p.data.correlation_id + ')') : (p.correlation_id ? (' (Correlation ID: ' + p.correlation_id + ')') : '');
+                    showDrawerBoxFeedback('nhcxExchangeFeedback', 'success', (p.message || 'Balance release task sent over NHCX.') + corr);
+                    setTimeout(function () {
+                        loadCaseSnapshot(caseId);
+                        if (typeof window.refreshNhcxWorkspace === 'function') window.refreshNhcxWorkspace();
+                    }, 700);
+                })
+                .catch(function () {
+                    showDrawerBoxFeedback('nhcxExchangeFeedback', 'danger', 'Network error while requesting balance release.');
+                })
+                .finally(function () {
+                    btnReleaseBal.disabled = false;
+                    btnReleaseBal.innerHTML = orig;
+                });
+            });
+        }
 
         // 1. Poll Exchange
         var btnPoll = document.getElementById('nhcxBtnPollExchange');

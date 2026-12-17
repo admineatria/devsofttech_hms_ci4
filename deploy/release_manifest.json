@@ -1,10 +1,10 @@
 {
-  "version": "26.12.17.8",
-  "released_at": "2026-12-17 13:30:00",
-  "summary": "Auto-populate & link HMIS IPD Admission Number on NHCX Final Claim",
+  "version": "26.12.17.9",
+  "released_at": "2026-12-17 15:02:00",
+  "summary": "Fix NHCX UC-12 Cancel Pre-Auth & Balance Release payloads",
   "highlights": [
-    "Added IPD Admission Number input field in NHCX Final Claim Step 1, auto-populated from HMIS ipd_master (attachHmisIpdToSnapshot)",
-    "Automatically links IPD Admission Number on ABDM Bridge (/link-admission) when saving or submitting a Final Claim so 'Linked IPD Admission Number' readiness check passes"
+    "Fixed Cancel Pre-Auth (UC-12) in Case Details Drawer to send valid NHCX coded cancel reason (patientrequest, treatmentplanchanged, etc.) + note as required by Bridge",
+    "Fixed Balance Release (UC-12) in Case Details Drawer to prompt for numeric balance amount and note as required by Bridge"
   ],
   "run_migrations": false,
   "clear_cache": true
