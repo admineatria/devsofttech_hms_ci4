@@ -810,6 +810,9 @@ $nhcxCsrfHash            = csrf_hash();
                             <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
                                 <span><i class="bi bi-bandaid text-primary me-2"></i>Procedures / Packages</span>
                                 <div class="d-flex flex-wrap align-items-center gap-2">
+                                    <button type="button" class="btn btn-sm btn-outline-info py-0 px-2" id="nhcxBtnCheckAuthReq" title="Send CoverageEligibilityRequest with purpose=auth-requirements for the selected packages">
+                                        <i class="bi bi-shield-check me-1"></i>Check Auth-Requirements
+                                    </button>
                                     <button type="button" class="btn btn-sm btn-outline-success py-0 px-2" id="nhcxBtnCheckPredet" title="Send NHCX Pre-Determination to check package coverage & room limits with the payer">
                                         <i class="bi bi-check2-circle me-1"></i>Check procedure set with payer
                                     </button>
@@ -4983,6 +4986,90 @@ $nhcxCsrfHash            = csrf_hash();
     var btnCheckPredet = document.getElementById('nhcxBtnCheckPredet');
     if (btnCheckPredet) {
         btnCheckPredet.addEventListener('click', handleCheckPredetermination);
+    }
+
+    // Coverage Eligibility: purpose = "auth-requirements" for selected packages
+    async function handleCheckAuthRequirements() {
+        if (!state.caseId) return;
+        var resBox = document.getElementById('nhcxPredetResultBox');
+        var btn = document.getElementById('nhcxBtnCheckAuthReq');
+        var procs = Array.isArray(state.procedures) ? state.procedures.filter(function (p) {
+            return p && (String(p.procedure || p.name || p.ichi_code || p.code || '').trim() !== '');
+        }) : [];
+        if (procs.length === 0) {
+            if (resBox) {
+                resBox.className = 'alert alert-warning py-2 px-3 small mt-2 mb-0';
+                resBox.textContent = 'Add at least one procedure / package before checking Auth-Requirements with the payer.';
+            }
+            return;
+        }
+
+        var snap = state.snapshot || {};
+        var clm = (snap.claim && typeof snap.claim === 'object') ? snap.claim : {};
+        var pol = (snap.policy && typeof snap.policy === 'object') ? snap.policy : {};
+        var origHtml = btn ? btn.innerHTML : '';
+        if (btn) {
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Checking...';
+        }
+        if (resBox) {
+            resBox.className = 'alert alert-info py-2 px-3 small mt-2 mb-0';
+            resBox.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Sending CoverageEligibilityRequest (purpose=auth-requirements) for selected packages...';
+        }
+
+        try {
+            var eligUrl = <?= json_encode(base_url('nhcx/api/eligibility/check')) ?>;
+            var pkgList = procs.map(function (p) {
+                return {
+                    code: String(p.ichi_code || p.code || '').trim(),
+                    name: String(p.procedure || p.name || '').trim(),
+                    qty: Number(p.days || p.qty || 1) || 1,
+                    amount: Number(p.amount || 0) || 0
+                };
+            });
+            var payload = {
+                purpose: 'auth-requirements',
+                claim_id: state.caseId,
+                preauth_id: state.caseId,
+                payer_id: String(clm.payer_id || snap.payer_id || pol.payer_id || '').trim(),
+                scheme_code: String(state.schemeCode || clm.scheme_code || snap.scheme_code || 'PRIVATE').toUpperCase(),
+                member_id: String(clm.member_id || snap.member_id || pol.member_id || '').trim(),
+                policy_number: String(clm.policy_number || snap.policy_number || pol.policy_number || '').trim(),
+                beneficiary_name: String((document.getElementById('nhcxBeneficiaryName') || {}).value || '').trim(),
+                patient_gender: String((document.getElementById('nhcxPatientGender') || {}).value || '').trim(),
+                patient_dob: String((document.getElementById('nhcxPatientDob') || {}).value || '').trim(),
+                patient_mobile: String((document.getElementById('nhcxPatientMobile') || {}).value || '').trim(),
+                abha_number: String((document.getElementById('nhcxAbhaNumber') || {}).value || '').trim(),
+                packages: pkgList,
+                procedures: pkgList
+            };
+            var data = await apiRequest(eligUrl, {
+                method: 'POST',
+                json: payload
+            });
+            var corr = String(data.correlation_id || (data.data && data.data.correlation_id) || '');
+            var msg = String(data.message || 'Auth-requirements eligibility check sent to payer over NHCX.');
+            if (resBox) {
+                resBox.className = 'alert alert-success py-2 px-3 small mt-2 mb-0';
+                resBox.innerHTML = '<i class="bi bi-shield-check me-1"></i><strong>Auth-Requirements Sent:</strong> ' + escapeHtml(msg) +
+                    (corr ? ' &middot; Correlation ID: <code>' + escapeHtml(corr) + '</code>' : '');
+            }
+        } catch (err) {
+            if (resBox) {
+                resBox.className = 'alert alert-danger py-2 px-3 small mt-2 mb-0';
+                resBox.textContent = (err && err.message) ? err.message : 'Unable to send Auth-Requirements check.';
+            }
+        } finally {
+            if (btn) {
+                btn.disabled = false;
+                btn.innerHTML = origHtml;
+            }
+        }
+    }
+
+    var btnCheckAuthReq = document.getElementById('nhcxBtnCheckAuthReq');
+    if (btnCheckAuthReq) {
+        btnCheckAuthReq.addEventListener('click', handleCheckAuthRequirements);
     }
 
     // ---- Public Entrypoint ----
