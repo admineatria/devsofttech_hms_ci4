@@ -879,6 +879,50 @@ $caseApiBaseUrl = base_url('nhcx/api/case');
                     '<button type="button" class="btn btn-xs btn-outline-warning text-dark py-0 px-2" id="nhcxBtnReprocessClaim" style="font-size:11.5px;"><i class="bi bi-arrow-counterclockwise me-1"></i>Reprocess / Appeal Claim</button>' +
                     '<button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2" id="nhcxBtnReleaseBalance" style="font-size:11.5px;"><i class="bi bi-unlock me-1"></i>Release Balance</button>' +
                 '</div>' +
+                // UC-12 Collapsible Cancel Pre-Auth Panel (coded reason dropdown + note)
+                '<div id="nhcxCancelPreauthPanel" class="d-none border border-danger-subtle rounded p-2 mb-2 bg-danger-subtle bg-opacity-10 small">' +
+                    '<div class="fw-bold text-danger mb-2"><i class="bi bi-x-circle me-1"></i>Cancel Pre-Authorisation (UC-12)</div>' +
+                    '<div class="row g-2 align-items-end">' +
+                        '<div class="col-md-5">' +
+                            '<label class="form-label small fw-semibold mb-1" for="nhcxCancelPaReason">Cancel Reason <span class="text-danger">*</span></label>' +
+                            '<select class="form-select form-select-sm" id="nhcxCancelPaReason">' +
+                                '<option value="patientrequest">Patient Request / Cancelled Admission</option>' +
+                                '<option value="treatmentplanchanged">Treatment Plan Changed</option>' +
+                                '<option value="financialconstraints">Financial Constraints</option>' +
+                                '<option value="alternativetreatment">Alternative Treatment Chosen</option>' +
+                                '<option value="duplicateclaim">Duplicate Claim</option>' +
+                                '<option value="administrativeerror">Administrative Error</option>' +
+                                '<option value="other">Other Reason (Note Required)</option>' +
+                            '</select>' +
+                        '</div>' +
+                        '<div class="col-md-5">' +
+                            '<label class="form-label small fw-semibold mb-1" for="nhcxCancelPaNote">Note / Remarks</label>' +
+                            '<input type="text" class="form-control form-control-sm" id="nhcxCancelPaNote" value="Patient cancelled planned admission" placeholder="Describe cancellation reason...">' +
+                        '</div>' +
+                        '<div class="col-md-2 d-flex gap-1">' +
+                            '<button type="button" class="btn btn-sm btn-danger flex-grow-1" id="nhcxBtnConfirmCancelPa"><i class="bi bi-send me-1"></i>Cancel</button>' +
+                            '<button type="button" class="btn btn-sm btn-outline-secondary" id="nhcxBtnCloseCancelPa" title="Close">&times;</button>' +
+                        '</div>' +
+                    '</div>' +
+                '</div>' +
+                // UC-12 Collapsible Balance Release Panel (amount + note)
+                '<div id="nhcxReleaseBalancePanel" class="d-none border border-secondary-subtle rounded p-2 mb-2 bg-light small">' +
+                    '<div class="fw-bold text-dark mb-2"><i class="bi bi-unlock me-1"></i>Request Balance Release (UC-12)</div>' +
+                    '<div class="row g-2 align-items-end">' +
+                        '<div class="col-md-3">' +
+                            '<label class="form-label small fw-semibold mb-1" for="nhcxReleaseAmt">Balance Amount (₹) <span class="text-danger">*</span></label>' +
+                            '<input type="number" step="0.01" min="1" class="form-control form-control-sm" id="nhcxReleaseAmt" value="' + esc(Math.max(0, (Number(claimedAmt || 0) - Number(approvedAmt || 0))) > 0 ? Math.max(0, (Number(claimedAmt || 0) - Number(approvedAmt || 0))) : '1000') + '">' +
+                        '</div>' +
+                        '<div class="col-md-7">' +
+                            '<label class="form-label small fw-semibold mb-1" for="nhcxReleaseNote">Note / Justification</label>' +
+                            '<input type="text" class="form-control form-control-sm" id="nhcxReleaseNote" value="Requesting release of withheld balance amount" placeholder="Enter reason for balance release...">' +
+                        '</div>' +
+                        '<div class="col-md-2 d-flex gap-1">' +
+                            '<button type="button" class="btn btn-sm btn-primary flex-grow-1" id="nhcxBtnConfirmReleaseBal"><i class="bi bi-send me-1"></i>Send</button>' +
+                            '<button type="button" class="btn btn-sm btn-outline-secondary" id="nhcxBtnCloseReleaseBal" title="Close">&times;</button>' +
+                        '</div>' +
+                    '</div>' +
+                '</div>' +
                 // UC-10 Collapsible Claim Search Form & Async Callback Box
                 '<div id="nhcxClaimSearchPanel" class="d-none border rounded p-2 mb-2 bg-light small">' +
                     '<div class="fw-bold text-success-emphasis mb-2"><i class="bi bi-search me-1"></i>Search Claim on NHCX (UC-10)</div>' +
@@ -1279,43 +1323,34 @@ $caseApiBaseUrl = base_url('nhcx/api/case');
 
         bindSimplePostAction('nhcxBtnClaimStatus', 'claim/status', null, '', 'Claim status inquiry sent over NHCX.');
 
-        // UC-12 Cancel Pre-Auth: Bridge requires coded reason + note
+        // UC-12 Cancel Pre-Auth: Toggle inline panel with coded reason dropdown + note
         var btnCancelPa = document.getElementById('nhcxBtnCancelPreauth');
-        if (btnCancelPa) {
+        var cancelPanel = document.getElementById('nhcxCancelPreauthPanel');
+        var btnConfirmCancelPa = document.getElementById('nhcxBtnConfirmCancelPa');
+        var btnCloseCancelPa = document.getElementById('nhcxBtnCloseCancelPa');
+        if (btnCancelPa && cancelPanel) {
             btnCancelPa.addEventListener('click', function () {
-                var input = window.prompt(
-                    'Cancel Pre-Auth (UC-12) — enter reason code or description:\n' +
-                    'Codes: patientrequest | treatmentplanchanged | financialconstraints | alternativetreatment | duplicateclaim | administrativeerror | other',
-                    'Patient cancelled planned admission'
-                );
-                if (input === null) return;
-                var raw = String(input).trim() || 'Patient cancelled planned admission';
-                var low = raw.toLowerCase().replace(/[\s_-]+/g, '');
-                var allowed = ['treatmentplanchanged', 'patientrequest', 'financialconstraints', 'alternativetreatment', 'duplicateclaim', 'administrativeerror', 'other'];
-                var reasonCode = '';
-                var noteText = raw;
-                if (allowed.indexOf(low) !== -1) {
-                    reasonCode = low;
-                    noteText = (low === 'other') ? 'Cancelled by hospital desk' : raw;
-                } else if (/patient|cancel|refus|discharg/.test(raw.toLowerCase())) {
-                    reasonCode = 'patientrequest';
-                } else if (/plan|treat|protocol/.test(raw.toLowerCase())) {
-                    reasonCode = 'treatmentplanchanged';
-                } else if (/financ|money|cost|afford/.test(raw.toLowerCase())) {
-                    reasonCode = 'financialconstraints';
-                } else if (/alternat/.test(raw.toLowerCase())) {
-                    reasonCode = 'alternativetreatment';
-                } else if (/duplic/.test(raw.toLowerCase())) {
-                    reasonCode = 'duplicateclaim';
-                } else if (/admin|mistake|typo|wrong|error/.test(raw.toLowerCase())) {
-                    reasonCode = 'administrativeerror';
-                } else {
-                    reasonCode = 'other';
+                cancelPanel.classList.toggle('d-none');
+                var relP = document.getElementById('nhcxReleaseBalancePanel');
+                if (relP) relP.classList.add('d-none');
+            });
+        }
+        if (btnCloseCancelPa && cancelPanel) {
+            btnCloseCancelPa.addEventListener('click', function () {
+                cancelPanel.classList.add('d-none');
+            });
+        }
+        if (btnConfirmCancelPa) {
+            btnConfirmCancelPa.addEventListener('click', function () {
+                var reasonCode = String((document.getElementById('nhcxCancelPaReason') || {}).value || 'patientrequest').trim();
+                var noteText = String((document.getElementById('nhcxCancelPaNote') || {}).value || '').trim();
+                if (reasonCode === 'other' && !noteText) {
+                    showDrawerBoxFeedback('nhcxExchangeFeedback', 'warning', 'Please enter a note when "Other Reason" is selected.');
+                    return;
                 }
-
-                var orig = btnCancelPa.innerHTML;
-                btnCancelPa.disabled = true;
-                btnCancelPa.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Sending...';
+                var orig = btnConfirmCancelPa.innerHTML;
+                btnConfirmCancelPa.disabled = true;
+                btnConfirmCancelPa.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Sending...';
                 fetch(CASE_API_BASE + '/' + encodeURIComponent(caseId) + '/preauth/cancel', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
@@ -1329,6 +1364,7 @@ $caseApiBaseUrl = base_url('nhcx/api/case');
                         showDrawerBoxFeedback('nhcxExchangeFeedback', 'danger', p.message || ('Cancel failed (HTTP ' + res.status + ')'));
                         return;
                     }
+                    if (cancelPanel) cancelPanel.classList.add('d-none');
                     var corr = (p.data && p.data.correlation_id) ? (' (Correlation ID: ' + p.data.correlation_id + ')') : (p.correlation_id ? (' (Correlation ID: ' + p.correlation_id + ')') : '');
                     showDrawerBoxFeedback('nhcxExchangeFeedback', 'success', (p.message || 'Pre-Auth cancellation task sent over NHCX.') + corr);
                     setTimeout(function () {
@@ -1340,32 +1376,41 @@ $caseApiBaseUrl = base_url('nhcx/api/case');
                     showDrawerBoxFeedback('nhcxExchangeFeedback', 'danger', 'Network error while cancelling Pre-Auth.');
                 })
                 .finally(function () {
-                    btnCancelPa.disabled = false;
-                    btnCancelPa.innerHTML = orig;
+                    btnConfirmCancelPa.disabled = false;
+                    btnConfirmCancelPa.innerHTML = orig;
                 });
             });
         }
 
         bindSimplePostAction('nhcxBtnReprocessClaim', 'claim/reprocess', 'Enter justification to reprocess / appeal this Claim (UC-12):', 'Additional clinical justification submitted for review', 'Claim reprocess task sent over NHCX.');
 
-        // UC-12 Balance Release: Bridge requires numeric amount + note
+        // UC-12 Balance Release: Toggle inline panel with numeric amount + note
         var btnReleaseBal = document.getElementById('nhcxBtnReleaseBalance');
-        if (btnReleaseBal) {
+        var releasePanel = document.getElementById('nhcxReleaseBalancePanel');
+        var btnConfirmReleaseBal = document.getElementById('nhcxBtnConfirmReleaseBal');
+        var btnCloseReleaseBal = document.getElementById('nhcxBtnCloseReleaseBal');
+        if (btnReleaseBal && releasePanel) {
             btnReleaseBal.addEventListener('click', function () {
-                var amtRaw = window.prompt('Enter balance amount (₹) to request release (UC-12):', '1000');
-                if (amtRaw === null) return;
-                var amtVal = parseFloat(String(amtRaw).replace(/[^0-9.]/g, '')) || 0;
+                releasePanel.classList.toggle('d-none');
+                if (cancelPanel) cancelPanel.classList.add('d-none');
+            });
+        }
+        if (btnCloseReleaseBal && releasePanel) {
+            btnCloseReleaseBal.addEventListener('click', function () {
+                releasePanel.classList.add('d-none');
+            });
+        }
+        if (btnConfirmReleaseBal) {
+            btnConfirmReleaseBal.addEventListener('click', function () {
+                var amtVal = parseFloat(String((document.getElementById('nhcxReleaseAmt') || {}).value || '0')) || 0;
                 if (amtVal <= 0) {
                     showDrawerBoxFeedback('nhcxExchangeFeedback', 'warning', 'Please enter a valid balance amount (> ₹0).');
                     return;
                 }
-                var noteRaw = window.prompt('Enter note / reason for balance release:', 'Requesting release of withheld balance amount');
-                if (noteRaw === null) return;
-                var noteText = String(noteRaw).trim() || 'Requesting release of withheld balance amount';
-
-                var orig = btnReleaseBal.innerHTML;
-                btnReleaseBal.disabled = true;
-                btnReleaseBal.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Sending...';
+                var noteText = String((document.getElementById('nhcxReleaseNote') || {}).value || '').trim() || 'Requesting release of withheld balance amount';
+                var orig = btnConfirmReleaseBal.innerHTML;
+                btnConfirmReleaseBal.disabled = true;
+                btnConfirmReleaseBal.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Sending...';
                 fetch(CASE_API_BASE + '/' + encodeURIComponent(caseId) + '/claim/release', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
@@ -1379,6 +1424,7 @@ $caseApiBaseUrl = base_url('nhcx/api/case');
                         showDrawerBoxFeedback('nhcxExchangeFeedback', 'danger', p.message || ('Balance release failed (HTTP ' + res.status + ')'));
                         return;
                     }
+                    if (releasePanel) releasePanel.classList.add('d-none');
                     var corr = (p.data && p.data.correlation_id) ? (' (Correlation ID: ' + p.data.correlation_id + ')') : (p.correlation_id ? (' (Correlation ID: ' + p.correlation_id + ')') : '');
                     showDrawerBoxFeedback('nhcxExchangeFeedback', 'success', (p.message || 'Balance release task sent over NHCX.') + corr);
                     setTimeout(function () {
@@ -1390,8 +1436,8 @@ $caseApiBaseUrl = base_url('nhcx/api/case');
                     showDrawerBoxFeedback('nhcxExchangeFeedback', 'danger', 'Network error while requesting balance release.');
                 })
                 .finally(function () {
-                    btnReleaseBal.disabled = false;
-                    btnReleaseBal.innerHTML = orig;
+                    btnConfirmReleaseBal.disabled = false;
+                    btnConfirmReleaseBal.innerHTML = orig;
                 });
             });
         }

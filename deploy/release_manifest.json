@@ -1,10 +1,10 @@
 {
-  "version": "26.12.17.9",
-  "released_at": "2026-12-17 15:02:00",
-  "summary": "Fix NHCX UC-12 Cancel Pre-Auth & Balance Release payloads",
+  "version": "26.12.17.10",
+  "released_at": "2026-12-17 15:08:00",
+  "summary": "Inline dropdown UI for NHCX Cancel Pre-Auth & Balance Release + 45s Bridge timeout",
   "highlights": [
-    "Fixed Cancel Pre-Auth (UC-12) in Case Details Drawer to send valid NHCX coded cancel reason (patientrequest, treatmentplanchanged, etc.) + note as required by Bridge",
-    "Fixed Balance Release (UC-12) in Case Details Drawer to prompt for numeric balance amount and note as required by Bridge"
+    "Replaced browser prompt() with clean inline dropdown panels for Cancel Pre-Auth (7 coded NHCX reasons + Note) and Balance Release (Amount + Note) in Case Details Drawer",
+    "Increased HMS -> ABDM Bridge proxy timeout from 25s to 45s so slow NHCX Sandbox calls don't trigger false 'Unable to reach ABDM Bridge' timeouts"
   ],
   "run_migrations": false,
   "clear_cache": true

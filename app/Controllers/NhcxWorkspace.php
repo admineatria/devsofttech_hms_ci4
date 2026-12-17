@@ -3515,7 +3515,7 @@ class NhcxWorkspace extends BaseController
 
         try {
             $client = \Config\Services::curlrequest([
-                'timeout' => 25,
+                'timeout' => 45,
                 'verify'  => $cfg['ssl_verify'],
             ]);
 
