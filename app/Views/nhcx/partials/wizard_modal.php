@@ -589,6 +589,10 @@ $nhcxCsrfHash            = csrf_hash();
                                 <!-- Claim-ONLY Discharge & Billing Fields (hidden completely unless mode === 'claim') -->
                                 <div class="row g-2 mt-2 pt-2 border-top d-none" id="nhcxClaimDischargeRow">
                                     <div class="col-md-3">
+                                        <label class="form-label small fw-semibold mb-1" for="nhcxIpdAdmissionNumber">IPD Admission Number <span class="text-danger">*</span></label>
+                                        <input type="text" class="form-control form-control-sm font-monospace" id="nhcxIpdAdmissionNumber" placeholder="e.g. A26120003249">
+                                    </div>
+                                    <div class="col-md-3">
                                         <label class="form-label small fw-semibold mb-1" for="nhcxDischargeDate">Discharge Date <span class="text-danger">*</span></label>
                                         <input type="date" class="form-control form-control-sm" id="nhcxDischargeDate">
                                     </div>
@@ -2950,6 +2954,10 @@ $nhcxCsrfHash            = csrf_hash();
 
         // Discharge & Billing (only populated if claim mode, always cleared otherwise)
         if (state.mode === 'claim') {
+            var ipdAdmEl = document.getElementById('nhcxIpdAdmissionNumber');
+            if (ipdAdmEl) {
+                ipdAdmEl.value = pickFrom(sources, ['claim.ipd_admission_number', 'ipd_admission_number', 'hmis_ipd.ipd_code', 'ipd_no', 'claim.ipd_no'], '');
+            }
             document.getElementById('nhcxDischargeDate').value = normalizeDate(pickFrom(sources, ['claim.discharge_date', 'discharge_date', 'hmis_ipd.discharge_date', 'admission.discharge_date'], ''));
             document.getElementById('nhcxDischargeTime').value = pickFrom(sources, ['clinical_flags.discharge_time', 'discharge_time', 'claim.discharge_time', 'hmis_ipd.discharge_time', 'admission.discharge_time'], '');
             var rawDisMode = String(pickFrom(sources, ['clinical_flags.discharge_mode', 'discharge_mode', 'claim.discharge_mode', 'hmis_ipd.discharge_mode', 'clinical_flags.discharge_type', 'discharge_type', 'admission.discharge_type'], '')).trim();
@@ -2984,6 +2992,7 @@ $nhcxCsrfHash            = csrf_hash();
             }
             toggleDeathDateVisibility();
         } else {
+            if (document.getElementById('nhcxIpdAdmissionNumber')) document.getElementById('nhcxIpdAdmissionNumber').value = '';
             document.getElementById('nhcxDischargeDate').value = '';
             document.getElementById('nhcxDischargeTime').value = '';
             document.getElementById('nhcxDischargeType').value = '';
@@ -3002,7 +3011,7 @@ $nhcxCsrfHash            = csrf_hash();
         state.schemeCode = String(pickFrom(sources, ['scheme_code', 'scheme', 'policy.scheme_code'], '')).toUpperCase();
         state.hmisPatientId = pickFrom(sources, ['hmis_patient_id', 'patient_id', 'patient.id'], '');
         state.hmisPatientUhid = pickFrom(sources, ['hmis_patient_uhid', 'uhid', 'p_code', 'patient.uhid'], '');
-        state.ipdNo = pickFrom(sources, ['ipd_admission_number', 'ipd_no', 'claim.ipd_no'], '');
+        state.ipdNo = pickFrom(sources, ['ipd_admission_number', 'hmis_ipd.ipd_code', 'ipd_no', 'claim.ipd_no'], '');
         state.preauthRef = pickFrom(sources, ['preauth_ref', 'payer_ref', 'claim.preauth_ref', 'claim.payer_ref'], '');
 
         // Render Payer Query Banner (open_query / queries[])
@@ -3796,6 +3805,10 @@ $nhcxCsrfHash            = csrf_hash();
 
         // STRICT GUARDRAIL: ONLY include discharge & final bill fields when mode === 'claim'
         if (state.mode === 'claim') {
+            var ipdAdmVal = document.getElementById('nhcxIpdAdmissionNumber') ? document.getElementById('nhcxIpdAdmissionNumber').value.trim() : '';
+            if (ipdAdmVal || state.ipdNo) {
+                payload.ipd_admission_number = ipdAdmVal || state.ipdNo;
+            }
             payload.discharge_date = document.getElementById('nhcxDischargeDate').value;
             payload.discharge_stage = document.getElementById('nhcxTreatmentStageAtDischarge').value;
             payload.treatment_stage_at_discharge = payload.discharge_stage;
@@ -3847,6 +3860,7 @@ $nhcxCsrfHash            = csrf_hash();
         patient_dob: { step: 1, elId: 'nhcxPatientDob' },
         patient_mobile: { step: 1, elId: 'nhcxPatientMobile' },
         abha_number: { step: 1, elId: 'nhcxAbhaNumber' },
+        ipd_admission_number: { step: 1, elId: 'nhcxIpdAdmissionNumber' },
         admission_date: { step: 1, elId: 'nhcxAdmissionDate' },
         admission_type: { step: 1, elId: 'nhcxAdmissionType' },
         discharge_date: { step: 1, elId: 'nhcxDischargeDate' },

@@ -3161,6 +3161,36 @@ class NhcxWorkspace extends BaseController
             unset($payload['discharge_date'], $payload['treatment_stage_at_discharge']);
         }
 
+        // Auto-resolve & link HMIS IPD Admission Number on Bridge before saving/submitting Final Claim
+        $ipdAdmNo = trim((string) ($payload['ipd_admission_number'] ?? $payload['ipd_no'] ?? ''));
+        if ($ipdAdmNo === '' && $mode === 'claim' && $this->db && $this->db->tableExists('ipd_master')) {
+            $uhid = trim((string) ($payload['hmis_patient_uhid'] ?? ''));
+            if ($uhid !== '' && $this->db->tableExists('patient_master')) {
+                $pat = $this->db->table('patient_master')->select('id')->where('p_code', $uhid)->get(1)->getRowArray();
+                if (is_array($pat) && ! empty($pat['id'])) {
+                    $ipdRow = $this->db->table('ipd_master')
+                        ->select('ipd_code, register_date')
+                        ->where('p_id', (int) $pat['id'])
+                        ->orderBy('id', 'DESC')
+                        ->get(1)
+                        ->getRowArray();
+                    if (is_array($ipdRow) && ! empty($ipdRow['ipd_code'])) {
+                        $ipdAdmNo = trim((string) $ipdRow['ipd_code']);
+                    }
+                }
+            }
+        }
+        if ($ipdAdmNo !== '') {
+            $payload['ipd_admission_number'] = $ipdAdmNo;
+            $linkPayload = [
+                'ipd_admission_number' => $ipdAdmNo,
+                'encounter_id'         => $ipdAdmNo,
+                'admission_date'       => trim((string) ($payload['admission_date'] ?? '')),
+                'hmis_patient_uhid'    => trim((string) ($payload['hmis_patient_uhid'] ?? '')),
+            ];
+            $this->proxyJsonRequest('POST', '/api/v3/nhcx/case/' . $encodedId . '/link-admission', $linkPayload);
+        }
+
         if ($action === 'submit') {
             $missing = $this->validateWizardSubmitPayload($payload, $mode);
             if ($missing !== []) {
@@ -4096,6 +4126,8 @@ class NhcxWorkspace extends BaseController
                         $arr[$k] = $val;
                     }
                 };
+                $fill($target, 'ipd_admission_number', $hmisIpd['ipd_code']);
+                $fill($target, 'ipd_no', $hmisIpd['ipd_code']);
                 $fill($target, 'admission_date', $hmisIpd['admission_date']);
                 $fill($target, 'expected_time', $hmisIpd['expected_stay']);
                 $fill($target, 'room_type', $hmisIpd['room_type']);
@@ -4108,6 +4140,8 @@ class NhcxWorkspace extends BaseController
                     $target['bill_amount'] = $hmisIpd['bill_amount'];
                 }
                 if (isset($target['claim']) && is_array($target['claim'])) {
+                    $fill($target['claim'], 'ipd_admission_number', $hmisIpd['ipd_code']);
+                    $fill($target['claim'], 'ipd_no', $hmisIpd['ipd_code']);
                     $fill($target['claim'], 'admission_date', $hmisIpd['admission_date']);
                     $fill($target['claim'], 'room_type', $hmisIpd['room_type']);
                     $fill($target['claim'], 'discharge_date', $hmisIpd['discharge_date']);

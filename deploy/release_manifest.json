@@ -1,9 +1,10 @@
 {
-  "version": "26.12.17.7",
-  "released_at": "2026-12-17 13:22:00",
-  "summary": "Show non-blocking warning on NHCX Pre-Determination errors",
+  "version": "26.12.17.8",
+  "released_at": "2026-12-17 13:30:00",
+  "summary": "Auto-populate & link HMIS IPD Admission Number on NHCX Final Claim",
   "highlights": [
-    "Updated 'Check procedure set with payer' (Pre-Determination) error banner to a non-blocking warning noting that users can proceed directly to Pre-Auth, Enhancement, or Final Claim submission"
+    "Added IPD Admission Number input field in NHCX Final Claim Step 1, auto-populated from HMIS ipd_master (attachHmisIpdToSnapshot)",
+    "Automatically links IPD Admission Number on ABDM Bridge (/link-admission) when saving or submitting a Final Claim so 'Linked IPD Admission Number' readiness check passes"
   ],
   "run_migrations": false,
   "clear_cache": true
