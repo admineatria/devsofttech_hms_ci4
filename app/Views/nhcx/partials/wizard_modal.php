@@ -4155,10 +4155,18 @@ $nhcxCsrfHash            = csrf_hash();
                 showToast(res.message || ('Case #' + state.caseId + ' submitted successfully.'), 'success');
                 if (typeof window.NhcxWorkspaceReload === 'function') {
                     window.NhcxWorkspaceReload();
+                    [3500, 9000, 16000].forEach(function (ms) {
+                        setTimeout(function () {
+                            if (typeof window.NhcxWorkspaceReload === 'function') {
+                                window.NhcxWorkspaceReload();
+                            }
+                        }, ms);
+                    });
                 }
             } else {
-                setModalAlert(res.message || 'Draft saved successfully.', 'success');
-                showToast(res.message || 'Draft saved.', 'info');
+                var draftNote = (res.message || 'Draft saved locally.') + ' (Local draft only — NOT sent to NHCX yet. Go to Step 3 and click Submit to send to Payer.)';
+                setModalAlert(draftNote, 'info');
+                showToast('Saved locally as Draft (not yet sent to NHCX).', 'info');
                 if (typeof window.NhcxWorkspaceReload === 'function') {
                     window.NhcxWorkspaceReload();
                 }

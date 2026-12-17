@@ -339,6 +339,16 @@ $caseApiBaseUrl = base_url('nhcx/api/case');
             ? snap.clinical_flags.questionnaire
             : pickObj(sources, ['questionnaire', 'questionnaires']);
         var statusBadge = pickObj(sources, ['status_badge']);
+        var hdrClaimed = Number(pickVal(sources, ['claimed_amount', 'amount', 'total_amount']) || 0);
+        var hdrApproved = Number(pickVal(sources, ['approved_amount']) || 0);
+        var hdrPaid = Number(pickVal(sources, ['paid_amount']) || 0);
+        if (statusBadge && hdrClaimed > 0 && hdrApproved > 0 && (hdrClaimed - hdrApproved) > 0.01 && hdrPaid <= 0 && /approv/i.test(String(statusBadge.label || ''))) {
+            statusBadge = {
+                label: /pre-?auth/i.test(String(statusBadge.label || '')) ? 'Pre-Auth Partially Approved' : 'Partially Approved',
+                bg: '#fef3c7',
+                fg: '#92400e'
+            };
+        }
 
         var patientName = pickVal(sources, ['beneficiary_name', 'patient_name', 'name']) || ('Case #' + drawerState.caseId);
         var claimNo = pickVal(sources, ['claim_no', 'ref_no']);
@@ -856,7 +866,11 @@ $caseApiBaseUrl = base_url('nhcx/api/case');
         var currentStage = String(pickVal(sources, ['stage', 'current_stage']) || 'preauth').toLowerCase();
         var currentStatus = String(pickVal(sources, ['status', 'claim_status']) || '').toLowerCase();
         var isWaitingPayer = /submit|ack|review|pending|queued|sent|progress/.test(currentStatus) || /submit|review/.test(stLower);
+        var isClaimStage = (currentStage === 'claim' || currentStage === 'settlement' || currentStage === 'payment' || Boolean(snap.has_final_claim) || Boolean(snap.submission && snap.submission.id));
         var canWithdraw = !/settl|paid|withdraw|cancel|reject|discard/.test(currentStatus) && !/settl|paid|withdraw|cancel/.test(stLower);
+        var canCancelPreauth = !isClaimStage && canWithdraw;
+        var canReprocess = isClaimStage && /reject|approv|partial|decid/.test(currentStatus + ' ' + stLower);
+        var canReleaseBalance = isClaimStage && /approv|partial|settl|paid/.test(currentStatus + ' ' + stLower);
 
         html += '<div class="nhcx-drawer-section" id="nhcxDrawerExchangeSection">' +
             '<div class="nhcx-drawer-section-hdr">' +
@@ -871,12 +885,26 @@ $caseApiBaseUrl = base_url('nhcx/api/case');
                     '<button type="button" class="btn btn-sm btn-outline-success" id="nhcxBtnToggleClaimSearch" title="UC-10: Search Claim on NHCX"><i class="bi bi-search me-1"></i>Search Claim on NHCX</button>' +
                     '<button type="button" class="btn btn-sm btn-outline-dark ms-auto" id="nhcxBtnViewFhirBundles"><i class="bi bi-braces me-1"></i>View FHIR bundles</button>' +
                 '</div>' +
-                // UC-12 Task Actions Bar (only live NHCX-confirmed task actions — no local-only Withdraw)
+                // UC-12 Task Actions Bar (stage-aware, live NHCX-confirmed actions only)
                 '<div class="d-flex flex-wrap align-items-center gap-2 mb-2 pt-2 border-top">' +
                     '<span class="small fw-semibold text-muted me-1">Task Actions (UC-12):</span>' +
-                    (canWithdraw ? '<button type="button" class="btn btn-xs btn-outline-danger py-0 px-2" id="nhcxBtnCancelPreauth" style="font-size:11.5px;"><i class="bi bi-x-circle me-1"></i>Cancel Pre-Auth</button>' : '') +
-                    '<button type="button" class="btn btn-xs btn-outline-warning text-dark py-0 px-2" id="nhcxBtnReprocessClaim" style="font-size:11.5px;"><i class="bi bi-arrow-counterclockwise me-1"></i>Reprocess / Appeal Claim</button>' +
-                    '<button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2" id="nhcxBtnReleaseBalance" style="font-size:11.5px;"><i class="bi bi-unlock me-1"></i>Release Balance</button>' +
+                    '<button type="button" class="btn btn-xs btn-outline-danger py-0 px-2" id="nhcxBtnCancelPreauth" style="font-size:11.5px;"' + (canCancelPreauth ? '' : ' disabled title="Only available for active Pre-Authorisations before Final Claim is submitted"') + '><i class="bi bi-x-circle me-1"></i>Cancel Pre-Auth</button>' +
+                    '<button type="button" class="btn btn-xs btn-outline-warning text-dark py-0 px-2" id="nhcxBtnReprocessClaim" style="font-size:11.5px;"' + (canReprocess ? '' : ' disabled title="Available only after a Final Claim is rejected or decided by the payer"') + '><i class="bi bi-arrow-counterclockwise me-1"></i>Reprocess / Appeal Claim</button>' +
+                    '<button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2" id="nhcxBtnReleaseBalance" style="font-size:11.5px;"' + (canReleaseBalance ? '' : ' disabled title="Available only after a Final Claim is approved / partially approved"') + '><i class="bi bi-unlock me-1"></i>Release Balance</button>' +
+                '</div>' +
+                // UC-12 Collapsible Reprocess / Appeal Claim Panel
+                '<div id="nhcxReprocessPanel" class="d-none border border-warning-subtle rounded p-2 mb-2 bg-warning-subtle bg-opacity-25 small">' +
+                    '<div class="fw-bold text-warning-emphasis mb-2"><i class="bi bi-arrow-counterclockwise me-1"></i>Reprocess / Appeal Decided Claim (UC-12)</div>' +
+                    '<div class="row g-2 align-items-end">' +
+                        '<div class="col-md-10">' +
+                            '<label class="form-label small fw-semibold mb-1" for="nhcxReprocessNote">Appeal / Reprocess Justification <span class="text-danger">*</span></label>' +
+                            '<input type="text" class="form-control form-control-sm" id="nhcxReprocessNote" value="Additional clinical justification submitted for review" placeholder="Enter reason for appealing / reprocessing this claim...">' +
+                        '</div>' +
+                        '<div class="col-md-2 d-flex gap-1">' +
+                            '<button type="button" class="btn btn-sm btn-warning text-dark flex-grow-1" id="nhcxBtnConfirmReprocess"><i class="bi bi-send me-1"></i>Send</button>' +
+                            '<button type="button" class="btn btn-sm btn-outline-secondary" id="nhcxBtnCloseReprocess" title="Close">&times;</button>' +
+                        '</div>' +
+                    '</div>' +
                 '</div>' +
                 // UC-12 Collapsible Cancel Pre-Auth Panel (coded reason dropdown + note)
                 '<div id="nhcxCancelPreauthPanel" class="d-none border border-danger-subtle rounded p-2 mb-2 bg-danger-subtle bg-opacity-10 small">' +
@@ -1381,7 +1409,67 @@ $caseApiBaseUrl = base_url('nhcx/api/case');
             });
         }
 
-        bindSimplePostAction('nhcxBtnReprocessClaim', 'claim/reprocess', 'Enter justification to reprocess / appeal this Claim (UC-12):', 'Additional clinical justification submitted for review', 'Claim reprocess task sent over NHCX.');
+        // UC-12 Reprocess / Appeal Claim: Toggle inline panel with justification
+        var btnReprocess = document.getElementById('nhcxBtnReprocessClaim');
+        var reprocessPanel = document.getElementById('nhcxReprocessPanel');
+        var btnConfirmReprocess = document.getElementById('nhcxBtnConfirmReprocess');
+        var btnCloseReprocess = document.getElementById('nhcxBtnCloseReprocess');
+        if (btnReprocess && reprocessPanel) {
+            btnReprocess.addEventListener('click', function () {
+                reprocessPanel.classList.toggle('d-none');
+                if (cancelPanel) cancelPanel.classList.add('d-none');
+                var relP = document.getElementById('nhcxReleaseBalancePanel');
+                if (relP) relP.classList.add('d-none');
+            });
+        }
+        if (btnCloseReprocess && reprocessPanel) {
+            btnCloseReprocess.addEventListener('click', function () {
+                reprocessPanel.classList.add('d-none');
+            });
+        }
+        if (btnConfirmReprocess) {
+            btnConfirmReprocess.addEventListener('click', function () {
+                var reasonText = String((document.getElementById('nhcxReprocessNote') || {}).value || '').trim();
+                if (!reasonText) {
+                    showDrawerBoxFeedback('nhcxExchangeFeedback', 'warning', 'Please enter appeal / reprocess justification before sending.');
+                    return;
+                }
+                var orig = btnConfirmReprocess.innerHTML;
+                btnConfirmReprocess.disabled = true;
+                btnConfirmReprocess.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Sending...';
+                fetch(CASE_API_BASE + '/' + encodeURIComponent(caseId) + '/claim/reprocess', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                    credentials: 'same-origin',
+                    body: JSON.stringify({ reason: reasonText, remarks: reasonText })
+                })
+                .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, status: r.status, data: d }; }); })
+                .then(function (res) {
+                    var p = res.data || {};
+                    if (!res.ok || p.status === 'error') {
+                        showDrawerBoxFeedback('nhcxExchangeFeedback', 'danger', p.message || ('Reprocess failed (HTTP ' + res.status + ')'));
+                        return;
+                    }
+                    if (reprocessPanel) reprocessPanel.classList.add('d-none');
+                    var corr = (p.data && p.data.correlation_id) ? (' (Correlation ID: ' + p.data.correlation_id + ')') : (p.correlation_id ? (' (Correlation ID: ' + p.correlation_id + ')') : '');
+                    showDrawerBoxFeedback('nhcxExchangeFeedback', 'success', (p.message || 'Claim reprocess task sent over NHCX.') + corr);
+                    [1000, 4500, 10000].forEach(function (ms) {
+                        setTimeout(function () {
+                            loadCaseSnapshot(caseId);
+                            if (typeof window.refreshNhcxWorkspace === 'function') window.refreshNhcxWorkspace();
+                            else if (typeof window.NhcxWorkspaceReload === 'function') window.NhcxWorkspaceReload();
+                        }, ms);
+                    });
+                })
+                .catch(function () {
+                    showDrawerBoxFeedback('nhcxExchangeFeedback', 'danger', 'Network error while sending reprocess task.');
+                })
+                .finally(function () {
+                    btnConfirmReprocess.disabled = false;
+                    btnConfirmReprocess.innerHTML = orig;
+                });
+            });
+        }
 
         // UC-12 Balance Release: Toggle inline panel with numeric amount + note
         var btnReleaseBal = document.getElementById('nhcxBtnReleaseBalance');
