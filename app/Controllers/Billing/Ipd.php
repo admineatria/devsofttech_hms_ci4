@@ -583,12 +583,12 @@ class Ipd extends BaseController
         }
 
         $docSpecList = $this->db->query(
-            "select d.id, d.p_fname, group_concat(m.SpecName) as SpecName
+            "select d.id, d.p_fname, group_concat(distinct m.SpecName order by m.SpecName separator ', ') as SpecName
              from doctor_master d
-             join doc_spec s on d.id = s.doc_id
-             join med_spec m on s.med_spec_id = m.id
-             where d.active = 1
-             group by d.id
+             left join doc_spec s on d.id = s.doc_id
+             left join med_spec m on s.med_spec_id = m.id
+             where (d.active = 1 or d.active is null)
+             group by d.id, d.p_fname
              order by d.p_fname"
         )->getResult();
 

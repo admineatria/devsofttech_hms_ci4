@@ -339,11 +339,14 @@ class IpdBillingModel extends Model
     public function getIpdDoctorList(): array
     {
         return $this->db->table('doctor_master d')
-            ->select("d.id, d.p_fname, concat(d.p_fname,' [',group_concat(m.SpecName),']') as DocSpecName", false)
-            ->join('doc_spec s', 'd.id = s.doc_id', 'inner')
-            ->join('med_spec m', 's.med_spec_id = m.id', 'inner')
-            ->where('d.active', 1)
-            ->groupBy('d.id')
+            ->select("d.id, d.p_fname, IF(COUNT(m.SpecName) > 0, CONCAT(d.p_fname, ' [', GROUP_CONCAT(DISTINCT m.SpecName ORDER BY m.SpecName SEPARATOR ', '), ']'), d.p_fname) as DocSpecName", false)
+            ->join('doc_spec s', 'd.id = s.doc_id', 'left')
+            ->join('med_spec m', 's.med_spec_id = m.id', 'left')
+            ->groupStart()
+                ->where('d.active', 1)
+                ->orWhere('d.active IS NULL', null, false)
+            ->groupEnd()
+            ->groupBy(['d.id', 'd.p_fname'])
             ->orderBy('d.p_fname', 'ASC')
             ->get()
             ->getResult();

@@ -1,10 +1,9 @@
 {
-  "version": "26.12.17.2",
-  "released_at": "2026-12-17 00:30:00",
-  "summary": "Add Billing Item/Discount/Payment Audit Logs in HMIS & Mobile App",
+  "version": "26.12.17.3",
+  "released_at": "2026-12-17 12:19:00",
+  "summary": "Show all active doctors on IPD Admission & Panel doctor lists",
   "highlights": [
-    "Logged Invoice Item Add/Update/Delete, Discount updates, and Cash/Online Payments into clinical_audit_trail and sent category='log' push entries to the Approver's E-Atria HMS Notify mobile app",
-    "Added 'Approval & Edit Logs' tab inside Admin -> User Management -> Mobile App Notify showing both recent billing/grant edit trails (Old -> New) and full mobile approval history"
+    "Fixed IPD Admission registration and IPD Admission panel doctor lists so active doctors without a mapped specialty in doc_spec are still displayed cleanly"
   ],
   "run_migrations": false,
   "clear_cache": true
