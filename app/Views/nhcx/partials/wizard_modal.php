@@ -4073,6 +4073,31 @@ $nhcxCsrfHash            = csrf_hash();
                 setModalAlert('Cannot submit Pre-Authorization before completing ABDM M1 KYC verification.', 'danger');
                 return;
             }
+            if (state.mode === 'enhancement') {
+                var snapRef = state.snapshot || {};
+                var claimRef = (snapRef && snapRef.claim && typeof snapRef.claim === 'object') ? snapRef.claim : snapRef;
+                var preauthRef = (snapRef && snapRef.preauth && typeof snapRef.preauth === 'object') ? snapRef.preauth : {};
+                var approvedCap = Number(
+                    claimRef.preauth_approved_total ||
+                    preauthRef.approved_amount ||
+                    snapRef.preauth_approved_total ||
+                    snapRef.approved_amount ||
+                    0
+                );
+                var currentProcTotal = (state.procedures || []).reduce(function (acc, p) {
+                    return acc + (Number(p && p.amount) || 0);
+                }, 0);
+                if (approvedCap > 0 && currentProcTotal <= approvedCap + 0.001) {
+                    setModalAlert(
+                        'Pre-Auth Enhancement requires adding at least one new procedure/line item or increasing the total above the currently approved ₹' +
+                        approvedCap.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) +
+                        '. To submit a Final Claim for this amount instead, close this dialog and click "Raise Claim →".',
+                        'warning'
+                    );
+                    goToStep(2);
+                    return;
+                }
+            }
             if (state.mode === 'query_reply') {
                 var qAnsCheck = document.getElementById('nhcxQueryAnswerText') ? document.getElementById('nhcxQueryAnswerText').value.trim() : '';
                 if (!qAnsCheck) {
@@ -5134,6 +5159,17 @@ $nhcxCsrfHash            = csrf_hash();
             document.getElementById('nhcxWizardLoader').classList.add('d-none');
             document.getElementById('nhcxWizardContent').classList.remove('d-none');
             goToStep(1);
+            var snapObj = state.snapshot || {};
+            var lastPayerErr = String(
+                snapObj.latest_error ||
+                (snapObj.claim && snapObj.claim.error_message) ||
+                (snapObj.preauth && snapObj.preauth.error_message) ||
+                snapObj.error_message ||
+                ''
+            ).trim();
+            if (lastPayerErr) {
+                setModalAlert('Last Payer Response / Error: ' + lastPayerErr, 'warning');
+            }
         } catch (err) {
             document.getElementById('nhcxWizardLoader').classList.add('d-none');
             setModalAlert(err.message || 'Unable to load case snapshot.', 'danger');

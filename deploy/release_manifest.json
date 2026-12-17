@@ -1,9 +1,11 @@
 {
-  "version": "26.12.17.4",
-  "released_at": "2026-12-17 12:26:00",
-  "summary": "Fix Assigned Treating Doctors checkbox layout on IPD Admission modal",
+  "version": "26.12.17.5",
+  "released_at": "2026-12-17 13:00:00",
+  "summary": "NHCX Enhancement pre-submit guard, Payer error visibility & 1-click Raise Claim",
   "highlights": [
-    "Fixed overlapping checkboxes in Edit Admission Details -> Assigned Treating Doctors with clean responsive card alignment, full-name tooltips, and selected-state highlighting"
+    "Added direct 'Raise Claim ->' action button on Pre-Auth Approved cases in NHCX Workspace so users can immediately open Discharge & Final Claim (workflow 15)",
+    "Blocked Pre-Auth Enhancement submission unless total procedure amount exceeds the currently approved Pre-Auth amount (preventing silent payer rejection)",
+    "Surfaced payer rejection/error messages (error_message / latest_error) directly on NHCX Workspace rows and inside the Wizard modal"
   ],
   "run_migrations": false,
   "clear_cache": true

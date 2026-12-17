@@ -807,6 +807,12 @@ $csrfTokenName       = csrf_token();
         if (row && (row.delivery_error_flag || row.protocol_error || row.x_hcx_error_details)) {
             var errTitle = typeof row.error_details === 'string' ? row.error_details : (row.protocol_error || 'NHCX Delivery / Protocol Error');
             subMeta = '<div class="nhcx-age-meta text-danger fw-semibold" title="' + esc(errTitle) + '"><i class="bi bi-exclamation-octagon-fill me-1"></i>Delivery Error</div>' + subMeta;
+        } else if (row && (row.error_message || row.latest_error)) {
+            var rowErrMsg = String(row.error_message || row.latest_error || '').trim();
+            if (rowErrMsg) {
+                var shortErr = rowErrMsg.length > 52 ? (rowErrMsg.slice(0, 50) + '…') : rowErrMsg;
+                subMeta = '<div class="nhcx-age-meta text-danger fw-semibold" title="' + esc(rowErrMsg) + '"><i class="bi bi-exclamation-triangle-fill me-1"></i>' + esc(shortErr) + '</div>' + subMeta;
+            }
         }
         var rowCorr = row ? String(row.correlation_id || row.last_correlation_id || '').trim() : '';
         if (rowCorr) {
@@ -1022,6 +1028,16 @@ $csrfTokenName       = csrf_token();
                     ' data-target="' + esc(primary.target) + '"' +
                     ' data-mode="' + esc(primary.mode) + '">' +
                     esc(primary.label) +
+                    '</button>';
+            }
+
+            if (isPreauthApproved && (!primary || primary.mode !== 'claim') && caseId !== '') {
+                actionBtns +=
+                    '<button type="button" class="btn btn-sm btn-nhcx-teal text-nowrap nhcx-ws-primary-act"' +
+                    ' data-case-id="' + esc(caseId) + '"' +
+                    ' data-target="wizard"' +
+                    ' data-mode="claim" title="Enter Discharge Details & Submit Final Claim (workflow 15)">' +
+                    'Raise Claim →' +
                     '</button>';
             }
 
