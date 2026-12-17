@@ -1273,6 +1273,8 @@ $nhcxCsrfHash            = csrf_hash();
         } else if (options.json !== undefined) {
             headers['Content-Type'] = 'application/json';
             fetchOpts.body = JSON.stringify(options.json);
+        } else if (options.body !== undefined) {
+            fetchOpts.body = options.body;
         }
 
         var resp = await fetch(url, fetchOpts);
@@ -4937,8 +4939,7 @@ $nhcxCsrfHash            = csrf_hash();
         try {
             var data = await apiRequest(CASE_API_BASE + '/' + encodeURIComponent(state.caseId) + '/predetermination', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
+                json: {
                     room_type: roomType,
                     icd10_code: icdCode,
                     icd10_description: icdDesc,
@@ -4951,7 +4952,7 @@ $nhcxCsrfHash            = csrf_hash();
                         };
                     }),
                     total_amount: totalAmt
-                })
+                }
             });
 
             var st = String(data.predetermination_status || data.status || 'submitted');

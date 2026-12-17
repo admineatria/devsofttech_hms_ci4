@@ -1,11 +1,9 @@
 {
-  "version": "26.12.17.5",
-  "released_at": "2026-12-17 13:00:00",
-  "summary": "NHCX Enhancement pre-submit guard, Payer error visibility & 1-click Raise Claim",
+  "version": "26.12.17.6",
+  "released_at": "2026-12-17 13:07:00",
+  "summary": "Fix Check procedure set with payer (Pre-Determination) empty body bug",
   "highlights": [
-    "Added direct 'Raise Claim ->' action button on Pre-Auth Approved cases in NHCX Workspace so users can immediately open Discharge & Final Claim (workflow 15)",
-    "Blocked Pre-Auth Enhancement submission unless total procedure amount exceeds the currently approved Pre-Auth amount (preventing silent payer rejection)",
-    "Surfaced payer rejection/error messages (error_message / latest_error) directly on NHCX Workspace rows and inside the Wizard modal"
+    "Fixed apiRequest() and handleCheckPredetermination() in NHCX Wizard so selected procedures are properly sent as JSON instead of an empty request body"
   ],
   "run_migrations": false,
   "clear_cache": true
