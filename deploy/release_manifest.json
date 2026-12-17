@@ -1,11 +1,9 @@
 {
-  "version": "26.12.17.15",
-  "released_at": "2026-12-17 23:32:00",
-  "summary": "NHCX UI polish: stage-aware UC-12 panels, accurate Partially Approved badge, auto-refresh & Draft clarity",
+  "version": "26.12.17.16",
+  "released_at": "2026-12-17 23:42:00",
+  "summary": "Move NHCX / PMJAY Workspace link under Billing sidebar section",
   "highlights": [
-    "Made UC-12 Task Actions stage-aware (Cancel Pre-Auth, Reprocess / Appeal Claim, Release Balance) with tooltips and replaced the last browser prompt() on Reprocess with a clean inline panel",
-    "Aligned Case Details Drawer header badge to show 'Pre-Auth Partially Approved' / 'Partially Approved' when Approved < Claimed",
-    "Added automatic workspace polling (3.5s / 9s / 16s) after NHCX submissions and clarified 'Local draft only — NOT sent to NHCX yet' on Save Draft"
+    "Moved 'NHCX / PMJAY Workspace' menu item into the Billing sidebar section right below IPD Billing"
   ],
   "run_migrations": false,
   "clear_cache": true

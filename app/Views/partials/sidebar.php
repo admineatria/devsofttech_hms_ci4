@@ -226,15 +226,7 @@ if (! $canChargesSettings && $user && method_exists($user, 'inGroup')) {
             </a>
         </li>
     <?php } ?>
-    <?php if ($isNhcxEnabled && $canNhcxWorkspace) { ?>
-        <li class="nav-item">
-            <a class="nav-link collapsed d-flex align-items-center" href="javascript:load_form('<?= base_url('nhcx/workspace') ?>','NHCX / PMJAY Workspace');">
-                <i class="bi bi-file-earmark-medical"></i>
-                <span>NHCX / PMJAY Workspace</span>
-            </a>
-        </li>
-    <?php } ?>
-    <?php if ($canBilling) { ?>
+    <?php if ($canBilling || ($isNhcxEnabled && $canNhcxWorkspace)) { ?>
     <li class="nav-heading">Billing</li>
     <?php if ($canPatientList) { ?>
     <li class="nav-item">
@@ -265,6 +257,14 @@ if (! $canChargesSettings && $user && method_exists($user, 'inGroup')) {
         <a class="nav-link collapsed" href="javascript:load_form('<?= base_url('/billing/ipd') ?>','IPD List')">
             <i class="bi bi-hospital"></i>
             <span>IPD Billing</span>
+        </a>
+    </li>
+    <?php } ?>
+    <?php if ($isNhcxEnabled && $canNhcxWorkspace) { ?>
+    <li class="nav-item">
+        <a class="nav-link collapsed d-flex align-items-center" href="javascript:load_form('<?= base_url('nhcx/workspace') ?>','NHCX / PMJAY Workspace');">
+            <i class="bi bi-file-earmark-medical"></i>
+            <span>NHCX / PMJAY Workspace</span>
         </a>
     </li>
     <?php } ?>
