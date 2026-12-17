@@ -1,9 +1,9 @@
 {
-  "version": "26.12.17.11",
-  "released_at": "2026-12-17 17:45:00",
-  "summary": "Fix escapeHtml undefined JS error in NHCX Auth-Requirements & Pre-Determination",
+  "version": "26.12.17.12",
+  "released_at": "2026-12-17 19:15:00",
+  "summary": "Remove local-only Withdraw button so NHCX status only changes on NHCX confirmation",
   "highlights": [
-    "Replaced undefined escapeHtml() calls with esc() in NHCX Wizard Auth-Requirements and Pre-Determination result banners"
+    "Removed the redundant local-fallback 'Withdraw' button from NHCX Case Details Drawer (keeping only live NHCX-confirmed UC-12 actions: Cancel Pre-Auth, Reprocess / Appeal Claim, and Release Balance)"
   ],
   "run_migrations": false,
   "clear_cache": true

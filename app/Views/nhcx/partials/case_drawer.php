@@ -871,11 +871,10 @@ $caseApiBaseUrl = base_url('nhcx/api/case');
                     '<button type="button" class="btn btn-sm btn-outline-success" id="nhcxBtnToggleClaimSearch" title="UC-10: Search Claim on NHCX"><i class="bi bi-search me-1"></i>Search Claim on NHCX</button>' +
                     '<button type="button" class="btn btn-sm btn-outline-dark ms-auto" id="nhcxBtnViewFhirBundles"><i class="bi bi-braces me-1"></i>View FHIR bundles</button>' +
                 '</div>' +
-                // UC-12 Task Actions Bar
+                // UC-12 Task Actions Bar (only live NHCX-confirmed task actions — no local-only Withdraw)
                 '<div class="d-flex flex-wrap align-items-center gap-2 mb-2 pt-2 border-top">' +
                     '<span class="small fw-semibold text-muted me-1">Task Actions (UC-12):</span>' +
                     (canWithdraw ? '<button type="button" class="btn btn-xs btn-outline-danger py-0 px-2" id="nhcxBtnCancelPreauth" style="font-size:11.5px;"><i class="bi bi-x-circle me-1"></i>Cancel Pre-Auth</button>' : '') +
-                    (canWithdraw ? '<button type="button" class="btn btn-xs btn-outline-danger py-0 px-2" id="nhcxBtnWithdrawCase" style="font-size:11.5px;"><i class="bi bi-slash-circle me-1"></i>Withdraw</button>' : '') +
                     '<button type="button" class="btn btn-xs btn-outline-warning text-dark py-0 px-2" id="nhcxBtnReprocessClaim" style="font-size:11.5px;"><i class="bi bi-arrow-counterclockwise me-1"></i>Reprocess / Appeal Claim</button>' +
                     '<button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2" id="nhcxBtnReleaseBalance" style="font-size:11.5px;"><i class="bi bi-unlock me-1"></i>Release Balance</button>' +
                 '</div>' +
