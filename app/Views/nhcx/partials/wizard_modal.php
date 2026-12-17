@@ -4976,10 +4976,10 @@ $nhcxCsrfHash            = csrf_hash();
 
             var out = '<div class="border border-success-subtle bg-success-subtle bg-opacity-10 rounded p-2 small">' +
                 '<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-1">' +
-                    '<div class="fw-semibold text-success-emphasis"><i class="bi bi-check2-circle me-1"></i>' + escapeHtml(msg) + '</div>' +
+                    '<div class="fw-semibold text-success-emphasis"><i class="bi bi-check2-circle me-1"></i>' + esc(msg) + '</div>' +
                     '<div class="d-flex align-items-center gap-2">' +
-                        '<span class="badge bg-success-subtle text-success-emphasis border border-success-subtle">' + escapeHtml(st.toUpperCase()) + '</span>' +
-                        (corr ? '<code class="text-muted" style="font-size:11px;">' + escapeHtml(corr) + '</code>' : '') +
+                        '<span class="badge bg-success-subtle text-success-emphasis border border-success-subtle">' + esc(st.toUpperCase()) + '</span>' +
+                        (corr ? '<code class="text-muted" style="font-size:11px;">' + esc(corr) + '</code>' : '') +
                     '</div>' +
                 '</div>';
 
@@ -4994,12 +4994,12 @@ $nhcxCsrfHash            = csrf_hash();
                                 ? 'bg-danger-subtle text-danger-emphasis border border-danger-subtle'
                                 : 'bg-info-subtle text-info-emphasis border border-info-subtle');
                         return '<tr>' +
-                            '<td><code>' + escapeHtml(li.code || '—') + '</code></td>' +
-                            '<td class="fw-semibold">' + escapeHtml(li.name || '—') + '</td>' +
+                            '<td><code>' + esc(li.code || '—') + '</code></td>' +
+                            '<td class="fw-semibold">' + esc(li.name || '—') + '</td>' +
                             '<td class="text-end">₹' + Number(li.requested_amount || 0).toLocaleString('en-IN') + '</td>' +
                             '<td class="text-end fw-semibold text-success">₹' + Number(li.adjudicated_amount || 0).toLocaleString('en-IN') + '</td>' +
-                            '<td><span class="badge ' + bCls + '">' + escapeHtml(liSt) + '</span></td>' +
-                            '<td class="text-muted">' + escapeHtml(li.remarks || '—') + '</td>' +
+                            '<td><span class="badge ' + bCls + '">' + esc(liSt) + '</span></td>' +
+                            '<td class="text-muted">' + esc(li.remarks || '—') + '</td>' +
                         '</tr>';
                     }).join('') +
                     '</tbody></table></div>';
@@ -5019,7 +5019,7 @@ $nhcxCsrfHash            = csrf_hash();
                     '<div class="fw-semibold"><i class="bi bi-exclamation-triangle-fill me-1"></i>' +
                     (isSandbox1002
                         ? 'Pre-Determination is optional and currently unavailable for this participant on NHCX Sandbox (NHCX-1002).'
-                        : escapeHtml(errMsg)) +
+                        : esc(errMsg)) +
                     '</div>' +
                     '<div class="text-muted mt-1">This check is <strong>non-blocking</strong> — you can proceed directly to Pre-Auth, Enhancement, or Final Claim submission.</div>';
             }
@@ -5099,8 +5099,8 @@ $nhcxCsrfHash            = csrf_hash();
             var msg = String(data.message || 'Auth-requirements eligibility check sent to payer over NHCX.');
             if (resBox) {
                 resBox.className = 'alert alert-success py-2 px-3 small mt-2 mb-0';
-                resBox.innerHTML = '<i class="bi bi-shield-check me-1"></i><strong>Auth-Requirements Sent:</strong> ' + escapeHtml(msg) +
-                    (corr ? ' &middot; Correlation ID: <code>' + escapeHtml(corr) + '</code>' : '');
+                resBox.innerHTML = '<i class="bi bi-shield-check me-1"></i><strong>Auth-Requirements Sent:</strong> ' + esc(msg) +
+                    (corr ? ' &middot; Correlation ID: <code>' + esc(corr) + '</code>' : '');
             }
         } catch (err) {
             if (resBox) {

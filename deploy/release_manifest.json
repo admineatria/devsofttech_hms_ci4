@@ -1,10 +1,9 @@
 {
-  "version": "26.12.17.10",
-  "released_at": "2026-12-17 15:08:00",
-  "summary": "Inline dropdown UI for NHCX Cancel Pre-Auth & Balance Release + 45s Bridge timeout",
+  "version": "26.12.17.11",
+  "released_at": "2026-12-17 17:45:00",
+  "summary": "Fix escapeHtml undefined JS error in NHCX Auth-Requirements & Pre-Determination",
   "highlights": [
-    "Replaced browser prompt() with clean inline dropdown panels for Cancel Pre-Auth (7 coded NHCX reasons + Note) and Balance Release (Amount + Note) in Case Details Drawer",
-    "Increased HMS -> ABDM Bridge proxy timeout from 25s to 45s so slow NHCX Sandbox calls don't trigger false 'Unable to reach ABDM Bridge' timeouts"
+    "Replaced undefined escapeHtml() calls with esc() in NHCX Wizard Auth-Requirements and Pre-Determination result banners"
   ],
   "run_migrations": false,
   "clear_cache": true
