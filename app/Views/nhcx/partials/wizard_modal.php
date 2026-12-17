@@ -4997,9 +4997,17 @@ $nhcxCsrfHash            = csrf_hash();
                 resBox.innerHTML = out;
             }
         } catch (err) {
+            var errMsg = (err && err.message) ? String(err.message) : 'Unable to run procedure set pre-determination.';
             if (resBox) {
-                resBox.className = 'alert alert-danger py-2 px-3 small mt-2 mb-0';
-                resBox.textContent = (err && err.message) ? err.message : 'Unable to run procedure set pre-determination.';
+                resBox.className = 'alert alert-warning py-2 px-3 small mt-2 mb-0';
+                var isSandbox1002 = errMsg.indexOf('NHCX-1002') !== -1;
+                resBox.innerHTML =
+                    '<div class="fw-semibold"><i class="bi bi-exclamation-triangle-fill me-1"></i>' +
+                    (isSandbox1002
+                        ? 'Pre-Determination is optional and currently unavailable for this participant on NHCX Sandbox (NHCX-1002).'
+                        : escapeHtml(errMsg)) +
+                    '</div>' +
+                    '<div class="text-muted mt-1">This check is <strong>non-blocking</strong> — you can proceed directly to Pre-Auth, Enhancement, or Final Claim submission.</div>';
             }
         } finally {
             if (btn) {

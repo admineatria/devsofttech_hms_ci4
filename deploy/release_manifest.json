@@ -1,9 +1,9 @@
 {
-  "version": "26.12.17.6",
-  "released_at": "2026-12-17 13:07:00",
-  "summary": "Fix Check procedure set with payer (Pre-Determination) empty body bug",
+  "version": "26.12.17.7",
+  "released_at": "2026-12-17 13:22:00",
+  "summary": "Show non-blocking warning on NHCX Pre-Determination errors",
   "highlights": [
-    "Fixed apiRequest() and handleCheckPredetermination() in NHCX Wizard so selected procedures are properly sent as JSON instead of an empty request body"
+    "Updated 'Check procedure set with payer' (Pre-Determination) error banner to a non-blocking warning noting that users can proceed directly to Pre-Auth, Enhancement, or Final Claim submission"
   ],
   "run_migrations": false,
   "clear_cache": true
