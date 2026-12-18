@@ -64,10 +64,40 @@ upload_max_filesize = 50M
 post_max_size = 50M
 max_execution_time = 300
 max_input_vars = 5000
+pcre.backtrack_limit = 10000000
 date.timezone = Asia/Kolkata
 display_errors = Off
 expose_php = Off
 ```
+
+> **Important for PDF Generation (mPDF + Hospital Logos / Large Templates):**
+> - Ensure `php-gd` is installed and enabled (`php -m | grep -i gd` or `php83 -m | grep -i gd`).
+> - Set `pcre.backtrack_limit = 10000000` (10 million). Do **not** leave PHP's commented sample `;pcre.backtrack_limit=100000` uncommented as `100000`, otherwise mPDF will fail with `The HTML code size is larger than pcre.backtrack_limit`.
+> - Ensure `memory_limit` is at least `256M` (`512M` recommended for production).
+
+**Applying & Verifying `php.ini` on Multi-PHP / Production Servers:**
+- **RHEL / CentOS / AlmaLinux / Rocky (Remi PHP 8.3, e.g., alongside PHP 7.4):**
+  ```bash
+  # Find the active PHP 8.3 php.ini (typically /etc/opt/remi/php83/php.ini)
+  php83 --ini
+
+  # Update memory_limit and pcre.backtrack_limit
+  nano /etc/opt/remi/php83/php.ini
+
+  # Restart PHP-FPM and Apache, then verify
+  systemctl restart php83-php-fpm httpd
+  php83 -i | grep -E "pcre.backtrack_limit|memory_limit"
+  ```
+- **Ubuntu / Debian (PHP 8.3):**
+  ```bash
+  # Edit FPM and/or Apache php.ini
+  sudo nano /etc/php/8.3/fpm/php.ini
+  sudo nano /etc/php/8.3/apache2/php.ini
+
+  # Restart services, then verify
+  sudo systemctl restart php8.3-fpm apache2
+  php -i | grep -E "pcre.backtrack_limit|memory_limit"
+  ```
 
 ---
 
