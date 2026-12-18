@@ -1,11 +1,12 @@
 {
-  "version": "26.12.18.04",
-  "released_at": "2026-12-18 16:06:00",
-  "summary": "Fix mPDF pcre.backtrack_limit failure on large logos/images in Doctor Documents PDF",
+  "version": "26.12.18.05",
+  "released_at": "2026-12-18 18:05:00",
+  "summary": "Central Google Gemini AI Gateway (ai.e-atria.net) with automatic ABDM Bridge authentication",
   "highlights": [
-    "Pass local filesystem paths for hospital logos and doctor signatures to mPDF instead of huge base64 data URIs",
-    "Extract any inline base64 data:image URIs in document/header HTML into mPDF imageVars without regex backtracking",
-    "Raise pcre.backtrack_limit and chunk oversized HTML payloads safely in DoctorDocument PDF generation"
+    "Added centralized AiGatewayService pointing to https://ai.e-atria.net by default and authenticating automatically via the hospital's existing ABDM Bridge token",
+    "Redesigned Admin AI Settings with auto-configured gateway status, optional server URL override, live ABDM auth test, and 24-hour usage tracking",
+    "Migrated Pathology OCR & lab extraction, Radiology AI reporting & DICOM preview, OPD document scan OCR, OPD clinical drafts, advice translation, and Voice STT to the central Gemini gateway",
+    "Removed all hardcoded legacy 139.59.13.39:8000 endpoints so client HMS servers upgrade seamlessly without manual reconfiguration"
   ],
   "run_migrations": false,
   "clear_cache": true

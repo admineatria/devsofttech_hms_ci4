@@ -14666,6 +14666,14 @@ Input: " . $text;
             return null;
         }
 
+        // 1. Primary: Central E-Atria AI Gateway (ABDM Bridge authenticated)
+        $gateway = new \App\Libraries\AiGatewayService($this->db);
+        $gatewayText = $gateway->clinicalDraft($prompt, max(256, $maxOutputTokens));
+        if ($gatewayText !== null && $gatewayText !== '') {
+            $this->lastAiProvider = 'google-gemini-gateway';
+            return $gatewayText;
+        }
+
         $apiKey = trim($this->readAiSettingValue([
             'GEMINI_API_KEY',
             'DIAGNOSIS_AI_GEMINI_API_KEY',
@@ -14779,35 +14787,7 @@ Input: " . $text;
 
     private function resolveAiServerBaseUrl(): string
     {
-        $base = rtrim($this->readAiSettingValue(['DIAGNOSIS_AI_SERVER_URL']), '/');
-        if ($base !== '') {
-            return $base;
-        }
-
-        $candidates = [
-            trim($this->readAiSettingValue(['DIAGNOSIS_AI_PARSE_ENDPOINT'])),
-            trim($this->readAiSettingValue(['DIAGNOSIS_AI_OCR_ENDPOINT'])),
-        ];
-
-        foreach ($candidates as $url) {
-            if ($url === '') {
-                continue;
-            }
-
-            $parts = @parse_url($url);
-            if (! is_array($parts) || empty($parts['scheme']) || empty($parts['host'])) {
-                continue;
-            }
-
-            $base = (string) $parts['scheme'] . '://' . (string) $parts['host'];
-            if (! empty($parts['port'])) {
-                $base .= ':' . (int) $parts['port'];
-            }
-
-            return rtrim($base, '/');
-        }
-
-        return '';
+        return (new \App\Libraries\AiGatewayService($this->db))->getBaseUrl();
     }
 
     /**
@@ -14815,103 +14795,24 @@ Input: " . $text;
      */
     private function resolveAiServerBaseCandidates(): array
     {
-        $bases = [];
-
-        $direct = trim($this->resolveAiServerBaseUrl());
-        if ($direct !== '') {
-            $bases[] = rtrim($direct, '/');
-        }
-
-        $derivedFromEndpoint = [
-            trim($this->readAiSettingValue(['DIAGNOSIS_AI_PARSE_ENDPOINT'])),
-            trim($this->readAiSettingValue(['DIAGNOSIS_AI_OCR_ENDPOINT'])),
-        ];
-
-        foreach ($derivedFromEndpoint as $endpointUrl) {
-            if ($endpointUrl === '') {
-                continue;
-            }
-
-            $parts = @parse_url($endpointUrl);
-            if (! is_array($parts) || empty($parts['scheme']) || empty($parts['host'])) {
-                continue;
-            }
-
-            $origin = (string) $parts['scheme'] . '://' . (string) $parts['host'];
-            if (! empty($parts['port'])) {
-                $origin .= ':' . (int) $parts['port'];
-            }
-            $origin = rtrim($origin, '/');
-            $bases[] = $origin;
-
-            $path = trim((string) ($parts['path'] ?? ''));
-            if ($path !== '' && $path !== '/') {
-                $dirPath = trim((string) dirname($path));
-                if ($dirPath !== '' && $dirPath !== '.') {
-                    $dirPath = '/' . trim($dirPath, '/');
-                    $bases[] = $origin . $dirPath;
-
-                    $segments = array_values(array_filter(explode('/', trim($dirPath, '/')), static fn($x) => $x !== ''));
-                    if (count($segments) > 1) {
-                        $running = '';
-                        foreach ($segments as $index => $segment) {
-                            if ($index >= count($segments) - 1) {
-                                break;
-                            }
-                            $running .= '/' . $segment;
-                            $bases[] = $origin . $running;
-                        }
-                    }
-                }
-            }
-        }
-
-        $bases[] = 'http://139.59.13.39:8000';
-
-        return array_values(array_unique(array_filter(array_map(static fn($v) => rtrim((string) $v, '/'), $bases))));
+        return [$this->resolveAiServerBaseUrl()];
     }
 
     private function translateAdviceWithAiServer(string $sourceText, string $targetLang): string
     {
-        $base = $this->resolveAiServerBaseUrl();
-        if ($base === '') {
+        $gateway = new \App\Libraries\AiGatewayService($this->db);
+        $res = $gateway->translateText($sourceText, $targetLang);
+        if (! ($res['ok'] ?? false)) {
             return '';
         }
 
-        $token = trim($this->readAiSettingValue(['DIAGNOSIS_AI_PARSE_TOKEN']));
-
-        try {
-            $options = [
-                'timeout' => 20,
-                'http_errors' => false,
-            ];
-            if (defined('ENVIRONMENT') && in_array((string) ENVIRONMENT, ['development', 'testing'], true)) {
-                $options['verify'] = false;
-            }
-
-            $headers = ['Accept' => 'application/json'];
-            if ($token !== '') {
-                $headers['Authorization'] = 'Bearer ' . $token;
-            }
-
-            $client = service('curlrequest', $options);
-            $url = $base . '/translate?text=' . rawurlencode($sourceText) . '&target_lang=' . rawurlencode($targetLang);
-            $response = $client->get($url, ['headers' => $headers]);
-            if ($response->getStatusCode() < 200 || $response->getStatusCode() >= 300) {
-                return '';
-            }
-
-            $decoded = json_decode((string) $response->getBody(), true);
-            $translated = trim((string) ($decoded['translated_text'] ?? ''));
-            if ($translated === '') {
-                return '';
-            }
-
-            $this->lastAiProvider = 'ai-server';
-            return $translated;
-        } catch (\Throwable $e) {
+        $translated = trim((string) ($res['data']['translated_text'] ?? ''));
+        if ($translated === '') {
             return '';
         }
+
+        $this->lastAiProvider = 'google-gemini-gateway';
+        return $translated;
     }
 
     /**

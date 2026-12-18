@@ -4505,55 +4505,13 @@ class Diagnosis extends BaseController
 
     private function extractTextWithAiServerOcr(string $absolutePath): string
     {
-        $endpoint = rtrim($this->readSetting('DIAGNOSIS_AI_OCR_ENDPOINT'), '/');
-        if ($endpoint === '') {
-            return '';
-        }
-
         $mime = $this->detectMimeType($absolutePath);
-        if (! str_starts_with($mime, 'image/')) {
+        if (! str_starts_with($mime, 'image/') && $mime !== 'application/pdf') {
             return '';
         }
 
-        try {
-            $client = service('curlrequest', $this->httpOptions());
-            $headers = [
-                'Accept' => 'application/json',
-            ];
-
-            $token = trim($this->readSetting('DIAGNOSIS_AI_PARSE_TOKEN'));
-            if ($token !== '') {
-                $headers['Authorization'] = 'Bearer ' . $token;
-            }
-
-            $curlFile = new \CURLFile($absolutePath, $mime, basename($absolutePath));
-            $response = $client->post($endpoint, [
-                'headers' => $headers,
-                'multipart' => [
-                    'file' => $curlFile,
-                ],
-            ]);
-
-            if ($response->getStatusCode() < 200 || $response->getStatusCode() >= 300) {
-                return '';
-            }
-
-            $decoded = json_decode((string) $response->getBody(), true);
-            if (! is_array($decoded)) {
-                return '';
-            }
-
-            foreach (['ocr_text', 'text', 'extracted_text'] as $key) {
-                $value = trim((string) ($decoded[$key] ?? ''));
-                if ($value !== '') {
-                    return $value;
-                }
-            }
-        } catch (\Throwable $e) {
-            return '';
-        }
-
-        return '';
+        $gateway = new \App\Libraries\AiGatewayService($this->db);
+        return $gateway->ocrFile($absolutePath, $mime);
     }
 
 
@@ -4581,87 +4539,18 @@ class Diagnosis extends BaseController
      */
     private function callAiServerDiagnosis(string $studyName, string $filePath, string $mime = 'image/jpeg', string $patientName = 'Unknown', int $patientAge = 0, string $patientGender = 'Unknown'): array
     {
-        $base = $this->resolveAiServerBaseUrl();
-        if ($base === '') {
-            return [
-                'error' => 'AI server URL is missing. Configure DIAGNOSIS_AI_SERVER_URL or set parse/OCR endpoint in AI Settings.',
-            ];
-        }
+        $gateway = new \App\Libraries\AiGatewayService($this->db);
+        $customPrompt = trim($this->readSetting('DIAGNOSIS_AI_IMAGING_PROMPT'));
 
-        if (! is_file($filePath)) {
-            return [
-                'error' => 'Image file not found: ' . basename($filePath),
-            ];
-        }
-
-        $isDicom = $this->isDicomMimeOrExtension($mime, strtolower(pathinfo($filePath, PATHINFO_EXTENSION)));
-        if ($isDicom) {
-            $ext = 'dcm';
-        } else {
-            $ext = str_contains($mime, 'png') ? 'png' : (str_contains($mime, 'webp') ? 'webp' : 'jpg');
-        }
-        $token = trim($this->readSetting('DIAGNOSIS_AI_PARSE_TOKEN'));
-        $headers = ['Accept' => 'application/json'];
-        if ($token !== '') {
-            $headers['Authorization'] = 'Bearer ' . $token;
-        }
-
-        $url = $base . '/diagnosis';
-        $prompt = $this->buildImagingDiagnosisPrompt($studyName);
-        $attempts = $this->aiMaxRetries();
-        $lastError = 'AI server diagnosis request failed.';
-
-        for ($attempt = 1; $attempt <= $attempts; $attempt++) {
-            try {
-                $client = service('curlrequest', $this->httpOptions());
-                $uploadMime = $isDicom ? 'application/dicom' : $mime;
-                $curlFile = new \CURLFile($filePath, $uploadMime, 'study.' . $ext);
-                $response = $client->post($url, [
-                    'headers' => $headers,
-                    'multipart' => [
-                        'file'               => $curlFile,
-                        'patient_name'       => $patientName !== '' ? $patientName : 'Unknown',
-                        'patient_age'        => (string) max(0, $patientAge),
-                        'patient_gender'     => $patientGender !== '' ? $patientGender : 'Unknown',
-                        'clinical_indication' => $studyName !== '' ? $studyName : 'Imaging study',
-                        'report_prompt'      => $prompt,
-                    ],
-                ]);
-
-                $status = $response->getStatusCode();
-                $body = (string) $response->getBody();
-                if ($status < 200 || $status >= 300) {
-                    $lastError = 'AI server HTTP ' . $status . ': ' . mb_substr($body, 0, 180);
-                    continue;
-                }
-
-                $decoded = json_decode($body, true);
-                if (! is_array($decoded)) {
-                    $lastError = 'AI server returned non-JSON response.';
-                    continue;
-                }
-
-                $report = $decoded['diagnosis_report'] ?? null;
-                if (! is_array($report)) {
-                    $lastError = trim((string) ($decoded['detail'] ?? 'AI server response missing diagnosis_report.'));
-                    continue;
-                }
-
-                return [
-                    'provider' => 'ai-server',
-                    'model' => 'python-fastapi',
-                    'report' => $report,
-                    'raw' => $decoded,
-                    'error' => '',
-                ];
-            } catch (\Throwable $e) {
-                $lastError = $e->getMessage() !== '' ? $e->getMessage() : 'AI server request timeout/error.';
-            }
-        }
-
-        return [
-            'error' => $lastError,
-        ];
+        return $gateway->radiologyDiagnosis(
+            $studyName,
+            $filePath,
+            $mime,
+            $patientName,
+            $patientAge,
+            $patientGender,
+            $customPrompt
+        );
     }
 
     private function buildImagingDiagnosisPrompt(string $studyName): string
@@ -4687,35 +4576,7 @@ class Diagnosis extends BaseController
 
     private function resolveAiServerBaseUrl(): string
     {
-        $base = rtrim($this->readSetting('DIAGNOSIS_AI_SERVER_URL'), '/');
-        if ($base !== '') {
-            return $base;
-        }
-
-        $candidateUrls = [
-            trim((string) $this->readSetting('DIAGNOSIS_AI_PARSE_ENDPOINT')),
-            trim((string) $this->readSetting('DIAGNOSIS_AI_OCR_ENDPOINT')),
-        ];
-
-        foreach ($candidateUrls as $url) {
-            if ($url === '') {
-                continue;
-            }
-
-            $parts = @parse_url($url);
-            if (! is_array($parts) || empty($parts['scheme']) || empty($parts['host'])) {
-                continue;
-            }
-
-            $base = (string) $parts['scheme'] . '://' . (string) $parts['host'];
-            if (! empty($parts['port'])) {
-                $base .= ':' . (int) $parts['port'];
-            }
-
-            return rtrim($base, '/');
-        }
-
-        return '';
+        return (new \App\Libraries\AiGatewayService($this->db))->getBaseUrl();
     }
 
     /**
@@ -4723,75 +4584,8 @@ class Diagnosis extends BaseController
      */
     private function parseLabValuesWithExternalService(string $ocrText, string $panelName): array
     {
-        $endpoint = rtrim($this->readSetting('DIAGNOSIS_AI_PARSE_ENDPOINT'), '/');
-        if ($endpoint === '') {
-            return [
-                'provider' => 'external',
-                'model' => '',
-                'values' => [],
-                'raw' => [],
-                'error' => '',
-            ];
-        }
-
-        $token = trim($this->readSetting('DIAGNOSIS_AI_PARSE_TOKEN'));
-        $headers = [
-            'Content-Type' => 'application/json',
-            'Accept' => 'application/json',
-        ];
-        if ($token !== '') {
-            $headers['Authorization'] = 'Bearer ' . $token;
-        }
-
-        $attempts = $this->aiMaxRetries();
-        $lastError = 'External AI service request failed.';
-
-        for ($attempt = 1; $attempt <= $attempts; $attempt++) {
-            try {
-                $client = service('curlrequest', $this->httpOptions());
-                $response = $client->post($endpoint, [
-                    'headers' => $headers,
-                    'json' => [
-                        'ocr_text' => mb_substr($ocrText, 0, 20000),
-                        'panel_name' => $panelName,
-                    ],
-                ]);
-
-                if ($response->getStatusCode() >= 200 && $response->getStatusCode() < 300) {
-                    $decoded = json_decode((string) $response->getBody(), true);
-                    if (! is_array($decoded)) {
-                        $lastError = 'External AI response is not valid JSON.';
-                        continue;
-                    }
-
-                    $values = $decoded['values'] ?? null;
-                    if (! is_array($values)) {
-                        $lastError = trim((string) ($decoded['error'] ?? 'External AI response missing values array.'));
-                        continue;
-                    }
-
-                    return [
-                        'provider' => (string) ($decoded['provider'] ?? 'external'),
-                        'model' => (string) ($decoded['model'] ?? 'external-ai'),
-                        'values' => $values,
-                        'raw' => $decoded,
-                        'error' => '',
-                    ];
-                }
-
-                $lastError = 'External AI HTTP ' . $response->getStatusCode();
-            } catch (\Throwable $e) {
-                $lastError = $e->getMessage() !== '' ? $e->getMessage() : 'External AI request timeout/error.';
-            }
-        }
-
-        return [
-            'provider' => 'external',
-            'model' => '',
-            'values' => [],
-            'raw' => [],
-            'error' => $lastError,
-        ];
+        $gateway = new \App\Libraries\AiGatewayService($this->db);
+        return $gateway->parseLabValues($ocrText, $panelName);
     }
 
     /**
@@ -4912,66 +4706,8 @@ class Diagnosis extends BaseController
      */
     private function callAiServerDicomPreview(string $filePath, string $mime = 'application/dicom'): array
     {
-        $base = $this->resolveAiServerBaseUrl();
-        if ($base === '') {
-            return [
-                'error' => 'AI server URL is missing for DICOM preview.',
-            ];
-        }
-
-        if (! is_file($filePath)) {
-            return [
-                'error' => 'DICOM file not found on server.',
-            ];
-        }
-
-        $token = trim($this->readSetting('DIAGNOSIS_AI_PARSE_TOKEN'));
-        $headers = ['Accept' => 'image/*'];
-        if ($token !== '') {
-            $headers['Authorization'] = 'Bearer ' . $token;
-        }
-
-        $url = $base . '/dicom-preview';
-        $attempts = $this->aiMaxRetries();
-        $lastError = 'DICOM preview request failed.';
-
-        for ($attempt = 1; $attempt <= $attempts; $attempt++) {
-            try {
-                $client = service('curlrequest', $this->httpOptions());
-                $curlFile = new \CURLFile($filePath, 'application/dicom', basename($filePath));
-                $response = $client->post($url, [
-                    'headers' => $headers,
-                    'multipart' => [
-                        'file' => $curlFile,
-                    ],
-                ]);
-
-                $status = $response->getStatusCode();
-                $body = (string) $response->getBody();
-                if ($status < 200 || $status >= 300) {
-                    $lastError = 'AI server HTTP ' . $status . ': ' . mb_substr($body, 0, 180);
-                    continue;
-                }
-
-                $contentType = strtolower(trim((string) $response->getHeaderLine('Content-Type')));
-                if (! str_starts_with($contentType, 'image/')) {
-                    $lastError = 'AI server did not return image data for DICOM preview.';
-                    continue;
-                }
-
-                return [
-                    'bytes' => $body,
-                    'mime' => $contentType,
-                    'error' => '',
-                ];
-            } catch (\Throwable $e) {
-                $lastError = $e->getMessage() !== '' ? $e->getMessage() : 'DICOM preview service timeout/error.';
-            }
-        }
-
-        return [
-            'error' => $lastError,
-        ];
+        unset($mime);
+        return (new \App\Libraries\AiGatewayService($this->db))->dicomPreview($filePath);
     }
 
     public function selectLabRadiology($invoiceId, $labType)

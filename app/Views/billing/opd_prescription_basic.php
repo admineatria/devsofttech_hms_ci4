@@ -1853,10 +1853,9 @@
     var medicalMicMode = 'off';
     var medicalSpeechRecognition = null;
     var medicalBrowserSttActive = false;
-    // Use server-side proxy when page is HTTPS (avoids mixed-content block)
-    var _onHttps = (window.location.protocol === 'https:');
-    var complaintsSttServerHealthUrl    = _onHttps ? '<?= base_url('stt-proxy/health') ?>' : 'http://139.59.13.39:8000/health';
-    var complaintsSttServerTranscribeUrl = _onHttps ? '<?= base_url('stt-proxy') ?>'        : 'http://139.59.13.39:8000/stt/transcribe';
+    // Always route STT through server-side proxy so HMS attaches ABDM Bridge auth securely
+    var complaintsSttServerHealthUrl    = '<?= base_url('stt-proxy/health') ?>';
+    var complaintsSttServerTranscribeUrl = '<?= base_url('stt-proxy') ?>';
     var speechModePreferenceKey = 'opd_speech_mode_preference';
     var speechModePreference = (localStorage.getItem(speechModePreferenceKey) || 'browser').toString();
     var draftKey = 'opd_rx_draft_' + ($('#opd_id').val() || '0');

@@ -975,48 +975,24 @@ class Home extends BaseController
         $lang    = (string) ($this->request->getPost('lang') ?? 'en-IN');
         $context = (string) ($this->request->getPost('medical_context') ?? '');
 
-        $sttUrl = 'http://139.59.13.39:8000/stt/transcribe';
-
         $tmpPath = $file->getTempName();
         $mime    = $file->getMimeType() ?: 'audio/webm';
         $name    = $file->getName() ?: 'audio.webm';
 
-        $ch = curl_init($sttUrl);
-        curl_setopt_array($ch, [
-            CURLOPT_POST           => true,
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT        => 30,
-            CURLOPT_POSTFIELDS     => [
-                'audio'           => new \CURLFile($tmpPath, $mime, $name),
-                'lang'            => $lang,
-                'medical_context' => $context,
-            ],
-        ]);
-
-        $body = curl_exec($ch);
-        $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        $curlErr  = curl_error($ch);
-        curl_close($ch);
-
-        if ($body === false || $curlErr !== '') {
-            return $this->response->setStatusCode(502)
-                ->setJSON(['error' => 'STT server unreachable', 'detail' => $curlErr]);
+        $gateway = new \App\Libraries\AiGatewayService($this->db);
+        $res = $gateway->transcribeAudio($tmpPath, $mime, $name, $lang, $context);
+        if (! ($res['ok'] ?? false)) {
+            $status = (int) ($res['status'] ?? 502);
+            return $this->response->setStatusCode($status >= 400 ? $status : 502)
+                ->setJSON(['error' => (string) ($res['error'] ?? 'STT gateway error')]);
         }
 
-        $decoded = json_decode((string) $body, true);
-        if ($decoded === null) {
-            return $this->response->setStatusCode(502)
-                ->setJSON(['error' => 'Invalid response from STT server']);
-        }
-
-        return $this->response->setStatusCode($httpCode > 0 ? $httpCode : 200)
-            ->setContentType('application/json')
-            ->setBody($body);
+        return $this->response->setStatusCode(200)
+            ->setJSON($res['data'] ?? ['ok' => true, 'text' => '']);
     }
 
     /**
-     * Proxy health check — pings the STT server and returns its status.
-     * Lets the browser check availability over HTTPS without mixed-content issues.
+     * Proxy health check — pings the Central AI Gateway and returns its status.
      */
     public function sttProxyHealth()
     {
@@ -1025,17 +1001,9 @@ class Home extends BaseController
             return $this->response->setStatusCode(401)->setJSON(['ok' => false]);
         }
 
-        $ch = curl_init('http://139.59.13.39:8000/health');
-        curl_setopt_array($ch, [
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT        => 4,
-            CURLOPT_NOBODY         => false,
-        ]);
-        $body     = curl_exec($ch);
-        $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
-
-        $ok = ($body !== false && $httpCode >= 200 && $httpCode < 300);
+        $gateway = new \App\Libraries\AiGatewayService($this->db);
+        $health = $gateway->health();
+        $ok = (bool) ($health['ok'] ?? false) && $gateway->getAuthToken() !== '';
         return $this->response->setStatusCode(200)->setJSON(['ok' => $ok]);
     }
 

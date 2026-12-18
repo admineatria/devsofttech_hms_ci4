@@ -7998,19 +7998,18 @@ class Opd extends BaseController
      */
     private function getScanAiReadiness(): array
     {
-        $base = $this->resolveAiServerBaseUrlForScan();
-        $aiServer = $base !== '';
-
-        $ocrEndpoint = rtrim($this->readScanAiSettingValue([], ['DIAGNOSIS_AI_OCR_ENDPOINT']), '/');
-        $ocrReady = $ocrEndpoint !== '';
+        $gateway = new \App\Libraries\AiGatewayService($this->db);
+        $base = $gateway->getBaseUrl();
+        $hasToken = $gateway->getAuthToken() !== '';
+        $ready = $base !== '' && $hasToken;
 
         $parts = [];
-        $parts[] = 'AIServer=' . ($aiServer ? 'set' : 'missing base URL');
-        $parts[] = 'OCR=' . ($ocrReady ? 'set' : 'missing endpoint');
+        $parts[] = 'AIGateway=' . ($base !== '' ? $base : 'missing');
+        $parts[] = 'ABDMAuth=' . ($hasToken ? 'active' : 'missing token');
 
         return [
-            'ai_server' => $aiServer,
-            'ocr_server' => $ocrReady,
+            'ai_server' => $ready,
+            'ocr_server' => $ready,
             'summary' => implode(', ', $parts),
         ];
     }
@@ -8031,87 +8030,19 @@ class Opd extends BaseController
 
     private function extractTextWithAzureDocumentIntelligence(string $filePath): string
     {
-        $endpoint = rtrim($this->readScanAiSettingValue([], ['DIAGNOSIS_AI_OCR_ENDPOINT']), '/');
-        $token = trim($this->readScanAiSettingValue([], ['DIAGNOSIS_AI_PARSE_TOKEN']));
-
-        if ($endpoint === '' || !is_file($filePath)) {
-            $this->addScanAiDebug('ai server OCR skipped: endpoint/file missing');
+        if (! is_file($filePath)) {
+            $this->addScanAiDebug('ai gateway OCR skipped: file missing');
             return '';
         }
 
-        try {
-            $headers = ['Accept' => 'application/json'];
-            if ($token !== '') {
-                $headers['Authorization'] = 'Bearer ' . $token;
-            }
-
-            $client = service('curlrequest', $this->buildAzureCurlOptions($endpoint, 40, false));
-            $mime = $this->guessMimeTypeFromPath($filePath);
-            if (! str_starts_with($mime, 'image/')) {
-                return '';
-            }
-
-            $curlFile = new \CURLFile($filePath, $mime, basename($filePath));
-            $response = $client->post($endpoint, [
-                'headers' => $headers,
-                'multipart' => [
-                    'file' => $curlFile,
-                ],
-            ]);
-
-            if ($response->getStatusCode() < 200 || $response->getStatusCode() >= 300) {
-                return '';
-            }
-
-            $decoded = json_decode((string) $response->getBody(), true);
-            if (! is_array($decoded)) {
-                return '';
-            }
-
-            foreach (['ocr_text', 'text', 'extracted_text'] as $key) {
-                $text = trim((string) ($decoded[$key] ?? ''));
-                if ($text !== '') {
-                    return $text;
-                }
-            }
-        } catch (\Throwable $e) {
-            return '';
-        }
-
-        return '';
+        $mime = $this->guessMimeTypeFromPath($filePath);
+        $gateway = new \App\Libraries\AiGatewayService($this->db);
+        return $gateway->ocrFile($filePath, $mime);
     }
 
     private function resolveAiServerBaseUrlForScan(): string
     {
-        $base = rtrim($this->readScanAiSettingValue([], ['DIAGNOSIS_AI_SERVER_URL']), '/');
-        if ($base !== '') {
-            return $base;
-        }
-
-        $candidates = [
-            trim($this->readScanAiSettingValue([], ['DIAGNOSIS_AI_PARSE_ENDPOINT'])),
-            trim($this->readScanAiSettingValue([], ['DIAGNOSIS_AI_OCR_ENDPOINT'])),
-        ];
-
-        foreach ($candidates as $url) {
-            if ($url === '') {
-                continue;
-            }
-
-            $parts = @parse_url($url);
-            if (! is_array($parts) || empty($parts['scheme']) || empty($parts['host'])) {
-                continue;
-            }
-
-            $base = (string) $parts['scheme'] . '://' . (string) $parts['host'];
-            if (! empty($parts['port'])) {
-                $base .= ':' . (int) $parts['port'];
-            }
-
-            return rtrim($base, '/');
-        }
-
-        return '';
+        return (new \App\Libraries\AiGatewayService($this->db))->getBaseUrl();
     }
 
     private function extractTextFromDocIntelPayload(array $payload): string

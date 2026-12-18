@@ -206,3 +206,6 @@ dev/
 /SYSTEM_OPS_TEST.md
 /WASA_SECURITY_*.md
 /WORKLOG_*.md
+
+# Private AI Gateway backend (kept outside HMS repo)
+/ai-gateway/

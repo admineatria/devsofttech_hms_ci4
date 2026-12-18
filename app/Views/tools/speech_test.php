@@ -292,8 +292,8 @@
         const langEl = document.getElementById('speech-lang');
         const medicalContextEl = document.getElementById('medical-context');
 
-        const SERVER_TRANSCRIBE_URL = 'http://139.59.13.39:8000/stt/transcribe';
-        const SERVER_HEALTH_URL = 'http://139.59.13.39:8000/health';
+        const SERVER_TRANSCRIBE_URL = '<?= base_url('stt-proxy') ?>';
+        const SERVER_HEALTH_URL = '<?= base_url('stt-proxy/health') ?>';
         const SERVER_TIMEOUT_MS = 4000;
 
         const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
