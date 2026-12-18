@@ -35,10 +35,7 @@ class CreateNabhImsCoreTables extends Migration
 
         // 2. IMS.4b — Add optional amendment reason to clinical_audit_trail
         if ($this->db->tableExists('clinical_audit_trail')) {
-            $fields = $this->db->getFieldNames('clinical_audit_trail');
-            if (! in_array('reason', $fields, true)) {
-                $this->db->query("ALTER TABLE `clinical_audit_trail` ADD COLUMN `reason` VARCHAR(255) NULL DEFAULT NULL AFTER `action_at`");
-            }
+            $this->ensureClinicalAuditTrailReasonColumn();
         }
 
         // 3. IMS.2b — Missing Sheet Notes for hybrid physical/digital records
@@ -252,5 +249,64 @@ class CreateNabhImsCoreTables extends Migration
     public function down()
     {
         // Non-destructive down for safety; tables preserve compliance audit records.
+    }
+
+    /**
+     * Safely add `reason` column to `clinical_audit_trail`, automatically
+     * repairing crashed MyISAM tables (and upgrading to InnoDB) when needed.
+     */
+    private function ensureClinicalAuditTrailReasonColumn(): void
+    {
+        $applyColumn = function (): void {
+            $fields = $this->db->getFieldNames('clinical_audit_trail') ?? [];
+            if (! in_array('reason', $fields, true)) {
+                $afterSql = in_array('action_at', $fields, true) ? ' AFTER `action_at`' : '';
+                $this->db->query("ALTER TABLE `clinical_audit_trail` ADD COLUMN `reason` VARCHAR(255) NULL DEFAULT NULL{$afterSql}");
+            }
+        };
+
+        try {
+            $applyColumn();
+        } catch (\Throwable $e) {
+            if (! preg_match('/crashed|repaired|145|1194/i', $e->getMessage())) {
+                throw $e;
+            }
+
+            $this->repairCrashedTable('clinical_audit_trail');
+            $applyColumn();
+        }
+
+        // Convert legacy MyISAM clinical_audit_trail to InnoDB so future unclean shutdowns do not crash it.
+        try {
+            $status = $this->db->query("SHOW TABLE STATUS LIKE 'clinical_audit_trail'")->getRowArray();
+            $engine = strtolower((string) ($status['Engine'] ?? ''));
+            if ($engine === 'myisam') {
+                $this->db->query('ALTER TABLE `clinical_audit_trail` ENGINE=InnoDB');
+            }
+        } catch (\Throwable) {
+            // Non-fatal: column addition already succeeded.
+        }
+    }
+
+    private function repairCrashedTable(string $table): void
+    {
+        if (! preg_match('/^[a-zA-Z0-9_]+$/', $table)) {
+            return;
+        }
+
+        $rows = $this->db->query("REPAIR TABLE `{$table}`")->getResultArray();
+        $needsFrm = false;
+        foreach ($rows as $row) {
+            $msgType = strtolower((string) ($row['Msg_type'] ?? ''));
+            $msgText = strtolower((string) ($row['Msg_text'] ?? ''));
+            if ($msgType === 'error' || str_contains($msgText, 'corrupt') || str_contains($msgText, 'failed')) {
+                $needsFrm = true;
+                break;
+            }
+        }
+
+        if ($needsFrm) {
+            $this->db->query("REPAIR TABLE `{$table}` USE_FRM");
+        }
     }
 }
