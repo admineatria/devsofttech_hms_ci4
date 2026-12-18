@@ -108,20 +108,55 @@ $docListUrlWithQuery = $docListUrl . ($docListQuery !== '' ? '?' . $docListQuery
 </section>
 
 <script>
-if (window.CKEDITOR) {
-    if (CKEDITOR.instances.HTMLData) {
+(function() {
+    if (window.CKEDITOR && CKEDITOR.instances && CKEDITOR.instances.HTMLData) {
         try {
             CKEDITOR.instances.HTMLData.destroy(true);
         } catch (e) {
-            console.warn('Unable to destroy stale HTMLData editor instance', e);
+            console.warn('Unable to destroy stale CKEditor HTMLData instance', e);
         }
     }
-    CKEDITOR.replace('HTMLData');
-}
+
+    if (window.tinymce) {
+        var existingEditor = tinymce.get('HTMLData');
+        if (existingEditor) {
+            try {
+                existingEditor.remove();
+            } catch (e) {
+                console.warn('Unable to remove stale TinyMCE HTMLData instance', e);
+            }
+        }
+
+        tinymce.init({
+            selector: '#HTMLData',
+            license_key: 'gpl',
+            base_url: '<?= base_url('assets/vendor/tinymce') ?>',
+            suffix: '.min',
+            height: 460,
+            menubar: false,
+            branding: false,
+            promotion: false,
+            entity_encoding: 'raw',
+            relative_urls: false,
+            convert_urls: false,
+            plugins: 'lists advlist table code fullscreen preview searchreplace pagebreak charmap visualblocks wordcount',
+            toolbar: [
+                'undo redo | blocks fontfamily fontsize | bold italic underline strikethrough | forecolor backcolor | removeformat',
+                'alignleft aligncenter alignright alignjustify | lineheight | bullist numlist outdent indent | table hr pagebreak charmap | code preview fullscreen'
+            ],
+            toolbar_mode: 'wrap',
+            font_size_formats: '8pt 9pt 10pt 11pt 12pt 14pt 16pt 18pt 20pt 24pt 28pt 32pt 36pt',
+            line_height_formats: '1 1.15 1.3 1.5 1.75 2',
+            content_style: 'body { font-family: Arial, Helvetica, sans-serif; font-size: 13px; line-height: 1.5; }'
+        });
+    }
+})();
 
 $('#updatereport').off('click').on('click', function() {
     var document_id = $('#document_id').val();
-    var HTMLData = (window.CKEDITOR && CKEDITOR.instances.HTMLData) ? CKEDITOR.instances.HTMLData.getData() : $('#HTMLData').val();
+    var HTMLData = (window.tinymce && tinymce.get('HTMLData'))
+        ? tinymce.get('HTMLData').getContent()
+        : $('#HTMLData').val();
     var csrfName = $('input[name="<?= csrf_token() ?>"]').attr('name');
     var csrfHash = $('input[name="<?= csrf_token() ?>"]').val();
 

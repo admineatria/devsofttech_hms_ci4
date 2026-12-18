@@ -1,12 +1,12 @@
 {
-  "version": "26.12.18.02",
-  "released_at": "2026-12-18 11:12:00",
-  "summary": "Auto-repair crashed clinical_audit_trail during NABH IMS migration + ABDM Insights Dashboard",
+  "version": "26.12.18.03",
+  "released_at": "2026-12-18 15:07:00",
+  "summary": "Upgrade Document Template & Patient Document editors to TinyMCE 7 in a full-width modal",
   "highlights": [
-    "Auto-repair crashed MyISAM clinical_audit_trail tables (including USE_FRM fallback and InnoDB upgrade) during 2026-11-24-000001_CreateNabhImsCoreTables migration",
-    "Added ABDM Insights KPI cards (Today, Current Month, Overall Total) and ABDM Daily Activity chart to the main Dashboard",
-    "Added dedicated ABDM Insights drill-down dashboard (dashboard/abdm) and patient_master ABHA creation/verification tracking migration"
+    "Replaced CKEditor 4 Standard with offline TinyMCE 7 in Document Template Editor and Patient Document Editor, adding Left/Center/Right/Justify alignment, font family/size, underline, colors, line height, tables, page break, preview, and fullscreen controls",
+    "Opened Document Template Editor and Input Parameter List inside a large full-width Bootstrap modal with full-width template list table and clickable parameter chips that insert tokens at the cursor",
+    "Added Bootstrap 5 modal focus compatibility for TinyMCE dialogs and clean modal teardown on save/close"
   ],
-  "run_migrations": true,
+  "run_migrations": false,
   "clear_cache": true
 }

@@ -53,7 +53,15 @@
             <label class="form-label">Default Value</label>
             <input type="text" class="form-control" id="input_default_value">
         </div>
-        <button type="button" class="btn btn-success btn-sm" onclick="saveDocInput()">Save Input</button>
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <div class="d-flex gap-2">
+                <button type="button" class="btn btn-success btn-sm" onclick="saveDocInput()">Save Input</button>
+                <?php if ($docId > 0): ?>
+                    <button type="button" class="btn btn-outline-primary btn-sm" onclick="openDocTemplateModal('<?= base_url('Doc_Admin/docedit_load/' . $docId) ?>', 'Edit Document Template');">Back to Template Editor</button>
+                <?php endif; ?>
+            </div>
+            <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Close</button>
+        </div>
     </div>
 </div>
 
