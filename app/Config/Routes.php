@@ -1096,6 +1096,7 @@ $routes->post('Opd_prescription/opd_medicince_ai_details', 'Opd_prescription::op
 $routes->get('Opd_prescription/opd_medicince_coding_summary', 'Opd_prescription::opd_medicince_coding_summary');
 $routes->get('Opd_prescription/opd_medicince_drug_master_search', 'Opd_prescription::opd_medicince_drug_master_search');
 $routes->post('Opd_prescription/opd_medicince_drug_master_fetch', 'Opd_prescription::opd_medicince_drug_master_fetch');
+$routes->post('Opd_prescription/opd_medicince_google_search', 'Opd_prescription::opd_medicince_google_search');
 $routes->post('Opd_prescription/opd_medicince_bulk_sync_drug_master', 'Opd_prescription::opd_medicince_bulk_sync_drug_master');
 $routes->post('Opd_prescription/opd_medicince_remove/(:num)', 'Opd_prescription::opd_medicince_remove/$1');
 $routes->get('Opd_prescription/opd_medicince_duplicate_report', 'Opd_prescription::opd_medicince_duplicate_report');

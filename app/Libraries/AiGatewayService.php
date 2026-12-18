@@ -408,6 +408,27 @@ class AiGatewayService
     }
 
     /**
+     * Live Google Search Grounded Indian pharmacy medicine search.
+     *
+     * @return array<string, mixed>
+     */
+    public function searchMedicineWithGoogleAi(string $medicineName, string $formulation = '', int $limit = 5): array
+    {
+        return $this->requestJson(
+            'POST',
+            $this->getBaseUrl() . '/v1/medicine/google-search',
+            [
+                'medicine_name' => trim($medicineName),
+                'formulation'   => trim($formulation),
+                'limit'         => max(1, min(6, $limit)),
+            ],
+            true,
+            45,
+            1
+        );
+    }
+
+    /**
      * @param array<string, mixed> $payload
      * @return array<string, mixed>
      */

@@ -1,29 +1,46 @@
 <section class="section">
     <div class="row g-3">
-        <div class="col-md-8">
+        <div class="col-12">
             <div class="card">
                 <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
-                    <strong>List of Medicine</strong>
+                    <div class="d-flex align-items-center gap-2 flex-wrap">
+                        <strong class="fs-6">OPD Medicine Master</strong>
+                        <select id="med_filter_select" class="form-select form-select-sm" style="width:auto;min-width:200px;" title="Filter medicines">
+                            <option value="all">Filter: All Medicines</option>
+                            <option value="generic_issue">Generic / Salt Issue</option>
+                            <option value="generic_same_name">Generic = Medicine Name</option>
+                            <option value="company_blank">Company Blank</option>
+                            <option value="coding_missing">SNOMED / ATC Missing</option>
+                            <option value="snomed_missing">SNOMED Missing</option>
+                            <option value="atc_missing">ATC Missing</option>
+                            <option value="unused">Unused Medicine (Used = 0)</option>
+                            <option value="salt_not_found">Salt Not Found</option>
+                        </select>
+                        <button type="button" class="btn btn-outline-secondary btn-sm" id="btn_med_reload" title="Refresh list">
+                            <i class="bi bi-arrow-clockwise"></i> Refresh
+                        </button>
+                    </div>
                     <div class="d-flex flex-wrap gap-2">
-                        <button type="button" class="btn btn-outline-secondary btn-sm med-filter" data-filter="all">All</button>
-                        <button type="button" class="btn btn-outline-secondary btn-sm med-filter" data-filter="generic_issue">Generic/Salt Issue</button>
-                        <button type="button" class="btn btn-outline-secondary btn-sm med-filter" data-filter="generic_same_name">Generic=Name</button>
-                        <button type="button" class="btn btn-outline-secondary btn-sm med-filter" data-filter="company_blank">Company Blank</button>
-                        <button type="button" class="btn btn-outline-secondary btn-sm med-filter" data-filter="coding_missing">SNOMED/ATC Missing</button>
-                        <button type="button" class="btn btn-outline-secondary btn-sm med-filter" data-filter="snomed_missing">SNOMED Missing</button>
-                        <button type="button" class="btn btn-outline-secondary btn-sm med-filter" data-filter="atc_missing">ATC Missing</button>
-                        <button type="button" class="btn btn-outline-secondary btn-sm med-filter" data-filter="unused">Unused Medicine</button>
-                        <button type="button" class="btn btn-outline-secondary btn-sm med-filter" data-filter="salt_not_found">Salt Not Found</button>
-                        <button type="button" class="btn btn-success btn-sm" id="btn_med_bulk_sync_salt" title="Bulk update blank Generic/Salt from Drug Master (Used &gt; 0 first, then Used = 0)">Update Salt (Drug Master)</button>
-                        <button type="button" class="btn btn-outline-primary btn-sm" id="btn_med_export">Export</button>
-                        <button type="button" class="btn btn-outline-danger btn-sm" id="btn_med_check_duplicates">Check Duplicates</button>
-                        <button type="button" class="btn btn-warning btn-sm" id="btn_med_add_mode">Add Medicine</button>
-                        <button type="button" class="btn btn-warning btn-sm" id="btn_med_reload">Medicine List</button>
+                        <button type="button" class="btn btn-primary btn-sm" id="btn_med_add_mode">
+                            <i class="bi bi-plus-lg"></i> Add Medicine
+                        </button>
+                        <button type="button" class="btn btn-outline-success btn-sm" id="btn_med_bulk_sync_salt" title="Bulk update blank Generic/Salt from Drug Master">
+                            <i class="bi bi-database"></i> Update Salt (Drug Master)
+                        </button>
+                        <button type="button" class="btn btn-outline-danger btn-sm" id="btn_med_check_duplicates">
+                            <i class="bi bi-files"></i> Duplicates <span class="badge bg-danger ms-1" id="med_dup_count_badge" style="display:none;">0</span>
+                        </button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm" id="btn_med_export">
+                            <i class="bi bi-download"></i> Export
+                        </button>
                     </div>
                 </div>
-                <div class="px-3 pt-2 pb-1">
-                    <div class="small mb-1" id="med_coding_summary">
-                        <span class="badge bg-secondary">Loading coding summary...</span>
+                <div class="px-3 pt-2 pb-1 border-bottom bg-light bg-opacity-50">
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-1">
+                        <div class="small d-flex flex-wrap gap-1 align-items-center" id="med_coding_summary">
+                            <span class="badge bg-secondary">Loading coding summary...</span>
+                        </div>
+                        <div class="small text-muted" id="med_dup_status"></div>
                     </div>
                     <div id="med_bulk_sync_box" class="alert alert-info py-2 px-3 mb-2 small" style="display:none;">
                         <div class="d-flex justify-content-between align-items-center mb-1">
@@ -35,76 +52,61 @@
                         </div>
                         <div id="med_bulk_sync_status" class="text-muted">Preparing batch...</div>
                     </div>
-                    <div class="small text-muted" id="med_dup_status">Duplicate scan not run yet.</div>
                 </div>
-                <div class="card-body p-0">
+                <div class="card-body p-2">
                     <div class="table-responsive">
-                        <table class="table table-bordered table-sm mb-0" id="tbl_med_master">
-                            <thead>
+                        <table class="table table-bordered table-hover table-sm align-middle mb-0 w-100" id="tbl_med_master">
+                            <thead class="table-light">
                                 <tr>
-                                    <th width="80">ID</th>
-                                    <th width="70">Fav</th>
-                                    <th>Name</th>
-                                    <th width="100">Used</th>
-                                    <th width="150">Last Used</th>
-                                    <th>Generic Name</th>
-                                    <th>Company Name</th>
-                                    <th width="80">Edit</th>
-                                    <th width="100">Remove</th>
+                                    <th width="65">ID</th>
+                                    <th width="50">Fav</th>
+                                    <th>Medicine Name</th>
+                                    <th width="70">Used</th>
+                                    <th width="135">Last Used</th>
+                                    <th>Generic / Salt</th>
+                                    <th>Company</th>
+                                    <th width="120">Coding</th>
+                                    <th width="150">Actions</th>
                                 </tr>
                             </thead>
-                            <tbody><tr><td colspan="9" class="text-muted">No medicine found</td></tr></tbody>
-                        </table>
-                    </div>
-                </div>
-            </div>
-
-            <div class="card mt-3">
-                <div id="med_duplicate_anchor"></div>
-                <div class="card-header d-flex justify-content-between align-items-center">
-                    <strong>Duplicate Medicine Names</strong>
-                    <div class="d-flex gap-2">
-                        <button type="button" class="btn btn-danger btn-sm" id="btn_med_dup_autofix">Auto Fix Old Data</button>
-                        <button type="button" class="btn btn-outline-danger btn-sm" id="btn_med_dup_refresh">Refresh</button>
-                    </div>
-                </div>
-                <div class="card-body p-0">
-                    <div class="table-responsive">
-                        <table class="table table-bordered table-sm mb-0" id="tbl_med_dup">
-                            <thead>
-                                <tr>
-                                    <th>Name</th>
-                                    <th width="120">Count</th>
-                                    <th width="200">IDs</th>
-                                    <th width="170">Action</th>
-                                </tr>
-                            </thead>
-                            <tbody><tr><td colspan="4" class="text-muted">Click Check Duplicates to scan.</td></tr></tbody>
+                            <tbody><tr><td colspan="9" class="text-muted">Loading...</td></tr></tbody>
                         </table>
                     </div>
                 </div>
             </div>
         </div>
+    </div>
+</section>
 
-        <div class="col-md-4">
-            <div class="card">
-                <div class="card-header"><strong>New Medicine</strong></div>
-                <div class="card-body">
-                    <?= csrf_field() ?>
-                    <input type="hidden" id="med_id" value="<?= (int) ($initial_med_id ?? 0) ?>">
+<!-- Add / Edit Medicine Modal -->
+<div class="modal fade" id="medFormModal" tabindex="-1" aria-labelledby="medFormModalTitle" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header py-2">
+                <h5 class="modal-title" id="medFormModalTitle">New Medicine</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <?= csrf_field() ?>
+                <input type="hidden" id="med_id" value="<?= (int) ($initial_med_id ?? 0) ?>">
 
-                    <div class="mb-2">
-                        <label class="form-label">Medicine Name</label>
-                        <div class="input-group input-group-sm">
-                            <input type="text" id="med_item_name" class="form-control form-control-sm" placeholder="Enter Medicine Name" autocomplete="off">
-                            <button type="button" class="btn btn-outline-success" id="btn_drug_master_search" title="Search Pharmacy &amp; ABDM Drug Master">
-                                <i class="fa fa-search"></i> Drug Master
-                            </button>
-                        </div>
-                        <div id="drug_master_suggest_panel" class="border rounded bg-white shadow-sm mt-1 p-0" style="display:none;max-height:260px;overflow-y:auto;position:relative;z-index:220;"></div>
+                <div class="mb-3">
+                    <label class="form-label fw-semibold mb-1">Medicine Name <small class="text-muted fw-normal">(Search ABDM Drug Master first, or fallback to Google AI Search)</small></label>
+                    <div class="input-group input-group-sm">
+                        <input type="text" id="med_item_name" class="form-control" placeholder="Enter Medicine / Brand Name (e.g. A TO Z, Aciloc, Disprin)" autocomplete="off">
+                        <button type="button" class="btn btn-outline-success" id="btn_drug_master_search" title="Tier 1: Search Local Pharmacy &amp; ABDM Bridge Drug Master">
+                            <i class="bi bi-database"></i> Drug Master
+                        </button>
+                        <button type="button" class="btn btn-outline-primary" id="btn_google_ai_search" title="Tier 2: Live Google Search via E-Atria AI Service">
+                            <i class="bi bi-google"></i> Google AI Search
+                        </button>
                     </div>
-                    <div class="mb-2">
-                        <label class="form-label">Formulation / Type</label>
+                    <div id="drug_master_suggest_panel" class="border rounded bg-white shadow-sm mt-1 p-0" style="display:none;max-height:280px;overflow-y:auto;position:relative;z-index:220;"></div>
+                </div>
+
+                <div class="row g-2">
+                    <div class="col-md-4">
+                        <label class="form-label form-label-sm mb-1">Formulation / Type</label>
                         <select id="med_formulation" class="form-select form-select-sm">
                             <option value="">Select Type</option>
                             <optgroup label="Oral Solid">
@@ -155,103 +157,141 @@
                             </optgroup>
                         </select>
                     </div>
-                    <div class="mb-2">
-                        <label class="form-label">Generic Name</label>
-                        <input type="text" id="med_genericname" class="form-control form-control-sm" placeholder="Generic Name">
+                    <div class="col-md-8">
+                        <label class="form-label form-label-sm mb-1">Generic / Salt Name</label>
+                        <input type="text" id="med_genericname" class="form-control form-control-sm" placeholder="Active Salt / Generic Composition">
                     </div>
-                    <div class="mb-2">
-                        <label class="form-label">Substitute <small class="text-muted">(other brand names with same composition)</small></label>
-                        <input type="text" id="med_salt_name" class="form-control form-control-sm" placeholder="e.g. Brand A, Brand B, Brand C">
-                    </div>
-                    <div class="mb-2">
-                        <label class="form-label">Dosage Restriction</label>
-                        <input type="text" id="med_dosage_restriction" class="form-control form-control-sm" placeholder="Any key dosage restriction">
-                    </div>
-                    <div class="mb-2">
-                        <label class="form-label">Company Name</label>
+                    <div class="col-md-6">
+                        <label class="form-label form-label-sm mb-1">Company / Manufacturer</label>
                         <input type="text" id="med_company_name" list="med_company_suggestions" class="form-control form-control-sm" placeholder="Company Name (optional)">
                         <datalist id="med_company_suggestions"></datalist>
                     </div>
-                    <div class="mb-2">
-                        <label class="form-label">SNOMED CT Code <small class="text-muted">(substance / product)</small></label>
+                    <div class="col-md-6">
+                        <label class="form-label form-label-sm mb-1">Substitutes <small class="text-muted">(same salt brands)</small></label>
+                        <input type="text" id="med_salt_name" class="form-control form-control-sm" placeholder="e.g. Brand A, Brand B, Brand C">
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label form-label-sm mb-1">SNOMED CT Code <small class="text-muted">(ABDM substance / product)</small></label>
                         <div class="input-group input-group-sm">
                             <input type="text" id="med_snomed_code" class="form-control form-control-sm" placeholder="e.g. 372687004">
-                            <button type="button" class="btn btn-outline-info" id="btn_snomed_search" title="Search SNOMED CT substance concepts for this medicine name">
-                                <i class="fa fa-search"></i> SNOMED
+                            <button type="button" class="btn btn-outline-info" id="btn_snomed_search" title="Search SNOMED CT substance concepts">
+                                <i class="bi bi-search"></i> SNOMED
                             </button>
                         </div>
                         <div id="snomed_fsn_display" class="small text-info mt-1" style="display:none;"></div>
-                        <div id="snomed_suggest_panel" class="border rounded bg-white shadow-sm mt-1 p-0" style="display:none;max-height:240px;overflow-y:auto;position:relative;z-index:200;"></div>
+                        <div id="snomed_suggest_panel" class="border rounded bg-white shadow-sm mt-1 p-0" style="display:none;max-height:220px;overflow-y:auto;position:relative;z-index:200;"></div>
                     </div>
-                    <div class="mb-2">
-                        <label class="form-label">ATC Code <small class="text-muted">(optional)</small></label>
+                    <div class="col-md-3">
+                        <label class="form-label form-label-sm mb-1">ATC Code <small class="text-muted">(optional)</small></label>
                         <input type="text" id="med_atc_code" class="form-control form-control-sm" placeholder="e.g. N02BE01">
                     </div>
-
-                    <hr class="my-2">
-                    <div class="small fw-semibold text-muted mb-1">Prescription Defaults <span class="text-info">(auto-fills on consult form)</span></div>
-                    <div class="row g-1 mb-2">
-                        <div class="col-6">
-                            <label class="form-label form-label-sm mb-0">Dose</label>
-                            <input type="text" id="med_default_dosage" list="med_dosage_suggestions" class="form-control form-control-sm" placeholder="e.g. 1 Tab / 500mg">
-                            <datalist id="med_dosage_suggestions">
-                                <option value="1 Tab">
-                                <option value="2 Tab">
-                                <option value="1 Cap">
-                                <option value="500 mg">
-                                <option value="250 mg">
-                                <option value="650 mg">
-                                <option value="5 ml">
-                                <option value="10 ml">
-                                <option value="1 Puff">
-                                <option value="1 Sachet">
-                                <option value="1 Application">
-                            </datalist>
-                        </div>
-                        <div class="col-6">
-                            <label class="form-label form-label-sm mb-0">When</label>
-                            <select id="med_default_when" class="form-select form-select-sm">
-                                <option value="">Select when</option>
-                            </select>
-                        </div>
-                        <div class="col-6">
-                            <label class="form-label form-label-sm mb-0">Frequency</label>
-                            <select id="med_default_freq" class="form-select form-select-sm">
-                                <option value="">Select frequency</option>
-                            </select>
-                        </div>
-                        <div class="col-6">
-                            <label class="form-label form-label-sm mb-0">Route</label>
-                            <select id="med_default_where" class="form-select form-select-sm">
-                                <option value="">Select route</option>
-                            </select>
-                        </div>
-                        <div class="col-4">
-                            <label class="form-label form-label-sm mb-0">Days</label>
-                            <input type="text" id="med_default_days" class="form-control form-control-sm" placeholder="e.g. 5">
-                        </div>
-                        <div class="col-4">
-                            <label class="form-label form-label-sm mb-0">Qty</label>
-                            <input type="text" id="med_default_qty" class="form-control form-control-sm" placeholder="e.g. 15">
-                        </div>
-                        <div class="col-4">
-                            <label class="form-label form-label-sm mb-0">Remark</label>
-                            <input type="text" id="med_default_remark" class="form-control form-control-sm" placeholder="">
-                        </div>
+                    <div class="col-md-3">
+                        <label class="form-label form-label-sm mb-1">Dosage Restriction</label>
+                        <input type="text" id="med_dosage_restriction" class="form-control form-control-sm" placeholder="Caution / max dose">
                     </div>
+                </div>
 
-                    <div class="d-flex gap-2 flex-wrap">
-                        <button type="button" class="btn btn-primary btn-sm" id="btn_med_save">Update</button>
-                        <button type="button" class="btn btn-outline-success btn-sm" id="btn_med_ai_details" title="Auto-fill Generic/Salt, Substitute, Company &amp; SNOMED from Pharmacy &amp; ABDM Drug Master">Fetch from Drug Master</button>
-                        <button type="button" class="btn btn-outline-secondary btn-sm" id="btn_med_reset">Reset</button>
+                <hr class="my-3">
+                <div class="small fw-semibold text-muted mb-2">Prescription Defaults <span class="text-info">(auto-fills on OPD/IPD consult form)</span></div>
+                <div class="row g-2">
+                    <div class="col-md-3 col-6">
+                        <label class="form-label form-label-sm mb-0">Dose</label>
+                        <input type="text" id="med_default_dosage" list="med_dosage_suggestions" class="form-control form-control-sm" placeholder="e.g. 1 Tab / 500mg">
+                        <datalist id="med_dosage_suggestions">
+                            <option value="1 Tab">
+                            <option value="2 Tab">
+                            <option value="1 Cap">
+                            <option value="500 mg">
+                            <option value="250 mg">
+                            <option value="650 mg">
+                            <option value="5 ml">
+                            <option value="10 ml">
+                            <option value="1 Puff">
+                            <option value="1 Sachet">
+                            <option value="1 Application">
+                        </datalist>
                     </div>
+                    <div class="col-md-3 col-6">
+                        <label class="form-label form-label-sm mb-0">When</label>
+                        <select id="med_default_when" class="form-select form-select-sm">
+                            <option value="">Select when</option>
+                        </select>
+                    </div>
+                    <div class="col-md-3 col-6">
+                        <label class="form-label form-label-sm mb-0">Frequency</label>
+                        <select id="med_default_freq" class="form-select form-select-sm">
+                            <option value="">Select frequency</option>
+                        </select>
+                    </div>
+                    <div class="col-md-3 col-6">
+                        <label class="form-label form-label-sm mb-0">Route</label>
+                        <select id="med_default_where" class="form-select form-select-sm">
+                            <option value="">Select route</option>
+                        </select>
+                    </div>
+                    <div class="col-md-3 col-4">
+                        <label class="form-label form-label-sm mb-0">Days</label>
+                        <input type="text" id="med_default_days" class="form-control form-control-sm" placeholder="e.g. 5">
+                    </div>
+                    <div class="col-md-3 col-4">
+                        <label class="form-label form-label-sm mb-0">Qty</label>
+                        <input type="text" id="med_default_qty" class="form-control form-control-sm" placeholder="e.g. 15">
+                    </div>
+                    <div class="col-md-6 col-4">
+                        <label class="form-label form-label-sm mb-0">Remark</label>
+                        <input type="text" id="med_default_remark" class="form-control form-control-sm" placeholder="Optional instruction">
+                    </div>
+                </div>
 
-                    <div class="small mt-2 text-muted" id="med_msg">Ready.</div>
+                <div class="small mt-3 text-muted" id="med_msg">Ready.</div>
+            </div>
+            <div class="modal-footer py-2 d-flex justify-content-between flex-wrap gap-2">
+                <div class="d-flex gap-2">
+                    <button type="button" class="btn btn-outline-success btn-sm" id="btn_med_ai_details" title="Quick auto-fill from Local &amp; ABDM Drug Master">
+                        <i class="bi bi-stars"></i> Fetch from Drug Master
+                    </button>
+                    <button type="button" class="btn btn-outline-secondary btn-sm" id="btn_med_reset">Reset</button>
+                </div>
+                <div class="d-flex gap-2">
+                    <button type="button" class="btn btn-light btn-sm border" data-bs-dismiss="modal">Close</button>
+                    <button type="button" class="btn btn-primary btn-sm" id="btn_med_save">Save Medicine</button>
                 </div>
             </div>
         </div>
     </div>
-</section>
+</div>
+
+<!-- Duplicate Medicine Names Modal -->
+<div class="modal fade" id="medDuplicatesModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header py-2">
+                <h5 class="modal-title">Duplicate Medicine Names</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body p-0">
+                <div class="table-responsive">
+                    <table class="table table-bordered table-sm mb-0" id="tbl_med_dup">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Name</th>
+                                <th width="90">Count</th>
+                                <th width="180">IDs</th>
+                                <th width="170">Action</th>
+                            </tr>
+                        </thead>
+                        <tbody><tr><td colspan="4" class="text-muted">Click Refresh to scan.</td></tr></tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="modal-footer py-2">
+                <button type="button" class="btn btn-danger btn-sm" id="btn_med_dup_autofix">Auto Fix Old Data</button>
+                <button type="button" class="btn btn-outline-danger btn-sm" id="btn_med_dup_refresh">Refresh</button>
+                <button type="button" class="btn btn-light btn-sm border" data-bs-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
 
 <script>
 (function() {
@@ -332,9 +372,37 @@
         }, 'json');
     }
 
+    function openMedModal(titleText) {
+        $('#medFormModalTitle').text(titleText || 'New Medicine');
+        var el = document.getElementById('medFormModal');
+        if (el && window.bootstrap && bootstrap.Modal) {
+            bootstrap.Modal.getOrCreateInstance(el).show();
+        } else {
+            $('#medFormModal').modal('show');
+        }
+    }
+
+    function closeMedModal() {
+        var el = document.getElementById('medFormModal');
+        if (el && window.bootstrap && bootstrap.Modal) {
+            var inst = bootstrap.Modal.getInstance(el);
+            if (inst) { inst.hide(); }
+        } else {
+            $('#medFormModal').modal('hide');
+        }
+    }
+
+    function openDupModal() {
+        var el = document.getElementById('medDuplicatesModal');
+        if (el && window.bootstrap && bootstrap.Modal) {
+            bootstrap.Modal.getOrCreateInstance(el).show();
+        } else {
+            $('#medDuplicatesModal').modal('show');
+        }
+    }
+
     function applyFilterButtonState() {
-        $('.med-filter').removeClass('btn-primary').addClass('btn-outline-secondary');
-        $('.med-filter[data-filter="' + activeListFilter + '"]').removeClass('btn-outline-secondary').addClass('btn-primary');
+        $('#med_filter_select').val(activeListFilter);
     }
 
     function renderCompanySuggestions(rows) {
@@ -501,6 +569,8 @@
             }
             $('#med_id').val(data.insertid || 0);
             setMsg('ok', data.error_text || 'Saved');
+            showToast(data.error_text || 'Medicine saved', 'ok');
+            closeMedModal();
             loadList();
             loadDuplicateReport();
             if (typeof afterSave === 'function') {
@@ -593,17 +663,24 @@
         $('#med_default_remark').val(row.remark || '');
     }
 
-    function loadOne(medId) {
+    function loadOne(medId, autoTriggerSearch) {
         if (parseInt(medId || '0', 10) <= 0) {
             return;
         }
         apiGet('<?= base_url('Opd_prescription/opd_medicince_get') ?>/' + medId, function(data) {
             if ((data.update || 0) != 1) {
-                setMsg('err', data.error_text || 'Unable to load medicine');
+                showToast(data.error_text || 'Unable to load medicine', 'err');
                 return;
             }
-            fillForm(data.row || {});
-            setMsg('normal', 'Medicine loaded for edit.');
+            var row = data.row || {};
+            fillForm(row);
+            closeDrugMasterPanel();
+            closeSnomedPanel();
+            setMsg('normal', 'Editing Medicine #' + (row.id || medId));
+            openMedModal('Edit Medicine #' + (row.id || medId));
+            if (autoTriggerSearch && row.item_name) {
+                searchDrugMasterAutocomplete(row.item_name);
+            }
         });
     }
 
@@ -614,19 +691,16 @@
         var usedGenericMissing = parseInt(summary.used_generic_missing || 0, 10);
         var saltNotFound = parseInt(summary.salt_not_found || 0, 10);
         var unusedCount = parseInt(summary.unused_count || 0, 10);
-        var codingMissing = parseInt(summary.coding_missing || 0, 10);
         var snomedMissing = parseInt(summary.snomed_missing || 0, 10);
         var atcMissing = parseInt(summary.atc_missing || 0, 10);
-        var bothMissing = parseInt(summary.both_missing || 0, 10);
 
         var html = ''
-            + '<span class="badge bg-light text-dark border me-1">Total: ' + total + '</span>'
-            + '<span class="badge bg-danger me-1">Generic/Salt Missing (Used&gt;0): ' + usedGenericMissing + ' / ' + genericMissing + '</span>'
-            + (saltNotFound > 0 ? '<span class="badge bg-dark me-1">Salt Not Found: ' + saltNotFound + '</span>' : '')
-            + '<span class="badge bg-secondary me-1">Unused Medicine: ' + unusedCount + '</span>'
-            + '<span class="badge bg-warning text-dark me-1">SNOMED Missing: ' + snomedMissing + '</span>'
-            + '<span class="badge bg-info text-dark me-1">ATC Missing: ' + atcMissing + '</span>'
-            + '<span class="badge bg-dark">Both Missing: ' + bothMissing + '</span>';
+            + '<span class="badge bg-light text-dark border med-filter-chip" data-filter="all" style="cursor:pointer;">Total: ' + total + '</span>'
+            + '<span class="badge bg-danger med-filter-chip" data-filter="generic_issue" style="cursor:pointer;" title="Click to filter">Salt Missing (Used&gt;0): ' + usedGenericMissing + ' / ' + genericMissing + '</span>'
+            + (saltNotFound > 0 ? '<span class="badge bg-dark med-filter-chip" data-filter="salt_not_found" style="cursor:pointer;">Salt Not Found: ' + saltNotFound + '</span>' : '')
+            + '<span class="badge bg-warning text-dark med-filter-chip" data-filter="snomed_missing" style="cursor:pointer;">SNOMED Missing: ' + snomedMissing + '</span>'
+            + '<span class="badge bg-info text-dark med-filter-chip" data-filter="atc_missing" style="cursor:pointer;">ATC Missing: ' + atcMissing + '</span>'
+            + '<span class="badge bg-secondary med-filter-chip" data-filter="unused" style="cursor:pointer;">Unused: ' + unusedCount + '</span>';
 
         $('#med_coding_summary').html(html);
     }
@@ -745,7 +819,8 @@
                         if (!name) {
                             return '';
                         }
-                        return formulation ? (esc(name) + ' (' + esc(formulation) + ')') : esc(name);
+                        return '<strong>' + esc(name) + '</strong>'
+                            + (formulation ? ' <span class="badge bg-light text-dark border">' + esc(formulation) + '</span>' : '');
                     }
                 },
                 {
@@ -757,33 +832,56 @@
                 {
                     data: 'last_used_at',
                     render: function(data) {
-                        return esc(data);
+                        return '<small class="text-muted">' + esc(data) + '</small>';
                     }
                 },
                 {
                     data: 'genericname',
                     render: function(data) {
-                        return esc(data);
+                        var val = String(data || '').trim();
+                        if (!val) {
+                            return '<span class="text-danger small">Missing</span>';
+                        }
+                        if (val.length > 90) {
+                            return '<span title="' + esc(val) + '">' + esc(val.substring(0, 87)) + '&hellip;</span>';
+                        }
+                        return esc(val);
                     }
                 },
                 {
                     data: 'company_name',
                     render: function(data) {
-                        return esc(data);
+                        var val = String(data || '').trim();
+                        return val ? esc(val) : '<span class="text-muted small">-</span>';
                     }
                 },
                 {
                     data: 'id',
-                    render: function(data) {
-                        var medId = parseInt(data || 0, 10);
-                        return '<button type="button" class="btn btn-sm btn-outline-primary btn-med-edit" data-id="' + medId + '">Edit</button>';
+                    render: function(data, type, row) {
+                        var snomed = String((row && (row.snomed_code || row.snomed_ct_code)) || '').trim();
+                        var atc = String((row && (row.atc_code || row.who_atc_code)) || '').trim();
+                        var out = '';
+                        if (snomed) {
+                            out += '<span class="badge bg-success-subtle text-success border border-success-subtle me-1" title="SNOMED CT">' + esc(snomed) + '</span>';
+                        } else {
+                            out += '<span class="badge bg-light text-muted border me-1">No SNOMED</span>';
+                        }
+                        if (atc) {
+                            out += '<span class="badge bg-info-subtle text-info border border-info-subtle" title="ATC">' + esc(atc) + '</span>';
+                        }
+                        return out;
                     }
                 },
                 {
                     data: 'id',
-                    render: function(data) {
+                    render: function(data, type, row) {
                         var medId = parseInt(data || 0, 10);
-                        return '<button type="button" class="btn btn-sm btn-outline-danger btn-med-remove" data-id="' + medId + '">Remove</button>';
+                        var missingMeta = !String((row && row.genericname) || '').trim() || !String((row && row.company_name) || '').trim();
+                        return '<div class="d-flex gap-1 flex-nowrap">'
+                            + '<button type="button" class="btn btn-sm btn-outline-primary btn-med-edit" data-id="' + medId + '" title="Edit Medicine">Edit</button>'
+                            + (missingMeta ? '<button type="button" class="btn btn-sm btn-outline-success btn-med-enrich" data-id="' + medId + '" title="Enrich via Drug Master / Google AI"><i class="bi bi-stars"></i></button>' : '')
+                            + '<button type="button" class="btn btn-sm btn-outline-danger btn-med-remove" data-id="' + medId + '" title="Remove"><i class="bi bi-trash"></i></button>'
+                            + '</div>';
                     }
                 }
             ],
@@ -810,6 +908,7 @@
 
             if (!rows.length) {
                 $tb.html('<tr><td colspan="4" class="text-success">No duplicate medicine names found.</td></tr>');
+                $('#med_dup_count_badge').hide().text('0');
                 $('#med_dup_status').removeClass('text-muted text-danger').addClass('text-success').text('No duplicate medicine names found.');
                 if (showToastResult) {
                     showToast('No duplicate medicine names found.', 'ok');
@@ -817,7 +916,8 @@
                 return;
             }
 
-            $('#med_dup_status').removeClass('text-muted text-success').addClass('text-danger').text(rows.length + ' duplicate group(s) found. Use "Merge to ID" or "Auto Fix Old Data" below.');
+            $('#med_dup_count_badge').text(rows.length).show();
+            $('#med_dup_status').removeClass('text-muted text-success').addClass('text-danger').text(rows.length + ' duplicate group(s) found.');
             if (showToastResult) {
                 showToast(rows.length + ' duplicate group(s) found. Scroll down to merge or auto-fix.', 'err');
             }
@@ -842,7 +942,11 @@
     });
 
     $(document).on('click', '.btn-med-edit', function() {
-        loadOne($(this).data('id') || 0);
+        loadOne($(this).data('id') || 0, false);
+    });
+
+    $(document).on('click', '.btn-med-enrich', function() {
+        loadOne($(this).data('id') || 0, true);
     });
 
     $(document).on('click', '.btn-med-remove', function() {
@@ -934,7 +1038,11 @@
 
     $('#btn_med_add_mode').on('click', function() {
         clearForm();
-        setMsg('normal', 'Add medicine mode');
+        closeDrugMasterPanel();
+        closeSnomedPanel();
+        setMsg('normal', 'Enter medicine name and use Drug Master or Google AI Search.');
+        openMedModal('New Medicine');
+        setTimeout(function() { $('#med_item_name').trigger('focus'); }, 250);
     });
 
     $('#btn_med_reload').on('click', function() {
@@ -949,7 +1057,12 @@
         window.open(url, '_blank');
     });
 
-    $(document).on('click', '.med-filter', function() {
+    $('#med_filter_select').on('change', function() {
+        activeListFilter = String($(this).val() || 'all');
+        loadList();
+    });
+
+    $(document).on('click', '.med-filter-chip', function() {
         activeListFilter = String($(this).data('filter') || 'all');
         applyFilterButtonState();
         loadList();
@@ -1038,7 +1151,7 @@
         $btn.prop('disabled', true).text('...');
         var url = '<?= base_url('Opd_prescription/opd_medicince_snomed_lookup') ?>?term=' + encodeURIComponent(term) + '&limit=12';
         apiGet(url, function(data) {
-            $btn.prop('disabled', false).html('<i class="fa fa-search"></i> SNOMED');
+            $btn.prop('disabled', false).html('<i class="bi bi-search"></i> SNOMED');
             if ((data.update || 0) != 1) {
                 setMsg('err', data.message || 'SNOMED lookup failed');
                 return;
@@ -1163,25 +1276,49 @@
         });
     }
 
-    function renderDrugMasterPanel(rows) {
+    function renderDrugMasterPanel(rows, isGoogleAiMode) {
         var $panel = $('#drug_master_suggest_panel');
         $panel.empty();
 
         if (!rows || !rows.length) {
-            $panel.append('<div class="px-3 py-2 text-muted small">No matches found in Pharmacy / ABDM Drug Master.</div>');
+            if (isGoogleAiMode) {
+                $panel.append('<div class="px-3 py-2 text-muted small">No matching Indian pharmacy products found via Google AI Search.</div>');
+            } else {
+                $panel.append(
+                    '<div class="px-3 py-2 d-flex justify-content-between align-items-center flex-wrap gap-2">'
+                    + '<span class="text-muted small">Not found in Pharmacy / ABDM Drug Master.</span>'
+                    + '<button type="button" class="btn btn-sm btn-primary py-0 px-2 btn-fallback-google-ai"><i class="bi bi-google"></i> Search with Google AI</button>'
+                    + '</div>'
+                );
+            }
             $panel.show();
             return;
         }
 
+        if (!isGoogleAiMode) {
+            $panel.append(
+                '<div class="px-3 py-1 bg-light border-bottom d-flex justify-content-between align-items-center small">'
+                + '<span class="text-muted">Tier 1: Pharmacy &amp; ABDM Drug Master</span>'
+                + '<button type="button" class="btn btn-link btn-sm p-0 text-decoration-none btn-fallback-google-ai">Not listed? Try Google AI Search &rarr;</button>'
+                + '</div>'
+            );
+        } else {
+            $panel.append(
+                '<div class="px-3 py-1 bg-primary bg-opacity-10 border-bottom d-flex justify-content-between align-items-center small">'
+                + '<span class="fw-semibold text-primary">Tier 2: Live Google AI Search Results (click to auto-fill + SNOMED lookup)</span>'
+                + '</div>'
+            );
+        }
+
         rows.forEach(function(row) {
             var display = String(row.display_name || row.brand_name || '');
-            var brand = String(row.brand_name || display);
             var generic = String(row.generic_name || '');
             var form = String(row.formulation || '');
             var comp = String(row.company_name || '');
             var snomed = String(row.snomed_code || row.identifier || '');
+            var atc = String(row.atc_code || '');
             var source = String(row.source || 'Drug Master');
-            var badgeCls = (source === 'Pharmacy Master') ? 'bg-success' : 'bg-primary';
+            var badgeCls = (source === 'Google AI Search') ? 'bg-info text-dark' : ((source === 'Pharmacy Master') ? 'bg-success' : 'bg-primary');
 
             var $item = $('<div class="px-3 py-2 border-bottom drug-master-suggest-item" style="cursor:pointer;">').data('row', row);
             $item.html(
@@ -1195,7 +1332,8 @@
                 + '<div class="text-success small">Salt: ' + $('<div>').text(generic || 'N/A').html() + '</div>'
                 + '<div class="text-muted small">'
                 + (comp ? 'Mfg: ' + $('<div>').text(comp).html() : '')
-                + (snomed ? (comp ? ' | ' : '') + 'Code: ' + $('<div>').text(snomed).html() : '')
+                + (snomed ? (comp ? ' | ' : '') + 'SNOMED: ' + $('<div>').text(snomed).html() : '')
+                + (atc ? ' | ATC: ' + $('<div>').text(atc).html() : '')
                 + '</div>'
             );
 
@@ -1204,29 +1342,80 @@
 
             $item.on('click', function() {
                 var r = $(this).data('row') || {};
-                if (($('#med_id').val() || '0') === '0' && r.brand_name) {
-                    $('#med_item_name').val(r.brand_name);
+                var prevName = ($('#med_item_name').val() || '').trim();
+                var selectedName = String(r.brand_name || r.display_name || '').trim();
+                // Clean trailing redundant dosage form words (e.g. "Oral Tablet", "Tablet", "Capsule") when formulation is stored separately
+                var cleanName = selectedName
+                    .replace(/\s*\((?:tab|tablet|tablets|cap|capsule|capsules|syr|syrup|inj|injection|oral\s+tablet|oral\s+capsule)\)\s*$/i, '')
+                    .replace(/\s+(?:oral\s+tablet|oral\s+capsule|tablet|tablets|capsule|capsules|syrup|suspension|injection)$/i, '')
+                    .trim();
+                if (!cleanName) {
+                    cleanName = selectedName;
                 }
+                if (cleanName) {
+                    $('#med_item_name').val(cleanName);
+                }
+                var nameNote = (prevName && cleanName && prevName.toLowerCase() !== cleanName.toLowerCase())
+                    ? (' Name corrected: "' + prevName + '" → "' + cleanName + '".')
+                    : '';
                 applyDrugMasterDetailsToForm({
                     genericname: r.generic_name || '',
+                    salt_name: r.substitutes || '',
                     formulation: r.formulation || '',
                     company_name: r.company_name || '',
                     snomed_code: r.snomed_code || '',
+                    dosage_restriction: r.dosage_restriction || '',
                     route: r.route || ''
-                }, 'Selected from ' + (r.source || 'Drug Master') + '. Fetching substitutes...');
+                }, 'Selected from ' + (r.source || 'Drug Master') + '.' + nameNote);
+                if (r.atc_code && !($('#med_atc_code').val() || '').trim()) {
+                    $('#med_atc_code').val(r.atc_code);
+                }
                 closeDrugMasterPanel();
 
-                // Also fetch substitute brands from backend
-                fetchDrugMasterDetails({
-                    identifier: r.identifier || '',
-                    type: r.type || 'brand'
-                });
+                if (r.source === 'Google AI Search') {
+                    // Tier 3: Automatically look up official ABDM SNOMED CT code using the clean generic term
+                    var snomedTerm = String(r.snomed_search_term || r.generic_name || '').trim();
+                    if (snomedTerm.length >= 2) {
+                        setMsg('ok', 'Filled from Google AI Search.' + nameNote + ' Searching ABDM SNOMED CT for "' + snomedTerm + '"...');
+                        snomedSearch(snomedTerm);
+                    }
+                } else {
+                    // Also fetch substitute brands from backend Drug Master
+                    fetchDrugMasterDetails({
+                        identifier: r.identifier || '',
+                        type: r.type || 'brand'
+                    });
+                }
             });
 
             $panel.append($item);
         });
 
         $panel.show();
+    }
+
+    function searchGoogleAiMedicines(term) {
+        term = (term || '').trim();
+        if (term.length < 2) {
+            setMsg('err', 'Enter at least 2 characters of the medicine name first.');
+            return;
+        }
+        var $btn = $('#btn_google_ai_search');
+        $btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm"></span> Searching...');
+        setMsg('normal', 'Searching Indian pharmacy products via Google AI Search...');
+        apiPost('<?= base_url('Opd_prescription/opd_medicince_google_search') ?>', {
+            q: term,
+            formulation: ($('#med_formulation').val() || '').trim()
+        }, function(data) {
+            $btn.prop('disabled', false).html('<i class="bi bi-google"></i> Google AI Search');
+            if ((data.update || 0) != 1) {
+                setMsg('err', data.error_text || 'Google AI Search failed');
+                return;
+            }
+            var rows = (data && data.rows) ? data.rows : [];
+            setMsg('ok', data.error_text || ('Found ' + rows.length + ' match(es). Select one below.'));
+            renderDrugMasterPanel(rows, true);
+        });
     }
 
     function searchDrugMasterAutocomplete(term) {
@@ -1238,8 +1427,8 @@
         var $btn = $('#btn_drug_master_search');
         $btn.prop('disabled', true).text('...');
         apiGet('<?= base_url('Opd_prescription/opd_medicince_drug_master_search') ?>?q=' + encodeURIComponent(term) + '&limit=10', function(data) {
-            $btn.prop('disabled', false).html('<i class="fa fa-search"></i> Drug Master');
-            renderDrugMasterPanel((data && data.rows) ? data.rows : []);
+            $btn.prop('disabled', false).html('<i class="bi bi-database"></i> Drug Master');
+            renderDrugMasterPanel((data && data.rows) ? data.rows : [], false);
         });
     }
 
@@ -1250,6 +1439,16 @@
             return;
         }
         searchDrugMasterAutocomplete(term);
+    });
+
+    $('#btn_google_ai_search').on('click', function() {
+        searchGoogleAiMedicines($('#med_item_name').val() || '');
+    });
+
+    $(document).on('click', '.btn-fallback-google-ai', function(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        searchGoogleAiMedicines($('#med_item_name').val() || '');
     });
 
     $('#med_item_name').on('input', function() {
@@ -1267,7 +1466,7 @@
     });
 
     $(document).on('click', function(e) {
-        if (!$(e.target).closest('#drug_master_suggest_panel, #btn_drug_master_search, #med_item_name').length) {
+        if (!$(e.target).closest('#drug_master_suggest_panel, #btn_drug_master_search, #btn_google_ai_search, #med_item_name').length) {
             closeDrugMasterPanel();
         }
     });
@@ -1400,13 +1599,15 @@
         }, 250);
     });
 
-    $('#btn_med_check_duplicates,#btn_med_dup_refresh').on('click', function(e) {
+    $('#btn_med_check_duplicates').on('click', function(e) {
+        e.preventDefault();
+        openDupModal();
+        loadDuplicateReport(false);
+    });
+
+    $('#btn_med_dup_refresh').on('click', function(e) {
         e.preventDefault();
         loadDuplicateReport(true);
-        var anchor = document.getElementById('med_duplicate_anchor');
-        if (anchor && typeof anchor.scrollIntoView === 'function') {
-            anchor.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }
     });
 
     applyFilterButtonState();

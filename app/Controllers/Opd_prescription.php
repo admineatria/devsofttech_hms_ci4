@@ -3091,7 +3091,7 @@ class Opd_prescription extends BaseController
             foreach ($localRows as $lr) {
                 $itemName = trim((string) ($lr['item_name'] ?? ''));
                 $display  = trim((string) ($lr['abdm_drug_display'] ?? '')) ?: $itemName;
-                $generic  = trim((string) ($lr['genericname'] ?? ''));
+                $generic  = $this->condenseLongGenericName(trim((string) ($lr['genericname'] ?? '')));
                 $company  = trim((string) ($lr['company_name'] ?? ''));
                 if ($company === '0') {
                     $company = '';
@@ -3127,17 +3127,124 @@ class Opd_prescription extends BaseController
             }
         }
 
-        // 2. Live ABDM Bridge Drug Master API (`/v3/drugs/autocomplete`)
+        // 1b. Phonetic (SOUNDEX + metaphone) fallback on Local Pharmacy Master for misspelled names (e.g. Acilok -> Aciloc)
+        if (count($rows) < 5 && mb_strlen($searchTerm) >= 3 && $this->db->tableExists('med_product_master')) {
+            $firstWord = preg_replace('/[^a-zA-Z]/', '', explode(' ', $searchTerm)[0] ?? '');
+            if (strlen($firstWord) >= 3) {
+                $prefix = substr($firstWord, 0, min(4, strlen($firstWord)));
+                $phoneticRows = $this->db->table('med_product_master')
+                    ->groupStart()
+                    ->where('SOUNDEX(SUBSTRING_INDEX(item_name, " ", 1)) = SOUNDEX(' . $this->db->escape($firstWord) . ')', null, false)
+                    ->orWhere('SOUNDEX(SUBSTRING_INDEX(genericname, " ", 1)) = SOUNDEX(' . $this->db->escape($firstWord) . ')', null, false)
+                    ->orLike('item_name', $prefix, 'after')
+                    ->groupEnd()
+                    ->where('genericname !=', '')
+                    ->where('genericname !=', '0')
+                    ->limit(30)
+                    ->get()
+                    ->getResultArray();
+
+                $targetMeta = metaphone($firstWord);
+                $scored = [];
+                foreach ($phoneticRows as $lr) {
+                    $itemName = trim((string) ($lr['item_name'] ?? ''));
+                    $generic  = trim((string) ($lr['genericname'] ?? ''));
+                    if ($itemName === '' || $generic === '') {
+                        continue;
+                    }
+                    $candWord = preg_replace('/[^a-zA-Z]/', '', explode(' ', $itemName)[0] ?? '');
+                    $genWord  = preg_replace('/[^a-zA-Z]/', '', explode(' ', $generic)[0] ?? '');
+                    $metaMatch = ($targetMeta !== '' && (metaphone($candWord) === $targetMeta || metaphone($genWord) === $targetMeta));
+                    similar_text(strtolower($firstWord), strtolower($candWord), $pct1);
+                    similar_text(strtolower($firstWord), strtolower($genWord), $pct2);
+                    $score = max($pct1, $pct2) + ($metaMatch ? 25 : 0);
+                    if ($score < 62) {
+                        continue;
+                    }
+                    $scored[] = ['score' => $score, 'row' => $lr];
+                }
+
+                usort($scored, static fn($a, $b) => $b['score'] <=> $a['score']);
+                foreach ($scored as $entry) {
+                    $lr = $entry['row'];
+                    $itemName = trim((string) ($lr['item_name'] ?? ''));
+                    $display  = trim((string) ($lr['abdm_drug_display'] ?? '')) ?: $itemName;
+                    $generic  = trim((string) ($lr['genericname'] ?? ''));
+                    $company  = trim((string) ($lr['company_name'] ?? ''));
+                    if ($company === '0') {
+                        $company = '';
+                    }
+                    $formRaw  = trim((string) ($lr['formulation'] ?? ''));
+                    $formNorm = $this->normalizeMedicineFormulation($formRaw === '0' ? '' : $formRaw, $itemName);
+                    $snomed   = trim((string) ($lr['abdm_drug_identifier'] ?? ''));
+                    if ($snomed !== '' && ! preg_match('/^\d{5,22}$/', $snomed)) {
+                        $snomed = '';
+                    }
+                    $dedupKey = mb_strtolower($itemName . '|' . $generic);
+                    if (isset($seenKeys[$dedupKey])) {
+                        continue;
+                    }
+                    $seenKeys[$dedupKey] = true;
+                    $rows[] = [
+                        'display_name' => $display,
+                        'brand_name'   => $itemName,
+                        'generic_name' => $generic,
+                        'formulation'  => $formNorm,
+                        'company_name' => $company,
+                        'snomed_code'  => $snomed,
+                        'route'        => '',
+                        'identifier'   => $snomed,
+                        'type'         => trim((string) ($lr['abdm_drug_type'] ?? 'brand')) ?: 'brand',
+                        'source'       => 'Pharmacy Master (Sound Match)',
+                    ];
+                    if (count($rows) >= $limit) {
+                        break;
+                    }
+                }
+            }
+        }
+
+        // 2. Live ABDM Bridge Drug Master API (`/v3/drugs/autocomplete`) + phonetic prefix fallback
         if (count($rows) < $limit) {
             $bridgeItems = $this->queryAbdmBridgeDrugAutocomplete($searchTerm, 'brand', $limit);
             if (empty($bridgeItems)) {
                 $bridgeItems = $this->queryAbdmBridgeDrugAutocomplete($searchTerm, 'generic', $limit);
             }
+            $isPhoneticBridge = false;
+            if (empty($bridgeItems) && mb_strlen($searchTerm) >= 5) {
+                // Stem/prefix fallback for misspelled doctor input (e.g. Acilok -> Acil, Azithromicin -> Azith)
+                $alphaFirst = preg_replace('/[^a-zA-Z]/', '', explode(' ', $searchTerm)[0] ?? '');
+                if (strlen($alphaFirst) >= 5) {
+                    $stem = substr($alphaFirst, 0, min(5, max(4, strlen($alphaFirst) - 2)));
+                    $candBridge = $this->queryAbdmBridgeDrugAutocomplete($stem, 'brand', $limit * 2);
+                    if (empty($candBridge)) {
+                        $candBridge = $this->queryAbdmBridgeDrugAutocomplete($stem, 'generic', $limit * 2);
+                    }
+                    $targetMeta = metaphone($alphaFirst);
+                    $scoredBridge = [];
+                    foreach ($candBridge as $it) {
+                        $bName = trim((string) ($it['brand_name'] ?? $it['display_name'] ?? ''));
+                        $gName = trim((string) ($it['generic_name'] ?? ''));
+                        $bWord = preg_replace('/[^a-zA-Z]/', '', explode(' ', $bName)[0] ?? '');
+                        $gWord = preg_replace('/[^a-zA-Z]/', '', explode(' ', $gName)[0] ?? '');
+                        $metaHit = ($targetMeta !== '' && (metaphone($bWord) === $targetMeta || metaphone($gWord) === $targetMeta));
+                        similar_text(strtolower($alphaFirst), strtolower($bWord), $p1);
+                        similar_text(strtolower($alphaFirst), strtolower($gWord), $p2);
+                        $sc = max($p1, $p2) + ($metaHit ? 25 : 0);
+                        if ($sc >= 60) {
+                            $scoredBridge[] = ['score' => $sc, 'item' => $it];
+                        }
+                    }
+                    usort($scoredBridge, static fn($a, $b) => $b['score'] <=> $a['score']);
+                    $bridgeItems = array_map(static fn($x) => $x['item'], array_slice($scoredBridge, 0, $limit));
+                    $isPhoneticBridge = ! empty($bridgeItems);
+                }
+            }
 
             foreach ($bridgeItems as $it) {
                 $brand   = trim((string) ($it['brand_name'] ?? ''));
                 $display = trim((string) ($it['display_name'] ?? '')) ?: $brand;
-                $generic = trim((string) ($it['generic_name'] ?? ''));
+                $generic = $this->condenseLongGenericName(trim((string) ($it['generic_name'] ?? '')));
                 $company = trim((string) ($it['company_name'] ?? $it['manufacturer_name'] ?? ''));
                 $formRaw = trim((string) ($it['short_formulation'] ?? $it['dosage_form'] ?? $it['formulation'] ?? ''));
                 $formNorm = $this->normalizeMedicineFormulation($formRaw, $display);
@@ -3165,7 +3272,7 @@ class Opd_prescription extends BaseController
                     'route'        => $route,
                     'identifier'   => $snomed,
                     'type'         => $type,
-                    'source'       => 'ABDM Drug Master',
+                    'source'       => $isPhoneticBridge ? 'ABDM Drug Master (Sound Match)' : 'ABDM Drug Master',
                 ];
 
                 if (count($rows) >= $limit) {
@@ -3225,6 +3332,172 @@ class Opd_prescription extends BaseController
         return $this->opd_medicince_ai_details();
     }
 
+    /**
+     * Tier 2 fallback: Live Google Search Grounded Indian pharmacy lookup via E-Atria AI Service.
+     *
+     * POST /Opd_prescription/opd_medicince_google_search
+     */
+    public function opd_medicince_google_search()
+    {
+        if (! $this->request->isAJAX()) {
+            return $this->response->setStatusCode(400)->setJSON(['update' => 0, 'error_text' => 'Invalid request']);
+        }
+
+        $q           = trim((string) ($this->request->getPost('q') ?? $this->request->getPost('item_name') ?? ''));
+        $formulation = trim((string) ($this->request->getPost('formulation') ?? ''));
+
+        if (mb_strlen($q) < 2) {
+            return $this->response->setJSON([
+                'update'     => 0,
+                'error_text' => 'Enter at least 2 characters of the medicine name first.',
+                'rows'       => [],
+                'csrfName'   => csrf_token(),
+                'csrfHash'   => csrf_hash(),
+            ]);
+        }
+
+        $gateway = new \App\Libraries\AiGatewayService($this->db);
+        $res = $gateway->searchMedicineWithGoogleAi($q, $formulation, 5);
+        if (! ($res['ok'] ?? false)) {
+            return $this->response->setJSON([
+                'update'     => 0,
+                'error_text' => (string) ($res['error'] ?? 'Google AI medicine search unavailable.'),
+                'rows'       => [],
+                'csrfName'   => csrf_token(),
+                'csrfHash'   => csrf_hash(),
+            ]);
+        }
+
+        $rawRows = is_array($res['data']['results'] ?? null) ? $res['data']['results'] : [];
+        $rows = [];
+        foreach ($rawRows as $item) {
+            if (! is_array($item)) {
+                continue;
+            }
+            $brand   = trim((string) ($item['brand_name'] ?? $item['display_name'] ?? ''));
+            $generic = $this->condenseLongGenericName(trim((string) ($item['generic_name'] ?? '')));
+            if ($brand === '' && $generic === '') {
+                continue;
+            }
+            $formRaw  = trim((string) ($item['formulation'] ?? ''));
+            $formNorm = $this->normalizeMedicineFormulation($formRaw, $brand);
+            $rows[] = [
+                'display_name'       => $brand !== '' ? $brand : $generic,
+                'brand_name'         => $brand !== '' ? $brand : $q,
+                'generic_name'       => $generic,
+                'snomed_search_term' => trim((string) ($item['snomed_search_term'] ?? $generic)),
+                'company_name'       => trim((string) ($item['company_name'] ?? '')),
+                'formulation'        => $formNorm !== '' ? $formNorm : $formRaw,
+                'substitutes'        => trim((string) ($item['substitutes'] ?? '')),
+                'dosage_restriction' => trim((string) ($item['dosage_restriction'] ?? '')),
+                'atc_code'           => strtoupper(trim((string) ($item['atc_code'] ?? ''))),
+                'snomed_code'        => '',
+                'source'             => 'Google AI Search',
+            ];
+        }
+
+        return $this->response->setJSON([
+            'update'         => 1,
+            'provider'       => (string) ($res['data']['provider'] ?? 'google-gemini-search'),
+            'model'          => (string) ($res['data']['model'] ?? ''),
+            'search_queries' => $res['data']['search_queries'] ?? [],
+            'rows'           => $rows,
+            'error_text'     => empty($rows) ? 'No matching Indian pharmacy products found via Google AI Search.' : ('Found ' . count($rows) . ' matching product(s) via Google AI Search.'),
+            'csrfName'       => csrf_token(),
+            'csrfHash'       => csrf_hash(),
+        ]);
+    }
+
+    /**
+     * Condense overly long multi-ingredient salt strings (e.g. 15+ vitamins/minerals)
+     * into a clean, prescription-friendly clinical category summary.
+     */
+    private function condenseLongGenericName(string $generic): string
+    {
+        $generic = trim(preg_replace('/\s+/', ' ', $generic) ?? $generic);
+        if ($generic === '') {
+            return '';
+        }
+
+        $parts = array_values(array_filter(array_map('trim', explode('+', $generic)), static fn($p) => $p !== ''));
+        if (count($parts) <= 3 && mb_strlen($generic) <= 105) {
+            return $generic;
+        }
+
+        $lower = mb_strtolower($generic);
+        $vitBCount = 0;
+        foreach (['thiamine', 'riboflavin', 'niacin', 'nicotinamide', 'pyridoxine', 'pantothen', 'biotin', 'vitamin h', 'folic acid', 'methylcobalamin', 'cyanocobalamin', 'vitamin b'] as $kw) {
+            if (str_contains($lower, $kw)) {
+                $vitBCount++;
+            }
+        }
+        $otherVitCount = 0;
+        foreach (['ascorbic', 'vitamin c', 'retinol', 'vitamin a', 'tocopherol', 'vitamin e', 'cholecalciferol', 'vitamin d', 'multivitamin'] as $kw) {
+            if (str_contains($lower, $kw)) {
+                $otherVitCount++;
+            }
+        }
+        $mineralCount = 0;
+        foreach (['zinc', 'manganese', 'copper', 'selenium', 'chromium', 'iodine', 'magnesium', 'iron', 'ferrous', 'calcium', 'potassium', 'multimineral'] as $kw) {
+            if (str_contains($lower, $kw)) {
+                $mineralCount++;
+            }
+        }
+
+        $tags = [];
+        if ($vitBCount >= 2 && $otherVitCount >= 2) {
+            $tags[] = 'Multivitamin';
+        } else {
+            if ($vitBCount >= 2) {
+                $tags[] = 'Vitamin B-Complex';
+            }
+            if (str_contains($lower, 'ascorbic') || str_contains($lower, 'vitamin c')) {
+                $tags[] = 'Vitamin C';
+            }
+            if (str_contains($lower, 'cholecalciferol') || str_contains($lower, 'vitamin d')) {
+                $tags[] = 'Vitamin D3';
+            }
+            if (str_contains($lower, 'tocopherol') || str_contains($lower, 'vitamin e')) {
+                $tags[] = 'Vitamin E';
+            }
+            if (str_contains($lower, 'retinol') || str_contains($lower, 'vitamin a')) {
+                $tags[] = 'Vitamin A';
+            }
+        }
+
+        if ($mineralCount >= 3 || str_contains($lower, 'multimineral')) {
+            $tags[] = 'Multimineral';
+        } elseif ($mineralCount > 0) {
+            if (str_contains($lower, 'calcium')) {
+                $tags[] = 'Calcium';
+            }
+            if (str_contains($lower, 'zinc')) {
+                $tags[] = 'Zinc';
+            }
+            if (str_contains($lower, 'iron') || str_contains($lower, 'ferrous')) {
+                $tags[] = 'Iron';
+            }
+        }
+
+        foreach (['lycopene' => 'Lycopene', 'curcumin' => 'Curcumin', 'omega' => 'Omega-3', 'ginseng' => 'Ginseng', 'grape seed' => 'Antioxidants', 'coenzyme' => 'CoQ10', 'l-carnitine' => 'L-Carnitine', 'probiotic' => 'Probiotics', 'lactobacillus' => 'Probiotics'] as $kw => $label) {
+            if (str_contains($lower, $kw) && ! in_array($label, $tags, true)) {
+                $tags[] = $label;
+            }
+        }
+
+        if (! empty($tags)) {
+            return implode(' + ', array_slice($tags, 0, 4));
+        }
+
+        // Generic fallback for non-vitamin >3-ingredient combos: strip strengths and keep first 3 + count
+        $cleanParts = [];
+        foreach (array_slice($parts, 0, 3) as $p) {
+            $cleanParts[] = trim(preg_replace('/\s*\([^)]*\)/', '', $p) ?? $p);
+        }
+        $extra = count($parts) - 3;
+        return implode(' + ', $cleanParts) . ($extra > 0 ? ' + ' . $extra . ' more' : '');
+    }
+
     public function opd_medicince_ai_details()
     {
         if (! $this->request->isAJAX()) {
@@ -3264,7 +3537,7 @@ class Opd_prescription extends BaseController
             'match_confidence'  => (string) ($match['match_confidence'] ?? 'exact'),
             'matched_item_name' => (string) ($match['matched_item_name'] ?? ''),
             'details'           => [
-                'genericname'        => trim((string) ($match['genericname'] ?? '')),
+                'genericname'        => $this->condenseLongGenericName(trim((string) ($match['genericname'] ?? ''))),
                 'salt_name'          => trim((string) ($match['salt_name'] ?? '')),
                 'formulation'        => trim((string) ($match['formulation'] ?? '')),
                 'company_name'       => trim((string) ($match['company_name'] ?? '')),

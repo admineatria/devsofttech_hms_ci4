@@ -33,6 +33,7 @@ All AI features across E-Atria HMS MUST call the hosted **E-Atria AI Service** (
 | `transcribeAudio(...)` | `POST /v1/stt/transcribe` | Medical voice dictation → text |
 | `translateText($text, $targetLang)` | `POST /v1/opd/translate` | OPD advice translation |
 | `clinicalDraft($prompt, $maxTokens, $jsonMode)` | `POST /v1/opd/clinical-draft` | Structured clinical draft text/JSON |
+| `searchMedicineWithGoogleAi($name, $form, $limit)` | `POST /v1/medicine/google-search` | Live Google Search grounded Indian pharmacy lookup |
 
 ---
 

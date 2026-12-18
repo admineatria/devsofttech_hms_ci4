@@ -1,12 +1,12 @@
 {
-  "version": "26.12.18.05",
-  "released_at": "2026-12-18 18:05:00",
-  "summary": "Central Google Gemini AI Gateway (ai.e-atria.net) with automatic ABDM Bridge authentication",
+  "version": "26.12.18.06",
+  "released_at": "2026-12-18 19:43:00",
+  "summary": "OPD Medicine Master modal UI redesign with 3-tier ABDM Drug Master + Google AI Search & phonetic matching",
   "highlights": [
-    "Added centralized AiGatewayService pointing to https://ai.e-atria.net by default and authenticating automatically via the hospital's existing ABDM Bridge token",
-    "Redesigned Admin AI Settings with auto-configured gateway status, optional server URL override, live ABDM auth test, and 24-hour usage tracking",
-    "Migrated Pathology OCR & lab extraction, Radiology AI reporting & DICOM preview, OPD document scan OCR, OPD clinical drafts, advice translation, and Voice STT to the central Gemini gateway",
-    "Removed all hardcoded legacy 139.59.13.39:8000 endpoints so client HMS servers upgrade seamlessly without manual reconfiguration"
+    "Redesigned /Opd_prescription/opd_medicince with a full-width medicine table, compact filter dropdown, clickable coding KPI chips, and modal popups for Add/Edit Medicine and Duplicates",
+    "Added 3-tier medicine enrichment: Tier 1 Local Pharmacy & ABDM Bridge Drug Master (with SOUNDEX/metaphone phonetic sound-alike matching), Tier 2 Live Google AI Search via ai.e-atria.net, and Tier 3 automatic ABDM SNOMED CT lookup",
+    "Selecting a product from Drug Master or Google AI Search now auto-corrects misspelled medicine names even in Edit mode",
+    "Added smart clinical summarization for long 4+ ingredient multivitamin/supplement salt strings and crisp Bootstrap Icons across all actions"
   ],
   "run_migrations": false,
   "clear_cache": true
