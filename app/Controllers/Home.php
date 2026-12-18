@@ -228,6 +228,8 @@ class Home extends BaseController
             $ipdTrend[] = $ipdTrendMap[$dayKey] ?? 0;
         }
 
+        $abdmInsights = $this->getAbdmInsightsData($todayStart, $tomorrowStart, $monthStartDateTime, $trendDays);
+
         $data = [
             'user' => $user,
             'opd_today' => $opdToday,
@@ -246,6 +248,7 @@ class Home extends BaseController
             'trend_opd' => $opdTrend,
             'trend_ipd' => $ipdTrend,
             'month_start' => $monthStart,
+            'abdm_insights' => $abdmInsights,
         ];
 
         return view('dashboard/index', $data);
@@ -374,6 +377,482 @@ class Home extends BaseController
         }
 
         return view('dashboard/diagnosis', compact('fromDate', 'toDate', 'totals', 'modalityRows'));
+    }
+
+    public function abdmDashboard()
+    {
+        if (($response = $this->dashboardAccessResponse('dashboard/abdm', 'ABDM Insights Dashboard')) !== null) {
+            return $response;
+        }
+
+        [$fromDate, $toDate, $fromDateTime, $toExclusive] = $this->dashboardDateRange();
+
+        // Build daily trend range: if single day selected, show current month up to toDate for context
+        $trendStart = ($fromDate === $toDate) ? date('Y-m-01', strtotime($toDate)) : $fromDate;
+        $trendEnd   = $toDate;
+        $trendDays  = [];
+        $curTs      = strtotime($trendStart);
+        $endTs      = strtotime($trendEnd);
+        $guard      = 0;
+        while ($curTs !== false && $endTs !== false && $curTs <= $endTs && $guard < 366) {
+            $trendDays[] = date('Y-m-d', $curTs);
+            $curTs       = strtotime('+1 day', $curTs);
+            $guard++;
+        }
+
+        $today             = date('Y-m-d');
+        $todayStart        = $today . ' 00:00:00';
+        $tomorrowStart     = date('Y-m-d', strtotime('+1 day')) . ' 00:00:00';
+        $monthStartDt      = date('Y-m-01') . ' 00:00:00';
+        $abdmSummary       = $this->getAbdmInsightsData($todayStart, $tomorrowStart, $monthStartDt, $trendDays);
+        $rangeData         = $this->getAbdmRangeDetails($fromDate, $toDate, $fromDateTime, $toExclusive, $trendDays);
+
+        return view('dashboard/abdm', [
+            'fromDate'     => $fromDate,
+            'toDate'       => $toDate,
+            'abdmSummary'  => $abdmSummary,
+            'rangeTotals'  => $rangeData['totals'],
+            'hiTypeRows'   => $rangeData['hi_type_rows'],
+            'recentAbha'   => $rangeData['recent_abha'],
+            'recentRecords'=> $rangeData['recent_records'],
+            'trendLabels'  => $rangeData['trend_labels'],
+            'trendCreated' => $rangeData['trend_created'],
+            'trendVerified'=> $rangeData['trend_verified'],
+            'trendRecords' => $rangeData['trend_records'],
+        ]);
+    }
+
+    /**
+     * @param string[] $trendDays
+     * @return array<string, mixed>
+     */
+    private function getAbdmInsightsData(
+        string $todayStart,
+        string $tomorrowStart,
+        string $monthStartDateTime,
+        array $trendDays
+    ): array {
+        $result = [
+            'abha_created_today'   => 0,
+            'abha_created_month'   => 0,
+            'abha_created_total'   => 0,
+            'abha_verified_today'  => 0,
+            'abha_verified_month'  => 0,
+            'abha_verified_total'  => 0,
+            'records_linked_today' => 0,
+            'records_linked_month' => 0,
+            'records_linked_total' => 0,
+            'opd_tokens_today'     => 0,
+            'opd_tokens_month'     => 0,
+            'opd_tokens_total'     => 0,
+            'trend_abha_created'   => array_fill(0, count($trendDays), 0),
+            'trend_abha_verified'  => array_fill(0, count($trendDays), 0),
+            'trend_records_linked' => array_fill(0, count($trendDays), 0),
+        ];
+
+        $trendStartDt = ($trendDays[0] ?? date('Y-m-01')) . ' 00:00:00';
+        $trendEndExcl = date('Y-m-d', strtotime(($trendDays[count($trendDays) - 1] ?? date('Y-m-d')) . ' +1 day')) . ' 00:00:00';
+        $todayDate    = substr($todayStart, 0, 10);
+        $monthStart   = substr($monthStartDateTime, 0, 10);
+
+        try {
+            if ($this->db->tableExists('patient_master')) {
+                $pmFields = $this->db->getFieldNames('patient_master') ?? [];
+                $abhaCol  = $this->resolveExistingAbdmColumn($pmFields, ['abha_id', 'abha_no', 'abha']);
+
+                if ($abhaCol !== null) {
+                    $validAbhaSql = "`{$abhaCol}` REGEXP '^[0-9]{14}$'";
+                    $verifiedCond = $this->buildAbhaVerifiedCondition($pmFields);
+
+                    // Verified ABHA total
+                    $verifiedTotalBuilder = $this->db->table('patient_master')->where($validAbhaSql, null, false);
+                    if ($verifiedCond !== '') {
+                        $verifiedTotalBuilder->where($verifiedCond, null, false);
+                    }
+                    $result['abha_verified_total'] = (int) $verifiedTotalBuilder->countAllResults();
+
+                    // Verified ABHA date expression
+                    $verifiedDateExpr = $this->buildCoalesceDateExpr($pmFields, ['abha_verified_at', 'abdm_linked_at']);
+                    if ($verifiedDateExpr !== '') {
+                        $vToday = $this->db->table('patient_master')
+                            ->where($validAbhaSql, null, false)
+                            ->where("{$verifiedDateExpr} >= " . $this->db->escape($todayStart), null, false)
+                            ->where("{$verifiedDateExpr} < " . $this->db->escape($tomorrowStart), null, false);
+                        if ($verifiedCond !== '') {
+                            $vToday->where($verifiedCond, null, false);
+                        }
+                        $result['abha_verified_today'] = (int) $vToday->countAllResults();
+
+                        $vMonth = $this->db->table('patient_master')
+                            ->where($validAbhaSql, null, false)
+                            ->where("{$verifiedDateExpr} >= " . $this->db->escape($monthStartDateTime), null, false)
+                            ->where("{$verifiedDateExpr} < " . $this->db->escape($tomorrowStart), null, false);
+                        if ($verifiedCond !== '') {
+                            $vMonth->where($verifiedCond, null, false);
+                        }
+                        $result['abha_verified_month'] = (int) $vMonth->countAllResults();
+
+                        $vTrendRows = $this->db->table('patient_master')
+                            ->select("DATE_FORMAT({$verifiedDateExpr}, '%Y-%m-%d') AS yd", false)
+                            ->select('COUNT(id) AS total', false)
+                            ->where($validAbhaSql, null, false)
+                            ->where("{$verifiedDateExpr} >= " . $this->db->escape($trendStartDt), null, false)
+                            ->where("{$verifiedDateExpr} < " . $this->db->escape($trendEndExcl), null, false);
+                        if ($verifiedCond !== '') {
+                            $vTrendRows->where($verifiedCond, null, false);
+                        }
+                        $vMap = [];
+                        foreach ($vTrendRows->groupBy('yd')->get()->getResult() as $row) {
+                            $vMap[(string) $row->yd] = (int) $row->total;
+                        }
+                        $result['trend_abha_verified'] = array_map(
+                            static fn (string $d): int => $vMap[$d] ?? 0,
+                            $trendDays
+                        );
+                    }
+                }
+
+                // New ABHA Created in HMS
+                if (in_array('abha_created_in_hms', $pmFields, true)) {
+                    $result['abha_created_total'] = (int) $this->db->table('patient_master')
+                        ->where('abha_created_in_hms', 1)
+                        ->countAllResults();
+
+                    $createdDateExpr = $this->buildCoalesceDateExpr($pmFields, ['abha_created_at', 'abdm_linked_at']);
+                    if ($createdDateExpr !== '') {
+                        $result['abha_created_today'] = (int) $this->db->table('patient_master')
+                            ->where('abha_created_in_hms', 1)
+                            ->where("{$createdDateExpr} >= " . $this->db->escape($todayStart), null, false)
+                            ->where("{$createdDateExpr} < " . $this->db->escape($tomorrowStart), null, false)
+                            ->countAllResults();
+
+                        $result['abha_created_month'] = (int) $this->db->table('patient_master')
+                            ->where('abha_created_in_hms', 1)
+                            ->where("{$createdDateExpr} >= " . $this->db->escape($monthStartDateTime), null, false)
+                            ->where("{$createdDateExpr} < " . $this->db->escape($tomorrowStart), null, false)
+                            ->countAllResults();
+
+                        $cTrendRows = $this->db->table('patient_master')
+                            ->select("DATE_FORMAT({$createdDateExpr}, '%Y-%m-%d') AS yd", false)
+                            ->select('COUNT(id) AS total', false)
+                            ->where('abha_created_in_hms', 1)
+                            ->where("{$createdDateExpr} >= " . $this->db->escape($trendStartDt), null, false)
+                            ->where("{$createdDateExpr} < " . $this->db->escape($trendEndExcl), null, false)
+                            ->groupBy('yd')
+                            ->get()
+                            ->getResult();
+                        $cMap = [];
+                        foreach ($cTrendRows as $row) {
+                            $cMap[(string) $row->yd] = (int) $row->total;
+                        }
+                        $result['trend_abha_created'] = array_map(
+                            static fn (string $d): int => $cMap[$d] ?? 0,
+                            $trendDays
+                        );
+                    }
+                }
+            }
+
+            if ($this->db->tableExists('health_records')) {
+                $hrFields       = $this->db->getFieldNames('health_records') ?? [];
+                $pushedStatuses = ['queued', 'pushed', 'linked'];
+                $result['records_linked_total'] = (int) $this->db->table('health_records')
+                    ->whereIn('push_status', $pushedStatuses)
+                    ->countAllResults();
+
+                $hrDateExpr = $this->buildCoalesceDateExpr($hrFields, ['linked_at', 'push_at', 'updated_at', 'created_at']);
+                if ($hrDateExpr !== '') {
+                    $result['records_linked_today'] = (int) $this->db->table('health_records')
+                        ->whereIn('push_status', $pushedStatuses)
+                        ->where("{$hrDateExpr} >= " . $this->db->escape($todayStart), null, false)
+                        ->where("{$hrDateExpr} < " . $this->db->escape($tomorrowStart), null, false)
+                        ->countAllResults();
+
+                    $result['records_linked_month'] = (int) $this->db->table('health_records')
+                        ->whereIn('push_status', $pushedStatuses)
+                        ->where("{$hrDateExpr} >= " . $this->db->escape($monthStartDateTime), null, false)
+                        ->where("{$hrDateExpr} < " . $this->db->escape($tomorrowStart), null, false)
+                        ->countAllResults();
+
+                    $rTrendRows = $this->db->table('health_records')
+                        ->select("DATE_FORMAT({$hrDateExpr}, '%Y-%m-%d') AS yd", false)
+                        ->select('COUNT(id) AS total', false)
+                        ->whereIn('push_status', $pushedStatuses)
+                        ->where("{$hrDateExpr} >= " . $this->db->escape($trendStartDt), null, false)
+                        ->where("{$hrDateExpr} < " . $this->db->escape($trendEndExcl), null, false)
+                        ->groupBy('yd')
+                        ->get()
+                        ->getResult();
+                    $rMap = [];
+                    foreach ($rTrendRows as $row) {
+                        $rMap[(string) $row->yd] = (int) $row->total;
+                    }
+                    $result['trend_records_linked'] = array_map(
+                        static fn (string $d): int => $rMap[$d] ?? 0,
+                        $trendDays
+                    );
+                }
+            }
+
+            if ($this->db->tableExists('abdm_opd_tokens')) {
+                $result['opd_tokens_total'] = (int) $this->db->table('abdm_opd_tokens')->countAllResults();
+                $result['opd_tokens_today'] = (int) $this->db->table('abdm_opd_tokens')
+                    ->where('queue_date', $todayDate)
+                    ->countAllResults();
+                $result['opd_tokens_month'] = (int) $this->db->table('abdm_opd_tokens')
+                    ->where('queue_date >=', $monthStart)
+                    ->where('queue_date <=', $todayDate)
+                    ->countAllResults();
+            }
+        } catch (\Throwable $e) {
+            log_message('warning', 'ABDM dashboard insights aggregation warning: ' . $e->getMessage());
+        }
+
+        return $result;
+    }
+
+    /**
+     * @param string[] $trendDays
+     * @return array<string, mixed>
+     */
+    private function getAbdmRangeDetails(
+        string $fromDate,
+        string $toDate,
+        string $fromDateTime,
+        string $toExclusive,
+        array $trendDays
+    ): array {
+        $totals = [
+            'abha_created'   => 0,
+            'abha_verified'  => 0,
+            'records_linked' => 0,
+            'opd_tokens'     => 0,
+        ];
+        $hiTypeRows    = [];
+        $recentAbha    = [];
+        $recentRecords = [];
+        $trendLabels   = array_map(static fn (string $d): string => date('d M', strtotime($d)), $trendDays);
+        $trendCreated  = array_fill(0, count($trendDays), 0);
+        $trendVerified = array_fill(0, count($trendDays), 0);
+        $trendRecords  = array_fill(0, count($trendDays), 0);
+
+        $trendStartDt = ($trendDays[0] ?? $fromDate) . ' 00:00:00';
+        $trendEndExcl = date('Y-m-d', strtotime(($trendDays[count($trendDays) - 1] ?? $toDate) . ' +1 day')) . ' 00:00:00';
+
+        try {
+            if ($this->db->tableExists('patient_master')) {
+                $pmFields = $this->db->getFieldNames('patient_master') ?? [];
+                $abhaCol  = $this->resolveExistingAbdmColumn($pmFields, ['abha_id', 'abha_no', 'abha']);
+
+                if ($abhaCol !== null) {
+                    $validAbhaSql     = "`{$abhaCol}` REGEXP '^[0-9]{14}$'";
+                    $verifiedCond     = $this->buildAbhaVerifiedCondition($pmFields);
+                    $verifiedDateExpr = $this->buildCoalesceDateExpr($pmFields, ['abha_verified_at', 'abdm_linked_at']);
+
+                    if ($verifiedDateExpr !== '') {
+                        $vBuilder = $this->db->table('patient_master')
+                            ->where($validAbhaSql, null, false)
+                            ->where("{$verifiedDateExpr} >= " . $this->db->escape($fromDateTime), null, false)
+                            ->where("{$verifiedDateExpr} < " . $this->db->escape($toExclusive), null, false);
+                        if ($verifiedCond !== '') {
+                            $vBuilder->where($verifiedCond, null, false);
+                        }
+                        $totals['abha_verified'] = (int) $vBuilder->countAllResults();
+
+                        $vTrend = $this->db->table('patient_master')
+                            ->select("DATE_FORMAT({$verifiedDateExpr}, '%Y-%m-%d') AS yd", false)
+                            ->select('COUNT(id) AS total', false)
+                            ->where($validAbhaSql, null, false)
+                            ->where("{$verifiedDateExpr} >= " . $this->db->escape($trendStartDt), null, false)
+                            ->where("{$verifiedDateExpr} < " . $this->db->escape($trendEndExcl), null, false);
+                        if ($verifiedCond !== '') {
+                            $vTrend->where($verifiedCond, null, false);
+                        }
+                        $vMap = [];
+                        foreach ($vTrend->groupBy('yd')->get()->getResult() as $row) {
+                            $vMap[(string) $row->yd] = (int) $row->total;
+                        }
+                        $trendVerified = array_map(static fn (string $d): int => $vMap[$d] ?? 0, $trendDays);
+
+                        $selectCols = [
+                            'id',
+                            'p_code',
+                            'p_fname',
+                            "`{$abhaCol}` AS abha_number",
+                            "{$verifiedDateExpr} AS activity_at",
+                        ];
+                        if (in_array('abha_address', $pmFields, true)) {
+                            $selectCols[] = 'abha_address';
+                        }
+                        if (in_array('abha_created_in_hms', $pmFields, true)) {
+                            $selectCols[] = 'abha_created_in_hms';
+                        }
+                        if (in_array('abha_verified_status', $pmFields, true)) {
+                            $selectCols[] = 'abha_verified_status';
+                        }
+
+                        $recentBuilder = $this->db->table('patient_master')
+                            ->select(implode(', ', $selectCols), false)
+                            ->where($validAbhaSql, null, false)
+                            ->where("{$verifiedDateExpr} >= " . $this->db->escape($fromDateTime), null, false)
+                            ->where("{$verifiedDateExpr} < " . $this->db->escape($toExclusive), null, false);
+                        if ($verifiedCond !== '') {
+                            $recentBuilder->where($verifiedCond, null, false);
+                        }
+                        $recentAbha = $recentBuilder
+                            ->orderBy('activity_at', 'DESC')
+                            ->limit(25)
+                            ->get()
+                            ->getResultArray();
+                    }
+                }
+
+                if (in_array('abha_created_in_hms', $pmFields, true)) {
+                    $createdDateExpr = $this->buildCoalesceDateExpr($pmFields, ['abha_created_at', 'abdm_linked_at']);
+                    if ($createdDateExpr !== '') {
+                        $totals['abha_created'] = (int) $this->db->table('patient_master')
+                            ->where('abha_created_in_hms', 1)
+                            ->where("{$createdDateExpr} >= " . $this->db->escape($fromDateTime), null, false)
+                            ->where("{$createdDateExpr} < " . $this->db->escape($toExclusive), null, false)
+                            ->countAllResults();
+
+                        $cMap = [];
+                        $cRows = $this->db->table('patient_master')
+                            ->select("DATE_FORMAT({$createdDateExpr}, '%Y-%m-%d') AS yd", false)
+                            ->select('COUNT(id) AS total', false)
+                            ->where('abha_created_in_hms', 1)
+                            ->where("{$createdDateExpr} >= " . $this->db->escape($trendStartDt), null, false)
+                            ->where("{$createdDateExpr} < " . $this->db->escape($trendEndExcl), null, false)
+                            ->groupBy('yd')
+                            ->get()
+                            ->getResult();
+                        foreach ($cRows as $row) {
+                            $cMap[(string) $row->yd] = (int) $row->total;
+                        }
+                        $trendCreated = array_map(static fn (string $d): int => $cMap[$d] ?? 0, $trendDays);
+                    }
+                }
+            }
+
+            if ($this->db->tableExists('health_records')) {
+                $hrFields       = $this->db->getFieldNames('health_records') ?? [];
+                $pushedStatuses = ['queued', 'pushed', 'linked'];
+                $hrDateExpr     = $this->buildCoalesceDateExpr($hrFields, ['linked_at', 'push_at', 'updated_at', 'created_at']);
+
+                if ($hrDateExpr !== '') {
+                    $totals['records_linked'] = (int) $this->db->table('health_records')
+                        ->whereIn('push_status', $pushedStatuses)
+                        ->where("{$hrDateExpr} >= " . $this->db->escape($fromDateTime), null, false)
+                        ->where("{$hrDateExpr} < " . $this->db->escape($toExclusive), null, false)
+                        ->countAllResults();
+
+                    $hiTypeRows = $this->db->table('health_records')
+                        ->select("COALESCE(NULLIF(hi_type, ''), 'Other') AS label", false)
+                        ->select('COUNT(id) AS total, COUNT(DISTINCT patient_id) AS patients', false)
+                        ->whereIn('push_status', $pushedStatuses)
+                        ->where("{$hrDateExpr} >= " . $this->db->escape($fromDateTime), null, false)
+                        ->where("{$hrDateExpr} < " . $this->db->escape($toExclusive), null, false)
+                        ->groupBy('label')
+                        ->orderBy('total', 'DESC')
+                        ->get()
+                        ->getResultArray();
+
+                    $rMap = [];
+                    $rRows = $this->db->table('health_records')
+                        ->select("DATE_FORMAT({$hrDateExpr}, '%Y-%m-%d') AS yd", false)
+                        ->select('COUNT(id) AS total', false)
+                        ->whereIn('push_status', $pushedStatuses)
+                        ->where("{$hrDateExpr} >= " . $this->db->escape($trendStartDt), null, false)
+                        ->where("{$hrDateExpr} < " . $this->db->escape($trendEndExcl), null, false)
+                        ->groupBy('yd')
+                        ->get()
+                        ->getResult();
+                    foreach ($rRows as $row) {
+                        $rMap[(string) $row->yd] = (int) $row->total;
+                    }
+                    $trendRecords = array_map(static fn (string $d): int => $rMap[$d] ?? 0, $trendDays);
+
+                    $hrDateExprAliased = $this->buildCoalesceDateExpr($hrFields, ['linked_at', 'push_at', 'updated_at', 'created_at'], 'hr');
+                    $recentRecords = $this->db->table('health_records hr')
+                        ->select("hr.id, hr.hi_type, hr.push_status, hr.care_context_reference, hr.abha_id, {$hrDateExprAliased} AS linked_time, p.p_code, p.p_fname", false)
+                        ->join('patient_master p', 'p.id = hr.patient_id', 'left')
+                        ->whereIn('hr.push_status', $pushedStatuses)
+                        ->where("{$hrDateExprAliased} >= " . $this->db->escape($fromDateTime), null, false)
+                        ->where("{$hrDateExprAliased} < " . $this->db->escape($toExclusive), null, false)
+                        ->orderBy('linked_time', 'DESC')
+                        ->limit(25)
+                        ->get()
+                        ->getResultArray();
+                }
+            }
+
+            if ($this->db->tableExists('abdm_opd_tokens')) {
+                $totals['opd_tokens'] = (int) $this->db->table('abdm_opd_tokens')
+                    ->where('queue_date >=', $fromDate)
+                    ->where('queue_date <=', $toDate)
+                    ->countAllResults();
+            }
+        } catch (\Throwable $e) {
+            log_message('warning', 'ABDM range details aggregation warning: ' . $e->getMessage());
+        }
+
+        return [
+            'totals'         => $totals,
+            'hi_type_rows'   => $hiTypeRows,
+            'recent_abha'    => $recentAbha,
+            'recent_records' => $recentRecords,
+            'trend_labels'   => $trendLabels,
+            'trend_created'  => $trendCreated,
+            'trend_verified' => $trendVerified,
+            'trend_records'  => $trendRecords,
+        ];
+    }
+
+    /**
+     * @param string[] $fields
+     * @param string[] $candidates
+     */
+    private function resolveExistingAbdmColumn(array $fields, array $candidates): ?string
+    {
+        foreach ($candidates as $col) {
+            if (in_array($col, $fields, true)) {
+                return $col;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @param string[] $fields
+     * @param string[] $candidates
+     */
+    private function buildCoalesceDateExpr(array $fields, array $candidates, string $alias = ''): string
+    {
+        $cols = [];
+        foreach ($candidates as $col) {
+            if (in_array($col, $fields, true)) {
+                $cols[] = $alias !== '' ? "{$alias}.`{$col}`" : "`{$col}`";
+            }
+        }
+
+        if ($cols === []) {
+            return '';
+        }
+
+        return count($cols) === 1 ? $cols[0] : 'COALESCE(' . implode(', ', $cols) . ')';
+    }
+
+    /**
+     * @param string[] $pmFields
+     */
+    private function buildAbhaVerifiedCondition(array $pmFields): string
+    {
+        if (! in_array('abha_verified_status', $pmFields, true)) {
+            return '';
+        }
+
+        return "(UPPER(COALESCE(`abha_verified_status`, '')) IN ('VERIFIED', 'ACTIVE') OR (`abha_verified_status` IS NULL OR `abha_verified_status` = ''))";
     }
 
     private function dashboardAccessResponse(string $route, string $title)

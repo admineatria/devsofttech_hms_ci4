@@ -227,6 +227,11 @@ class Abha extends BaseController
             session()->set('abha_comm_mobile_' . $newTxnId, $requestMobileClean);
         }
 
+        if ($abhaCreated && ! $alreadyExists) {
+            $abhaMeta['is_new_abha'] = true;
+            session()->set('abha_is_new_num_' . $aadhaarVerifiedAbha, true);
+        }
+
         $patientInfo = $this->tryAutoLinkByDirectMatch($abhaNum, $name, $mobile, $profileGender, $profileDob, $abhaMeta);
 
         $responseBase = [
@@ -515,6 +520,11 @@ class Abha extends BaseController
             session()->set('abha_comm_mobile_' . $newTxnId, $requestMobile);
         }
 
+        if ($abhaCreated && ! $alreadyExists) {
+            $abhaMeta['is_new_abha'] = true;
+            session()->set('abha_is_new_num_' . $aadhaarVerifiedAbha, true);
+        }
+
         $patientInfo = $this->tryAutoLinkByDirectMatch($abhaNum, $name, $mobile, $profileGender, $profileDob, $abhaMeta);
 
         $responseBase = [
@@ -756,8 +766,13 @@ class Abha extends BaseController
             $abhaNum = $savedExistingNum;
         }
         $alreadyExists = (bool) (session()->get('abha_already_exists_' . $txnId) ?? false);
-        if (! $alreadyExists && strlen(preg_replace('/\D/', '', $abhaNum)) === 14 && $abhaAddress !== '') {
+        $commAbhaClean = preg_replace('/\D/', '', $abhaNum);
+        if (! $alreadyExists && strlen($commAbhaClean) === 14 && $abhaAddress !== '') {
             $alreadyExists = true;
+        }
+        if (strlen($commAbhaClean) === 14 && ! $alreadyExists) {
+            $abhaMeta['is_new_abha'] = true;
+            session()->set('abha_is_new_num_' . $commAbhaClean, true);
         }
 
         $patientInfo = $this->tryAutoLinkByDirectMatch($abhaNum, $name, $mobile, $gender, $dob, $abhaMeta);
@@ -2747,6 +2762,15 @@ class Abha extends BaseController
         $abhaNumClean = preg_replace('/\D/', '', $abhaNum);
         $abhaAddress  = trim((string) ($abhaMeta['abha_address'] ?? ''));
 
+        $isNewPost = $this->request->getPost('is_new_abha');
+        $isNewFromSession = $abhaNumClean !== '' && (bool) (session()->get('abha_is_new_num_' . $abhaNumClean) ?? false);
+        if ($isNewFromSession || ($isNewPost !== null && $this->toDbBool($isNewPost) === 1)) {
+            $abhaMeta['is_new_abha'] = true;
+            if ($abhaNumClean !== '') {
+                session()->remove('abha_is_new_num_' . $abhaNumClean);
+            }
+        }
+
         if ($abhaNumClean === '' && $abhaAddress === '') {
             return $this->response->setJSON(['ok' => 0, 'error_text' => 'Missing ABHA identifier.']);
         }
@@ -2873,6 +2897,15 @@ class Abha extends BaseController
         $abhaField    = $this->resolveAbhaFieldName($fields);
         $abhaNumClean = preg_replace('/\D/', '', $abhaNum);
         $abhaAddress  = trim((string) ($abhaMeta['abha_address'] ?? ''));
+
+        $isNewPost = $this->request->getPost('is_new_abha');
+        $isNewFromSession = $abhaNumClean !== '' && (bool) (session()->get('abha_is_new_num_' . $abhaNumClean) ?? false);
+        if ($isNewFromSession || ($isNewPost !== null && $this->toDbBool($isNewPost) === 1)) {
+            $abhaMeta['is_new_abha'] = true;
+            if ($abhaNumClean !== '') {
+                session()->remove('abha_is_new_num_' . $abhaNumClean);
+            }
+        }
 
         $existing = null;
         if ($abhaField && $abhaNumClean !== '') {
@@ -3296,6 +3329,9 @@ class Abha extends BaseController
         if (($abhaNumClean !== '' || $abhaAddress !== '') && in_array('abdm_linked_at', $fields, true)) {
             $repairData['abdm_linked_at'] = date('Y-m-d H:i:s');
         }
+        if ($abhaNumClean !== '' && in_array('abha_verified_at', $fields, true)) {
+            $repairData['abha_verified_at'] = date('Y-m-d H:i:s');
+        }
 
         $db->table('patient_master')->where('id', $patientId)->update($repairData);
 
@@ -3362,6 +3398,9 @@ class Abha extends BaseController
         if (($abhaNumClean !== '' || $abhaAddress !== '') && in_array('abdm_linked_at', $fields, true)) {
             $insertData['abdm_linked_at'] = date('Y-m-d H:i:s');
         }
+        if ($abhaNumClean !== '' && in_array('abha_verified_at', $fields, true)) {
+            $insertData['abha_verified_at'] = date('Y-m-d H:i:s');
+        }
 
         $patientModel = new \App\Models\PatientModel();
         $patientId    = $patientModel->insertPatient($insertData);
@@ -3396,6 +3435,9 @@ class Abha extends BaseController
         if (($abhaNumClean !== '' || $abhaAddress !== '') && in_array('abdm_linked_at', $fields, true)) {
             $updates['abdm_linked_at'] = date('Y-m-d H:i:s');
         }
+        if ($abhaNumClean !== '' && in_array('abha_verified_at', $fields, true)) {
+            $updates['abha_verified_at'] = date('Y-m-d H:i:s');
+        }
 
         if ($updates !== []) {
             $db->table('patient_master')->where('id', $patientId)->update($updates);
@@ -3404,9 +3446,21 @@ class Abha extends BaseController
 
     private function applyAbhaMetaColumns(array &$target, array $abhaMeta, array $fields): void
     {
+        if (! empty($abhaMeta['is_new_abha'])) {
+            if (in_array('abha_created_in_hms', $fields, true)) {
+                $target['abha_created_in_hms'] = 1;
+            }
+            if (in_array('abha_created_at', $fields, true)) {
+                $target['abha_created_at'] = date('Y-m-d H:i:s');
+            }
+        }
+
         $verifiedStatus = trim((string) ($abhaMeta['verified_status'] ?? ''));
         if ($verifiedStatus !== '' && in_array('abha_verified_status', $fields, true)) {
             $target['abha_verified_status'] = strtoupper($verifiedStatus);
+        }
+        if ($verifiedStatus !== '' && in_array('abha_verified_at', $fields, true)) {
+            $target['abha_verified_at'] = date('Y-m-d H:i:s');
         }
 
         $verificationType = trim((string) ($abhaMeta['verification_type'] ?? ''));

@@ -11,6 +11,7 @@ $routes->get('dashboard', 'Home::dashboard');
 $routes->get('dashboard/opd', 'Home::opdDashboard');
 $routes->get('dashboard/ipd', 'Home::ipdDashboard');
 $routes->get('dashboard/diagnosis', 'Home::diagnosisDashboard');
+$routes->get('dashboard/abdm', 'Home::abdmDashboard');
 $routes->get('my-profile', 'Home::myProfile');
 $routes->post('my-profile/save', 'Home::myProfileSave');
 $routes->post('my-profile/save-settings', 'Home::myProfileSaveSettings');

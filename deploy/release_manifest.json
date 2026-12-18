@@ -1,10 +1,13 @@
 {
-  "version": "26.12.17.16",
-  "released_at": "2026-12-17 23:42:00",
-  "summary": "Move NHCX / PMJAY Workspace link under Billing sidebar section",
+  "version": "26.12.18.01",
+  "released_at": "2026-12-18 10:50:00",
+  "summary": "Add ABDM Insights KPIs, daily activity chart, and drill-down dashboard",
   "highlights": [
-    "Moved 'NHCX / PMJAY Workspace' menu item into the Billing sidebar section right below IPD Billing"
+    "Added ABDM Insights KPI cards (Today, Current Month, Overall Total) to the main Dashboard for ABHA Verified, New ABHA Created, Digital Records Linked, and Scan & Share Tokens",
+    "Added ABDM Daily Activity chart alongside Daily Case Trend on the main Dashboard",
+    "Added dedicated ABDM Insights drill-down dashboard (dashboard/abdm) with date filters, HI-type breakdown, and recent ABHA/record activity tables",
+    "Added patient_master ABHA creation & verification tracking columns (abha_created_in_hms, abha_created_at, abha_verified_at) with backfill migration"
   ],
-  "run_migrations": false,
+  "run_migrations": true,
   "clear_cache": true
 }
