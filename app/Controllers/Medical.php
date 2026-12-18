@@ -3591,13 +3591,41 @@ class Medical extends BaseController
 
     public function invoice_print($invoiceId, $printFormat = 0)
     {
-        if ($deny = $this->ensurePharmacyAccess()) {
-            return $deny;
+        $invoiceId = (int) $invoiceId;
+        $pharmacyDeny = $this->ensurePharmacyAccess();
+        $isIpdBillingPrintOnly = false;
+
+        if ($pharmacyDeny !== null) {
+            $user = service('auth')->user();
+            $hasIpdBillingAccess = $user && method_exists($user, 'can') && (
+                $user->can('billing.access')
+                || $user->can('billing.ipd.invoice')
+                || $user->can('billing.ipd.bill.print')
+                || $user->can('billing.ipd.panel')
+                || $user->can('billing.*')
+            );
+            if (! $hasIpdBillingAccess) {
+                return $pharmacyDeny;
+            }
+            $isIpdBillingPrintOnly = true;
         }
 
-        $invoiceId = (int) $invoiceId;
         if ($invoiceId <= 0 || ! $this->db->tableExists('invoice_med_master')) {
             return view('medical/placeholder', ['title' => 'Invalid invoice']);
+        }
+
+        $invoiceCheck = $this->db->table('invoice_med_master')->where('id', $invoiceId)->get()->getRow();
+        if (! $invoiceCheck) {
+            return view('medical/placeholder', ['title' => 'Invoice not found']);
+        }
+
+        // IPD Billing users (without Pharmacy module access) may ONLY print pharmacy bills linked to an IPD admission.
+        if ($isIpdBillingPrintOnly) {
+            $linkedIpdId   = (int) ($invoiceCheck->ipd_id ?? 0);
+            $linkedIpdCode = trim((string) ($invoiceCheck->ipd_code ?? ''));
+            if ($linkedIpdId <= 0 && $linkedIpdCode === '') {
+                return $pharmacyDeny;
+            }
         }
 
         $this->recalculateInvoiceTotals($invoiceId);
