@@ -148,15 +148,17 @@ class DoctorDocument extends BaseController
 
         $logoFile    = defined('H_logo') ? (string) constant('H_logo') : 'logo.png';
         $logoAbsPath = FCPATH . 'assets/images/' . $logoFile;
-        $logoSrc = $this->buildImageDataUriFromPath($logoAbsPath);
-        if ($logoSrc === '' && is_file($logoAbsPath)) {
+        $logoSrc = '';
+        if (is_file($logoAbsPath) && is_readable($logoAbsPath)) {
             $logoSrc = str_replace('\\', '/', $logoAbsPath);
         }
         if ($logoSrc === '') {
             $globMatches = glob(FCPATH . 'assets/images/hospital_logo_*');
             if (is_array($globMatches) && ! empty($globMatches)) {
                 usort($globMatches, fn($a, $b) => filemtime($b) <=> filemtime($a));
-                $logoSrc = $this->buildImageDataUriFromPath($globMatches[0]);
+                if (is_file($globMatches[0]) && is_readable($globMatches[0])) {
+                    $logoSrc = str_replace('\\', '/', $globMatches[0]);
+                }
             }
         }
         if ($logoSrc === '') {
@@ -173,8 +175,8 @@ class DoctorDocument extends BaseController
         $drSignFile = (string) ($doc['dr_sign'] ?? $doc['sign_image'] ?? $doc['doctor_sign'] ?? '');
         if ($drSignFile !== '') {
             $drSignAbsPath = FCPATH . 'assets/images/' . ltrim($drSignFile, '/\\');
-            $drSignSrc = $this->buildImageDataUriFromPath($drSignAbsPath);
-            if ($drSignSrc === '' && is_file($drSignAbsPath)) {
+            $drSignSrc = '';
+            if (is_file($drSignAbsPath) && is_readable($drSignAbsPath)) {
                 $drSignSrc = str_replace('\\', '/', $drSignAbsPath);
             }
             if ($drSignSrc === '') {
@@ -265,15 +267,118 @@ class DoctorDocument extends BaseController
             }
         }
 
-        if ($logoAbsPath !== '') {
-            $src = $this->buildImageDataUriFromPath($logoAbsPath);
-            if ($src !== '') {
-                return $src;
-            }
+        if ($logoAbsPath !== '' && is_file($logoAbsPath) && is_readable($logoAbsPath)) {
             return str_replace('\\', '/', $logoAbsPath);
         }
 
         return 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAA=';
+    }
+
+    /**
+     * Safely write HTML to mPDF without hitting pcre.backtrack_limit:
+     * 1. Raises pcre.backtrack_limit for the request.
+     * 2. Extracts inline base64 data:image URIs into $mpdf->imageVars (var:doc_img_N)
+     *    using a zero-regex scanner so large embedded logos never bloat the HTML string.
+     * 3. Chunks very large HTML payloads (> 400 KB) on safe block boundaries if needed.
+     */
+    private function writeHtmlSafelyToMpdf(Mpdf $mpdf, string $html): void
+    {
+        $currentBacktrack = (int) ini_get('pcre.backtrack_limit');
+        if ($currentBacktrack < 10000000) {
+            @ini_set('pcre.backtrack_limit', '10000000');
+        }
+
+        $html = $this->extractDataUriImagesToMpdfVars($html, $mpdf);
+        $html = mpdf_normalize_font_weight_css($html);
+
+        $chunkThreshold = 400000;
+        if (strlen($html) <= $chunkThreshold) {
+            $mpdf->WriteHTML($html, HTMLParserMode::DEFAULT_MODE);
+            return;
+        }
+
+        $offset = 0;
+        $totalLen = strlen($html);
+        $delimiters = ['</htmlpagefooter>', '</htmlpageheader>', '</style>', '</table>', '</div>', '</p>', '</tr>', '<br />', '<br/>', '<br>', "\n"];
+
+        while ($offset < $totalLen) {
+            if (($totalLen - $offset) <= $chunkThreshold) {
+                $chunk = substr($html, $offset);
+                if ($chunk !== '') {
+                    $mpdf->WriteHTML($chunk, HTMLParserMode::DEFAULT_MODE);
+                }
+                break;
+            }
+
+            $window = substr($html, $offset, $chunkThreshold);
+            $splitPos = false;
+            foreach ($delimiters as $delim) {
+                $pos = strrpos($window, $delim);
+                if ($pos !== false && $pos > 0) {
+                    $splitPos = $pos + strlen($delim);
+                    break;
+                }
+            }
+
+            if ($splitPos === false || $splitPos <= 0) {
+                $splitPos = $chunkThreshold;
+            }
+
+            $chunk = substr($html, $offset, $splitPos);
+            $offset += $splitPos;
+            if ($chunk !== '') {
+                $mpdf->WriteHTML($chunk, HTMLParserMode::DEFAULT_MODE);
+            }
+        }
+    }
+
+    private function extractDataUriImagesToMpdfVars(string $html, Mpdf $mpdf): string
+    {
+        if (stripos($html, 'data:image/') === false) {
+            return $html;
+        }
+
+        $result = '';
+        $cursor = 0;
+        $len = strlen($html);
+        $imgIdx = 0;
+
+        while ($cursor < $len) {
+            $pos = stripos($html, 'data:image/', $cursor);
+            if ($pos === false) {
+                $result .= substr($html, $cursor);
+                break;
+            }
+
+            $result .= substr($html, $cursor, $pos - $cursor);
+
+            $base64Marker = stripos($html, ';base64,', $pos);
+            if ($base64Marker === false || ($base64Marker - $pos) > 64) {
+                $result .= substr($html, $pos, 11);
+                $cursor = $pos + 11;
+                continue;
+            }
+
+            $dataStart = $base64Marker + 8;
+            $endOffset = strcspn($html, "\"'<>)", $dataStart);
+            $dataEnd = $dataStart + $endOffset;
+
+            $b64 = substr($html, $dataStart, $endOffset);
+            $cleanedB64 = str_replace(["\r", "\n", "\t", ' '], '', $b64);
+            $decoded = ($cleanedB64 !== '') ? base64_decode($cleanedB64, true) : false;
+
+            if ($decoded !== false && strlen($decoded) > 0) {
+                $varName = 'doc_img_' . $imgIdx++;
+                $mpdf->imageVars[$varName] = $decoded;
+                $result .= 'var:' . $varName;
+            } else {
+                $result .= substr($html, $pos, $dataEnd - $pos);
+            }
+
+            $cursor = $dataEnd;
+        }
+
+        return $result;
     }
 
     private function hasColumn(string $table, string $column): bool
@@ -582,9 +687,9 @@ class DoctorDocument extends BaseController
             try {
                 $imgBytes = @file_get_contents($fileFullPath);
                 if ($imgBytes !== false && $imgBytes !== '') {
-                    $base64Img = 'data:' . $mimeType . ';base64,' . base64_encode($imgBytes);
                     $mpdf = new \Mpdf\Mpdf(['mode' => 'utf-8', 'format' => 'A4', 'tempDir' => WRITEPATH . 'cache']);
-                    $mpdf->WriteHTML('<div style="text-align:center;"><h3 style="font-family:sans-serif;">' . htmlspecialchars($categoryTitle) . '</h3><img src="' . $base64Img . '" style="max-width:100%;height:auto;" /></div>');
+                    $mpdf->imageVars['uploaded_img'] = $imgBytes;
+                    $mpdf->WriteHTML('<div style="text-align:center;"><h3 style="font-family:sans-serif;">' . htmlspecialchars($categoryTitle) . '</h3><img src="var:uploaded_img" style="max-width:100%;height:auto;" /></div>');
                     $pdfFileName = pathinfo($newFileName, PATHINFO_FILENAME) . '.pdf';
                     $pdfPath = $uploadDir . $pdfFileName;
                     $mpdf->Output($pdfPath, \Mpdf\Output\Destination::FILE);
@@ -2093,10 +2198,9 @@ class DoctorDocument extends BaseController
         }
 
         $html = view('doctor_document/doc_letterhead_print', $data);
-        $html = mpdf_normalize_font_weight_css($html);
 
         try {
-            $mpdf->WriteHTML($html, HTMLParserMode::DEFAULT_MODE);
+            $this->writeHtmlSafelyToMpdf($mpdf, $html);
         } catch (\Throwable $e) {
             log_message('error', '[DoctorDocument::create_final] mPDF WriteHTML failed: {msg}', ['msg' => $e->getMessage()]);
             return $this->response
@@ -2574,8 +2678,7 @@ class DoctorDocument extends BaseController
             }
 
             $html = view('doctor_document/doc_letterhead_print', $data);
-            $html = mpdf_normalize_font_weight_css($html);
-            $mpdf->WriteHTML($html, HTMLParserMode::DEFAULT_MODE);
+            $this->writeHtmlSafelyToMpdf($mpdf, $html);
 
             return $mpdf->Output('', 'S');
         } catch (\Throwable $e) {

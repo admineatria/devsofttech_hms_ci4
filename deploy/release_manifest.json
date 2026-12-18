@@ -1,11 +1,11 @@
 {
-  "version": "26.12.18.03",
-  "released_at": "2026-12-18 15:07:00",
-  "summary": "Upgrade Document Template & Patient Document editors to TinyMCE 7 in a full-width modal",
+  "version": "26.12.18.04",
+  "released_at": "2026-12-18 16:06:00",
+  "summary": "Fix mPDF pcre.backtrack_limit failure on large logos/images in Doctor Documents PDF",
   "highlights": [
-    "Replaced CKEditor 4 Standard with offline TinyMCE 7 in Document Template Editor and Patient Document Editor, adding Left/Center/Right/Justify alignment, font family/size, underline, colors, line height, tables, page break, preview, and fullscreen controls",
-    "Opened Document Template Editor and Input Parameter List inside a large full-width Bootstrap modal with full-width template list table and clickable parameter chips that insert tokens at the cursor",
-    "Added Bootstrap 5 modal focus compatibility for TinyMCE dialogs and clean modal teardown on save/close"
+    "Pass local filesystem paths for hospital logos and doctor signatures to mPDF instead of huge base64 data URIs",
+    "Extract any inline base64 data:image URIs in document/header HTML into mPDF imageVars without regex backtracking",
+    "Raise pcre.backtrack_limit and chunk oversized HTML payloads safely in DoctorDocument PDF generation"
   ],
   "run_migrations": false,
   "clear_cache": true
