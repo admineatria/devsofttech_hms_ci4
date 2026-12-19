@@ -1,12 +1,11 @@
 {
-  "version": "26.12.18.06",
-  "released_at": "2026-12-18 19:43:00",
-  "summary": "OPD Medicine Master modal UI redesign with 3-tier ABDM Drug Master + Google AI Search & phonetic matching",
+  "version": "26.12.19.01",
+  "released_at": "2026-12-19 21:12:00",
+  "summary": "Streamlined IPD Billing Charges UI with unified global search across all charge categories",
   "highlights": [
-    "Redesigned /Opd_prescription/opd_medicince with a full-width medicine table, compact filter dropdown, clickable coding KPI chips, and modal popups for Add/Edit Medicine and Duplicates",
-    "Added 3-tier medicine enrichment: Tier 1 Local Pharmacy & ABDM Bridge Drug Master (with SOUNDEX/metaphone phonetic sound-alike matching), Tier 2 Live Google AI Search via ai.e-atria.net, and Tier 3 automatic ABDM SNOMED CT lookup",
-    "Selecting a product from Drug Master or Google AI Search now auto-corrects misspelled medicine names even in Edit mode",
-    "Added smart clinical summarization for long 4+ ingredient multivitamin/supplement salt strings and crisp Bootstrap Icons across all actions"
+    "Replaced 23+ stacked IPD charge category accordions with a compact, single-screen Add Charges composer featuring Quick Search, Doctor Visit, and Bedside modes",
+    "Added instant global search across all IPD charge categories and Bedside/Nursing items (matching name, code, and category) with keyboard navigation (Arrow Up/Down + Enter)",
+    "Added live Rate × Qty amount preview, inline IPD Charges Ledger filter, Enter-to-save quantity updates, and automatic top KPI card synchronization on every charge change"
   ],
   "run_migrations": false,
   "clear_cache": true
