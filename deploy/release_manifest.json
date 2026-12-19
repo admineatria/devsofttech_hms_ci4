@@ -1,11 +1,11 @@
 {
-  "version": "26.12.19.01",
-  "released_at": "2026-12-19 21:12:00",
-  "summary": "Streamlined IPD Billing Charges UI with unified global search across all charge categories",
+  "version": "26.12.19.02",
+  "released_at": "2026-12-19 21:46:00",
+  "summary": "Fixed Medical Store Counter PWA authentication (WASA-compliant) and POS initialization crash",
   "highlights": [
-    "Replaced 23+ stacked IPD charge category accordions with a compact, single-screen Add Charges composer featuring Quick Search, Doctor Visit, and Bedside modes",
-    "Added instant global search across all IPD charge categories and Bedside/Nursing items (matching name, code, and category) with keyboard navigation (Arrow Up/Down + Enter)",
-    "Added live Rate × Qty amount preview, inline IPD Charges Ledger filter, Enter-to-save quantity updates, and automatic top KPI card synchronization on every charge change"
+    "Restored direct Medical Store counter links (/MedicalStore/{slug}) with WASA-compliant terminal device token verification, server-side session binding, and instant Admin revocation enforcement",
+    "Stripped sensitive store credentials (security_key, current_otp, otp_expiry) from API responses and restricted pre-auth store metadata to minimal public lock-screen identity",
+    "Fixed PosTerminal JavaScript initialization crash (returnCart temporal dead zone), updated Service Worker to local self-hosted assets, and fixed the HMS Store Settings fallback link"
   ],
   "run_migrations": false,
   "clear_cache": true

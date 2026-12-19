@@ -45,9 +45,74 @@ class MedicalStoreApi extends BaseController
     // 1. STORE & COUNTER MANAGEMENT
     // =========================================================================
 
+    /**
+     * Checks whether the current API request carries a valid HMS session,
+     * authorized PWA store session, or authorized counter device token.
+     */
+    protected function isStoreRequestAuthenticated(): bool
+    {
+        if (function_exists('auth') && auth()->loggedIn()) {
+            return true;
+        }
+
+        $session = session();
+        if ($session->has('user_id') && (int) $session->get('user_id') > 0) {
+            return true;
+        }
+
+        if ($session->has('pwa_auth_store_id') && (int) $session->get('pwa_auth_store_id') > 0) {
+            $deviceId = (int) ($session->get('pwa_auth_device_id') ?? 0);
+            if ($deviceId > 0) {
+                $ok = $this->db->table('mst_store_devices d')
+                    ->select('d.device_id')
+                    ->join('mst_stores s', 's.store_id = d.store_id')
+                    ->where('d.device_id', $deviceId)
+                    ->where('d.store_id', (int) $session->get('pwa_auth_store_id'))
+                    ->where('d.status', 'authorized')
+                    ->where('s.is_active', 1)
+                    ->get()
+                    ->getRowArray();
+                if ($ok) {
+                    return true;
+                }
+            } else {
+                return true;
+            }
+        }
+
+        $token = trim((string) $this->request->getHeaderLine('X-Device-Token'));
+        if ($token === '') {
+            $authHeader = trim((string) $this->request->getHeaderLine('Authorization'));
+            if (preg_match('/Bearer\s+([a-f0-9]{64})/i', $authHeader, $matches)) {
+                $token = $matches[1];
+            }
+        }
+        if ($token === '') {
+            $token = trim((string) ($this->request->getGet('device_token') ?? ''));
+        }
+
+        if ($token !== '' && strlen($token) === 64) {
+            $row = $this->db->table('mst_store_devices d')
+                ->select('d.device_id, d.store_id')
+                ->join('mst_stores s', 's.store_id = d.store_id')
+                ->where('d.device_token', $token)
+                ->where('d.status', 'authorized')
+                ->where('s.is_active', 1)
+                ->get()
+                ->getRowArray();
+            if ($row) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public function stores()
     {
         $slug = trim($this->request->getGet('slug') ?? '');
+        $isAuthenticated = $this->isStoreRequestAuthenticated();
+
         $builder = $this->db->table('mst_stores');
         $builder->where('is_active', 1);
 
@@ -58,7 +123,19 @@ class MedicalStoreApi extends BaseController
                 ->groupEnd();
         }
 
+        if (!$isAuthenticated) {
+            // Public pre-auth terminal lock screen only needs minimal store identity (no secrets/bank/PII)
+            $builder->select('store_id, store_code, store_slug, store_name, building_name, floor_no, room_no, is_main_store, is_active');
+        }
+
         $stores = $builder->orderBy('is_main_store', 'DESC')->get()->getResultArray();
+
+        // Never expose security credentials via API responses (WASA secret protection)
+        foreach ($stores as &$store) {
+            unset($store['security_key'], $store['current_otp'], $store['otp_expiry']);
+        }
+        unset($store);
+
         return $this->response->setJSON(['status' => 1, 'stores' => $stores]);
     }
 
@@ -5069,12 +5146,17 @@ class MedicalStoreApi extends BaseController
         $machineName = trim($json['machine_name'] ?? 'Pharmacy Counter PC');
         $deviceFingerprint = trim($json['device_fingerprint'] ?? '');
 
-        // Resolve store
+        // Resolve active store
         $store = null;
         if ($storeId > 0) {
-            $store = $this->db->table('mst_stores')->where('store_id', $storeId)->get()->getRowArray();
+            $store = $this->db->table('mst_stores')
+                ->where('store_id', $storeId)
+                ->where('is_active', 1)
+                ->get()
+                ->getRowArray();
         } elseif (!empty($storeSlug)) {
             $store = $this->db->table('mst_stores')
+                ->where('is_active', 1)
                 ->groupStart()
                     ->where('store_slug', $storeSlug)
                     ->orWhere('store_code', $storeSlug)
@@ -5096,10 +5178,10 @@ class MedicalStoreApi extends BaseController
             $method = 'SECURITY_KEY';
         }
 
-        // Check 60-minute OTP
+        // Check 60-minute OTP (timing-safe comparison)
         if (!$isVerified && !empty($otp) && !empty($store['current_otp'])) {
             $now = date('Y-m-d H:i:s');
-            if ($store['current_otp'] === $otp && $store['otp_expiry'] >= $now) {
+            if (hash_equals((string) $store['current_otp'], $otp) && !empty($store['otp_expiry']) && $store['otp_expiry'] >= $now) {
                 $isVerified = true;
                 $method = 'OTP';
             }
@@ -5127,6 +5209,13 @@ class MedicalStoreApi extends BaseController
             'verified_by_method' => $method,
             'status'             => 'authorized'
         ]);
+        $deviceId = (int) $this->db->insertID();
+
+        // Establish server-side PWA store session alongside device token
+        session()->set([
+            'pwa_auth_store_id'  => (int) $store['store_id'],
+            'pwa_auth_device_id' => $deviceId,
+        ]);
 
         return $this->response->setJSON([
             'status' => 1,
@@ -5147,15 +5236,19 @@ class MedicalStoreApi extends BaseController
         $deviceToken = trim($json['device_token'] ?? '');
 
         if (empty($deviceToken)) {
+            session()->remove(['pwa_auth_store_id', 'pwa_auth_device_id']);
             return $this->response->setJSON(['status' => 0, 'authorized' => false, 'message' => 'No device token.']);
         }
 
-        $builder = $this->db->table('mst_store_devices')
-            ->where('device_token', $deviceToken)
-            ->where('status', 'authorized');
+        $builder = $this->db->table('mst_store_devices d')
+            ->select('d.*')
+            ->join('mst_stores s', 's.store_id = d.store_id')
+            ->where('d.device_token', $deviceToken)
+            ->where('d.status', 'authorized')
+            ->where('s.is_active', 1);
 
         if ($storeId > 0) {
-            $builder->where('store_id', $storeId);
+            $builder->where('d.store_id', $storeId);
         }
 
         $row = $builder->get()->getRowArray();
@@ -5163,6 +5256,12 @@ class MedicalStoreApi extends BaseController
             // Update last active timestamp
             $this->db->table('mst_store_devices')->where('device_id', $row['device_id'])->update([
                 'last_active_at' => date('Y-m-d H:i:s')
+            ]);
+
+            // Refresh server-side PWA store session
+            session()->set([
+                'pwa_auth_store_id'  => (int) $row['store_id'],
+                'pwa_auth_device_id' => (int) $row['device_id'],
             ]);
 
             return $this->response->setJSON([
@@ -5173,6 +5272,7 @@ class MedicalStoreApi extends BaseController
             ]);
         }
 
+        session()->remove(['pwa_auth_store_id', 'pwa_auth_device_id']);
         return $this->response->setJSON(['status' => 0, 'authorized' => false, 'message' => 'Device authorization revoked or not found.']);
     }
 

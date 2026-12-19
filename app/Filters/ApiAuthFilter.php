@@ -22,6 +22,9 @@ class ApiAuthFilter implements FilterInterface
         'api/v1/doctor/auth/verify-pin',
         'api/v1/doctor/auth/set-pin',
         'api/v1/opd/queue/live',
+        'api/v1/medical-store/stores',
+        'api/v1/medical-store/device/check',
+        'api/v1/medical-store/device/verify',
     ];
 
     public function before(RequestInterface $request, $arguments = null)
@@ -60,7 +63,17 @@ class ApiAuthFilter implements FilterInterface
         }
 
         if ($session->has('pwa_auth_store_id') && (int) $session->get('pwa_auth_store_id') > 0) {
-            return null;
+            $deviceId = (int) ($session->get('pwa_auth_device_id') ?? 0);
+            if ($deviceId > 0) {
+                if ($this->isStoreDeviceAuthorizedById($deviceId, (int) $session->get('pwa_auth_store_id'))) {
+                    return null;
+                }
+                // Device was revoked or store deactivated - invalidate session
+                $session->remove('pwa_auth_store_id');
+                $session->remove('pwa_auth_device_id');
+            } else {
+                return null;
+            }
         }
 
         // 3. Check token from header or request parameters
@@ -98,18 +111,58 @@ class ApiAuthFilter implements FilterInterface
     }
 
     /**
+     * Verifies an authorized Medical Store device session directly against DB
+     * so Admin revocation takes effect immediately.
+     */
+    protected function isStoreDeviceAuthorizedById(int $deviceId, int $storeId): bool
+    {
+        $db = \Config\Database::connect();
+        if (! $db->tableExists('mst_store_devices') || ! $db->tableExists('mst_stores')) {
+            return false;
+        }
+
+        $row = $db->table('mst_store_devices d')
+            ->select('d.device_id')
+            ->join('mst_stores s', 's.store_id = d.store_id')
+            ->where('d.device_id', $deviceId)
+            ->where('d.store_id', $storeId)
+            ->where('d.status', 'authorized')
+            ->where('s.is_active', 1)
+            ->get()
+            ->getRowArray();
+
+        return ! empty($row);
+    }
+
+    /**
      * Validates device token against cache or database
      */
     protected function validateDeviceToken(string $token): bool
     {
+        $db = \Config\Database::connect();
+
+        // Check against authorized Medical Store counter terminals (direct indexed lookup for instant revocation)
+        if ($db->tableExists('mst_store_devices') && $db->tableExists('mst_stores')) {
+            $storeDevice = $db->table('mst_store_devices d')
+                ->select('d.device_id, d.store_id')
+                ->join('mst_stores s', 's.store_id = d.store_id')
+                ->where('d.device_token', $token)
+                ->where('d.status', 'authorized')
+                ->where('s.is_active', 1)
+                ->get()
+                ->getRowArray();
+
+            if ($storeDevice) {
+                return true;
+            }
+        }
+
         $cache = service('cache');
         $cacheKey = 'api_device_token_' . $token;
 
         if ($cache->get($cacheKey)) {
             return true;
         }
-
-        $db = \Config\Database::connect();
 
         // Check against active nurses
         $nurses = $db->table('nurse_master')

@@ -7,6 +7,31 @@ const {
 } = React;
 const API_BASE = '/api/v1/medical-store/';
 
+// Automatically attach authorized terminal X-Device-Token to all Medical Store API calls (WASA CWE-306)
+(function installMedicalStoreFetchAuth() {
+  if (typeof window === 'undefined' || typeof window.fetch !== 'function' || window.__MST_FETCH_PATCHED__) {
+    return;
+  }
+  const nativeFetch = window.fetch.bind(window);
+  window.fetch = function (input, init) {
+    const url = typeof input === 'string' ? input : (input && input.url ? input.url : '');
+    if (url && (url.indexOf('/api/v1/medical-store/') !== -1 || url.indexOf('api/v1/medical-store/') === 0)) {
+      const token = window.__MST_ACTIVE_DEVICE_TOKEN__ || '';
+      const nextInit = Object.assign({ credentials: 'same-origin' }, init || {});
+      if (token) {
+        const headers = new Headers(nextInit.headers || (typeof input !== 'string' && input ? input.headers : undefined) || {});
+        if (!headers.has('X-Device-Token')) {
+          headers.set('X-Device-Token', token);
+        }
+        nextInit.headers = headers;
+      }
+      return nativeFetch(input, nextInit);
+    }
+    return nativeFetch(input, init);
+  };
+  window.__MST_FETCH_PATCHED__ = true;
+})();
+
 // Detect store slug from URL (e.g. /MedicalStore/storeA or /app/medical-store/storeB)
 function getInitialStoreSlug() {
   if (window.INITIAL_STORE_SLUG) {
@@ -120,8 +145,6 @@ function App() {
   useEffect(() => {
     if (activeStore) {
       checkMachineAuthorization(activeStore.store_id);
-      loadStoreUsers(activeStore.store_id);
-      loadServerNetworkInfo();
     }
     const handleInstallPrompt = e => {
       e.preventDefault();
@@ -129,7 +152,13 @@ function App() {
     };
     window.addEventListener('beforeinstallprompt', handleInstallPrompt);
     return () => window.removeEventListener('beforeinstallprompt', handleInstallPrompt);
-  }, [activeStoreId, stores]);
+  }, [activeStoreId]);
+  useEffect(() => {
+    if (isDeviceAuthorized && activeStore) {
+      loadStoreUsers(activeStore.store_id);
+      loadServerNetworkInfo();
+    }
+  }, [isDeviceAuthorized, activeStoreId]);
   const loadServerNetworkInfo = async () => {
     try {
       const res = await fetch(`${API_BASE}server-info`);
@@ -210,8 +239,10 @@ function App() {
       setIsSwitchingOperator(false);
     }
   };
-  const fetchStores = async () => {
-    setIsLoadingStores(true);
+  const fetchStores = async (silent = false) => {
+    if (!silent) {
+      setIsLoadingStores(true);
+    }
     try {
       const url = storeSlugFromUrl ? `${API_BASE}stores?slug=${encodeURIComponent(storeSlugFromUrl)}` : `${API_BASE}stores`;
       const res = await fetch(url);
@@ -233,12 +264,15 @@ function App() {
     } catch (e) {
       console.error('Failed to load stores:', e);
     } finally {
-      setIsLoadingStores(false);
+      if (!silent) {
+        setIsLoadingStores(false);
+      }
     }
   };
   const checkMachineAuthorization = async storeId => {
     const savedToken = localStorage.getItem('mst_device_token_' + storeId);
     if (!savedToken) {
+      window.__MST_ACTIVE_DEVICE_TOKEN__ = '';
       setIsDeviceAuthorized(false);
       return;
     }
@@ -255,10 +289,13 @@ function App() {
       });
       const data = await res.json();
       if (data.status && data.authorized) {
+        window.__MST_ACTIVE_DEVICE_TOKEN__ = savedToken;
         setIsDeviceAuthorized(true);
         setDeviceToken(savedToken);
         if (data.machine_name) setMachineName(data.machine_name);
+        fetchStores(true);
       } else {
+        window.__MST_ACTIVE_DEVICE_TOKEN__ = '';
         localStorage.removeItem('mst_device_token_' + storeId);
         setIsDeviceAuthorized(false);
       }
@@ -287,9 +324,11 @@ function App() {
       });
       const data = await res.json();
       if (data.status && data.device_token) {
+        window.__MST_ACTIVE_DEVICE_TOKEN__ = data.device_token;
         localStorage.setItem('mst_device_token_' + activeStore.store_id, data.device_token);
         setDeviceToken(data.device_token);
         setIsDeviceAuthorized(true);
+        fetchStores(true);
         notify(data.message, 'success');
       } else {
         alert(data.message || 'Verification failed. Please check with HMS Admin.');
@@ -357,7 +396,7 @@ function App() {
     }, /*#__PURE__*/React.createElement("i", {
       className: "bi bi-shop me-1"
     }), " Try Main Store (storeA)"), /*#__PURE__*/React.createElement("a", {
-      href: "/app/admin/medical-stores",
+      href: "/setting/admin/medical-store",
       className: "btn btn-primary-custom btn-sm"
     }, /*#__PURE__*/React.createElement("i", {
       className: "bi bi-gear me-1"
@@ -1226,6 +1265,18 @@ function PosCounter({
   const [editingInvoiceBanner, setEditingInvoiceBanner] = useState(null);
   const isRestoringRef = useRef(false);
 
+  // B2C Sales Return & Same-Invoice Exchange State
+  const [returnCart, setReturnCart] = useState([]);
+  const [showReturnModal, setShowReturnModal] = useState(false);
+  const [returnSearchQuery, setReturnSearchQuery] = useState('');
+  const [returnSearchResults, setReturnSearchResults] = useState([]);
+  const [isSearchingReturn, setIsSearchingReturn] = useState(false);
+  const [selectedReturnInvoice, setSelectedReturnInvoice] = useState(null);
+  const [returnDraftItems, setReturnDraftItems] = useState({});
+  const [refundMode, setRefundMode] = useState('Cash'); // 'Cash', 'UPI'
+  const [refundRefNo, setRefundRefNo] = useState('');
+  const returnSearchInputRef = useRef(null);
+
   // 1. Handle initialEditInvoice (from Invoices tab "Edit in POS")
   useEffect(() => {
     if (!initialEditInvoice || !initialEditInvoice.sale) return;
@@ -1415,17 +1466,6 @@ function PosCounter({
     }
   }, [store?.store_id]);
 
-  // B2C Sales Return & Same-Invoice Exchange State
-  const [returnCart, setReturnCart] = useState([]);
-  const [showReturnModal, setShowReturnModal] = useState(false);
-  const [returnSearchQuery, setReturnSearchQuery] = useState('');
-  const [returnSearchResults, setReturnSearchResults] = useState([]);
-  const [isSearchingReturn, setIsSearchingReturn] = useState(false);
-  const [selectedReturnInvoice, setSelectedReturnInvoice] = useState(null);
-  const [returnDraftItems, setReturnDraftItems] = useState({});
-  const [refundMode, setRefundMode] = useState('Cash'); // 'Cash', 'UPI'
-  const [refundRefNo, setRefundRefNo] = useState('');
-  const returnSearchInputRef = useRef(null);
   const openReturnModal = () => {
     setShowReturnModal(true);
     setTimeout(() => {
