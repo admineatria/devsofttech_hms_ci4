@@ -58,6 +58,7 @@ Use this skill whenever you build or update a module in E-Atria HMS and need to 
 6. **Verify Live Indexing**:
    - Check `HTTP 200` on `https://e-atria.net/docs/{slug}`
    - Confirm `/docs/{slug}` appears in `https://e-atria.net/sitemap.xml`
+   - Note: Updating `updated_at` automatically invalidates any cached regional translations (`storage/docs_cache/`) so the 12-language switcher and `✨ Ask E-Atria AI` chat immediately reflect the latest docs.
 
 ---
 
@@ -66,6 +67,7 @@ Use this skill whenever you build or update a module in E-Atria HMS and need to 
 Write a temporary PHP upsert script or pipe JSON/HTML over SSH to `hms-live` that checks `SELECT id FROM help_articles WHERE slug = :slug`:
 - If exists → `UPDATE help_articles SET ... WHERE id = :id`
 - If not exists → `INSERT INTO help_articles (...) VALUES (...)`
+- **Zero-Cost Pre-Translation (Recommended)**: Alongside publishing the English article, pre-generate and write key regional language JSON files (e.g., `hi`, `mr`, `gu`) directly to `/var/www/html/website/e-atria_website/storage/docs_cache/{slug}_{lang}_{contentHash}.json` (where `contentHash = substr(md5($title . '|' . $summary . '|' . $content), 0, 10)`) so hospital users get instant ~100ms regional docs with **zero server Gemini API spend**.
 - Verify HTTP 200 and Sitemap inclusion.
 
 ---
