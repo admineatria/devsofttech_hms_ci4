@@ -420,8 +420,63 @@ service('auth')->routes($routes);
 $routes->get('captcha', 'Captcha::generate');
 $routes->get('auth/session-status', 'AuthSession::status');
 
-// Hospital Stock Management (Storestock)
-$routes->get('Storestock', 'Storestock::index');
+// Hospital Stock Management (Unified NABH Storestock Module)
+$routes->get('Storestock', 'HospitalStore\DashboardController::index');
+$routes->get('Storestock/dashboard', 'HospitalStore\DashboardController::dashboard');
+
+// Masters (Separate Pages)
+$routes->get('Storestock/masters/items', 'HospitalStore\MasterController::items');
+$routes->post('Storestock/masters/item/save', 'HospitalStore\MasterController::saveItem');
+$routes->post('Storestock/masters/item/delete', 'HospitalStore\MasterController::deleteItem');
+$routes->get('Storestock/masters/categories', 'HospitalStore\MasterController::categories');
+$routes->post('Storestock/masters/category/save', 'HospitalStore\MasterController::saveCategory');
+$routes->get('Storestock/masters/suppliers', 'HospitalStore\MasterController::suppliers');
+$routes->post('Storestock/masters/supplier/save', 'HospitalStore\MasterController::saveSupplier');
+$routes->get('Storestock/masters/locations', 'HospitalStore\MasterController::locations');
+$routes->post('Storestock/masters/location/save', 'HospitalStore\MasterController::saveLocation');
+
+// Procurement (PO -> GRN -> Batch Inventory + Purchase Returns)
+$routes->get('Storestock/po', 'HospitalStore\ProcurementController::poList');
+$routes->get('Storestock/po/new', 'HospitalStore\ProcurementController::poForm');
+$routes->get('Storestock/po/edit/(:num)', 'HospitalStore\ProcurementController::poForm/$1');
+$routes->get('Storestock/po/low-stock', 'HospitalStore\ProcurementController::poLowStockItems');
+$routes->post('Storestock/po/save', 'HospitalStore\ProcurementController::poSave');
+$routes->post('Storestock/po/status/(:num)', 'HospitalStore\ProcurementController::poUpdateStatus/$1');
+$routes->get('Storestock/po/print/(:num)', 'HospitalStore\ProcurementController::poPrint/$1');
+
+$routes->get('Storestock/grn', 'HospitalStore\ProcurementController::grnList');
+$routes->get('Storestock/grn/new', 'HospitalStore\ProcurementController::grnForm');
+$routes->get('Storestock/grn/new/(:num)', 'HospitalStore\ProcurementController::grnForm/$1');
+$routes->post('Storestock/grn/save', 'HospitalStore\ProcurementController::grnSave');
+$routes->post('Storestock/grn/post/(:num)', 'HospitalStore\ProcurementController::grnPost/$1');
+$routes->get('Storestock/grn/print/(:num)', 'HospitalStore\ProcurementController::grnPrint/$1');
+
+$routes->get('Storestock/purchase-returns', 'HospitalStore\ProcurementController::returnList');
+$routes->post('Storestock/purchase-returns/save', 'HospitalStore\ProcurementController::returnSave');
+
+// Issue & Transfers (Department FEFO, OT/Sub-Store Transfer, Direct Patient Issue)
+$routes->get('Storestock/issue/indents', 'HospitalStore\IssueController::indents');
+$routes->post('Storestock/issue/indent/create', 'HospitalStore\IssueController::createIndent');
+$routes->post('Storestock/issue/indent/approve/(:num)', 'HospitalStore\IssueController::approveIndent/$1');
+$routes->post('Storestock/issue/indent/issue/(:num)', 'HospitalStore\IssueController::issueIndentFefo/$1');
+$routes->get('Storestock/issue/transfers', 'HospitalStore\IssueController::transfers');
+$routes->post('Storestock/issue/transfers/save', 'HospitalStore\IssueController::saveTransfer');
+$routes->get('Storestock/issue/patient', 'HospitalStore\IssueController::patientIssue');
+$routes->get('Storestock/issue/search-patient', 'HospitalStore\IssueController::searchPatient');
+$routes->get('Storestock/issue/item-batches/(:num)', 'HospitalStore\IssueController::getItemBatches/$1');
+$routes->post('Storestock/issue/patient/save', 'HospitalStore\IssueController::savePatientIssue');
+$routes->get('Storestock/issue/print/(:num)', 'HospitalStore\IssueController::printIssue/$1');
+
+// Live Batch Stock, NABH Compliance Center & Reports
+$routes->get('Storestock/stock', 'HospitalStore\StockAndNabhController::stock');
+$routes->post('Storestock/stock/adjust', 'HospitalStore\StockAndNabhController::adjustBatch');
+$routes->get('Storestock/nabh', 'HospitalStore\StockAndNabhController::nabhCenter');
+$routes->get('Storestock/nabh/trace-batch', 'HospitalStore\StockAndNabhController::traceBatch');
+$routes->post('Storestock/nabh/recall', 'HospitalStore\StockAndNabhController::executeRecall');
+$routes->post('Storestock/nabh/temp-log', 'HospitalStore\StockAndNabhController::saveTempLog');
+$routes->get('Storestock/reports', 'HospitalStore\StockAndNabhController::reports');
+
+// Legacy Hospital Stock sub-routes (retained for backward compatibility)
 $routes->get('Storestock/Indent_List', 'Storestock::indent_list');
 $routes->match(['GET', 'POST'], 'Storestock/getIndentTable', 'Storestock::getIndentTable');
 $routes->get('Storestock/new_indent', 'Storestock::new_indent');
@@ -1627,7 +1682,7 @@ $routes->group('setting', static function($routes) {
     $routes->post('admin/bed-assignments/save', 'Setting\\BedManagement::saveAssignment', ['filter' => $settingsBedFilter]);
     $routes->post('admin/bed-assignments/delete', 'Setting\\BedManagement::deleteAssignment', ['filter' => $settingsBedFilter]);
     $stockPermFilter = 'permission:hospital_stock.access,hospital_stock.master.manage,hospital_stock.indent.create,hospital_stock.indent.approve,hospital_stock.issue,hospital_stock.purchase.manage,hospital_stock.report.view';
-    $routes->get('admin/hospital-stock', 'Setting\\HospitalStock::index', ['filter' => $stockPermFilter]);
+    $routes->get('admin/hospital-stock', 'HospitalStore\\DashboardController::index', ['filter' => $stockPermFilter]);
     $routes->get('admin/hospital-stock/dashboard', 'Setting\\HospitalStock::dashboard', ['filter' => $stockPermFilter]);
     $routes->get('admin/hospital-stock/masters', 'Setting\\HospitalStock::masters', ['filter' => $stockPermFilter]);
     $routes->get('admin/hospital-stock/indents', 'Setting\\HospitalStock::indents', ['filter' => $stockPermFilter]);

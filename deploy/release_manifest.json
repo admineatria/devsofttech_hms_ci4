@@ -1,12 +1,13 @@
 {
-  "version": "26.12.19.02",
-  "released_at": "2026-12-19 21:46:00",
-  "summary": "Fixed Medical Store Counter PWA authentication (WASA-compliant) and POS initialization crash",
+  "version": "26.12.21.01",
+  "released_at": "2026-12-21 13:13:00",
+  "summary": "Redesigned Hospital Store Stock (/Storestock) with PO-GRN procurement, FEFO batch tracking, patient issue & NABH compliance",
   "highlights": [
-    "Restored direct Medical Store counter links (/MedicalStore/{slug}) with WASA-compliant terminal device token verification, server-side session binding, and instant Admin revocation enforcement",
-    "Stripped sensitive store credentials (security_key, current_otp, otp_expiry) from API responses and restricted pre-auth store metadata to minimal public lock-screen identity",
-    "Fixed PosTerminal JavaScript initialization crash (returnCart temporal dead zone), updated Service Worker to local self-hosted assets, and fixed the HMS Store Settings fallback link"
+    "Unified /Storestock and /setting/admin/hospital-stock into a clean multi-page UI (Dashboard, separate Masters, PO, GRN & Returns, Issue & Transfers, Live Stock, NABH Center, Reports)",
+    "Added full PO -> Approval -> GRN -> QC -> Batch Inventory posting workflow with Low-Stock auto-fill, Purchase Returns, and printable PO/GRN vouchers",
+    "Added Department FEFO Indents, OT/Sub-Store Transfers, and Direct Patient Issue (UHID/IPD/OT) with Non-Billable, Package Included, and IPD Billable tracking",
+    "Added NABH 5th Edition controls: High-Alert double-check verification, LASA Tall-Man display, Expired batch hard-block, 5-minute Batch Recall & Patient Traceback, and Cold-Chain Temperature Logs"
   ],
-  "run_migrations": false,
+  "run_migrations": true,
   "clear_cache": true
 }

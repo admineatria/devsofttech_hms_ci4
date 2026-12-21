@@ -16,6 +16,10 @@ class HospitalStockSupplierModel extends Model
         'email',
         'address',
         'gst_no',
+        'drug_license_no',
+        'pan_no',
+        'credit_days',
+        'legacy_ref_id',
         'status',
     ];
     protected $useTimestamps = true;
