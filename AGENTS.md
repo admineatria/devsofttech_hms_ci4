@@ -30,5 +30,6 @@ For all Hospital Management System (HMS) development, billing, diagnostics, inpa
 - [`hms-nabh-compliance`](file:///d:/Workplace/HMS_CI4_OLD/.agents/skills/hms-nabh-compliance/SKILL.md) — NABH 5th edition consent forms, nursing handovers, and clinical governance.
 - [`hms-ai-gateway`](file:///d:/Workplace/HMS_CI4_OLD/.agents/skills/hms-ai-gateway/SKILL.md) — Hosted E-Atria AI Service (`https://ai.e-atria.net`), ABDM Bridge shared auth, `AiGatewayService`, and pattern for adding AI to any HMS module.
 - [`hms-release-push`](file:///d:/Workplace/HMS_CI4_OLD/.agents/skills/hms-release-push/SKILL.md) — Standard HMS commit, release manifest (`deploy/release_manifest.json`), post-update scripts (`deploy/updates/`), and GitHub push workflow.
+- [`eatria-docs-publish`](file:///d:/Workplace/HMS_CI4_OLD/.agents/skills/eatria-docs-publish/SKILL.md) — Publish and update SEO-indexed HMS module documentation directly on centralized `https://www.e-atria.net/docs` (SSH `hms-live`).
 
 

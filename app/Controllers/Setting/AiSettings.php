@@ -27,6 +27,8 @@ class AiSettings extends BaseController
             'diagnosis_ai_timeout_seconds' => (string) $gateway->getTimeoutSeconds(),
             'diagnosis_ai_retry_attempts'  => (string) $gateway->getMaxRetries(),
             'diagnosis_ai_daily_limit'     => $this->readSettingValue('DIAGNOSIS_AI_DAILY_LIMIT') ?: '100',
+            'help_portal_base_url'         => $this->readSettingValue('HELP_PORTAL_BASE_URL') ?: \App\Controllers\HelpCenterController::DEFAULT_DOCS_URL,
+            'help_default_language'        => $this->readSettingValue('HELP_DEFAULT_LANGUAGE') ?: 'en',
         ]);
     }
 
@@ -66,6 +68,14 @@ class AiSettings extends BaseController
         }
         if ($dailyLimit !== '') {
             $this->upsertSettingValue('DIAGNOSIS_AI_DAILY_LIMIT', (string) max(1, min(50000, (int) $dailyLimit)));
+        }
+        $helpUrl = rtrim(trim((string) ($this->request->getPost('help_portal_base_url') ?? '')), '/');
+        if ($helpUrl !== '') {
+            $this->upsertSettingValue('HELP_PORTAL_BASE_URL', $helpUrl);
+        }
+        $helpLang = trim((string) ($this->request->getPost('help_default_language') ?? ''));
+        if ($helpLang !== '') {
+            $this->upsertSettingValue('HELP_DEFAULT_LANGUAGE', $helpLang);
         }
 
         $gateway = new AiGatewayService($this->db);

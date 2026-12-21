@@ -420,6 +420,9 @@ service('auth')->routes($routes);
 $routes->get('captcha', 'Captcha::generate');
 $routes->get('auth/session-status', 'AuthSession::status');
 
+// Centralized HMS Online Docs Redirect (https://www.e-atria.net/docs)
+$routes->get('help', 'HelpCenterController::index');
+
 // Hospital Stock Management (Unified NABH Storestock Module)
 $routes->get('Storestock', 'HospitalStore\DashboardController::index');
 $routes->get('Storestock/dashboard', 'HospitalStore\DashboardController::dashboard');

@@ -200,6 +200,11 @@
                href="javascript:void(0)" onclick="hsmLoad('<?= base_url('Storestock/reports') ?>', 'reports')">
                 <i class="bi bi-bar-chart-line"></i> Reports
             </a>
+            <a class="hsm-nav-btn ms-auto" data-sec="help"
+               href="<?= base_url('help?module=store_stock') ?>" target="_blank" rel="noopener"
+               style="background:#eef7f1; color:#146c43;">
+                <i class="bi bi-book"></i> Help &amp; Training Guide <i class="bi bi-box-arrow-up-right" style="font-size:.72rem;"></i>
+            </a>
         </div>
     </div>
 

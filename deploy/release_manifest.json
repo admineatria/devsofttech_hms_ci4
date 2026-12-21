@@ -1,13 +1,12 @@
 {
-  "version": "26.12.21.01",
-  "released_at": "2026-12-21 13:13:00",
-  "summary": "Redesigned Hospital Store Stock (/Storestock) with PO-GRN procurement, FEFO batch tracking, patient issue & NABH compliance",
+  "version": "26.12.21.02",
+  "released_at": "2026-12-21 15:09:00",
+  "summary": "Centralized HMS Help links to https://www.e-atria.net/docs with Admin Docs URL & Default Language settings",
   "highlights": [
-    "Unified /Storestock and /setting/admin/hospital-stock into a clean multi-page UI (Dashboard, separate Masters, PO, GRN & Returns, Issue & Transfers, Live Stock, NABH Center, Reports)",
-    "Added full PO -> Approval -> GRN -> QC -> Batch Inventory posting workflow with Low-Stock auto-fill, Purchase Returns, and printable PO/GRN vouchers",
-    "Added Department FEFO Indents, OT/Sub-Store Transfers, and Direct Patient Issue (UHID/IPD/OT) with Non-Billable, Package Included, and IPD Billable tracking",
-    "Added NABH 5th Edition controls: High-Alert double-check verification, LASA Tall-Man display, Expired batch hard-block, 5-minute Batch Recall & Patient Traceback, and Cold-Chain Temperature Logs"
+    "Pointed top-bar Help and Hospital Store Stock Help Guide links to centralized https://www.e-atria.net/docs (via /help?module=<slug>) opening in a new tab",
+    "Added Centralized Online Docs URL and Default Help Language (12 Indian languages) settings under Admin -> AI Settings",
+    "Added Hospital Store Stock training guide and reusable eatria-docs-publish Agent Skill for SEO-indexed centralized documentation"
   ],
-  "run_migrations": true,
+  "run_migrations": false,
   "clear_cache": true
 }

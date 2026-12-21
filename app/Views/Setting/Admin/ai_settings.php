@@ -68,6 +68,30 @@
             </div>
         </div>
 
+        <div class="row border-top pt-3 mb-2">
+            <div class="col-md-7 mb-3">
+                <label class="form-label">Centralized Online Docs URL</label>
+                <input type="text" class="form-control" id="help_portal_base_url" value="<?= esc($help_portal_base_url ?? 'https://www.e-atria.net/docs') ?>" placeholder="https://www.e-atria.net/docs">
+                <div class="form-text">All HMS <strong>Help</strong> links open this centralized documentation portal in a new tab (e.g., <code>/store-stock</code>).</div>
+            </div>
+            <div class="col-md-5 mb-3">
+                <label class="form-label">Default Help Language</label>
+                <select class="form-select" id="help_default_language">
+                    <?php
+                    $langs = [
+                        'en' => 'English', 'hi' => 'हिन्दी (Hindi)', 'mr' => 'मराठी (Marathi)',
+                        'gu' => 'ગુજરાતી (Gujarati)', 'ta' => 'தமிழ் (Tamil)', 'te' => 'తెలుగు (Telugu)',
+                        'kn' => 'ಕನ್ನಡ (Kannada)', 'ml' => 'മലയാളം (Malayalam)', 'bn' => 'বাংলা (Bengali)',
+                        'pa' => 'ਪੰਜਾਬੀ (Punjabi)', 'or' => 'ଓଡ଼ିଆ (Odia)', 'ur' => 'اردو (Urdu)',
+                    ];
+                    foreach ($langs as $code => $label): ?>
+                        <option value="<?= esc($code) ?>" <?= ($help_default_language ?? 'en') === $code ? 'selected' : '' ?>><?= esc($label) ?></option>
+                    <?php endforeach; ?>
+                </select>
+                <div class="form-text">Passed as <code>?lang=</code> when opening online docs.</div>
+            </div>
+        </div>
+
         <div class="border rounded p-3 mb-3 bg-light" id="ai_usage_card">
             <div class="d-flex justify-content-between align-items-center mb-2">
                 <strong>AI Usage (Last 24 Hours)</strong>
@@ -139,7 +163,9 @@
             diagnosis_ai_imaging_prompt: ($('#diagnosis_ai_imaging_prompt').val() || '').trim(),
             diagnosis_ai_timeout_seconds: ($('#diagnosis_ai_timeout_seconds').val() || '').trim(),
             diagnosis_ai_retry_attempts: ($('#diagnosis_ai_retry_attempts').val() || '').trim(),
-            diagnosis_ai_daily_limit: ($('#diagnosis_ai_daily_limit').val() || '').trim()
+            diagnosis_ai_daily_limit: ($('#diagnosis_ai_daily_limit').val() || '').trim(),
+            help_portal_base_url: ($('#help_portal_base_url').val() || '').trim(),
+            help_default_language: ($('#help_default_language').val() || 'en').trim()
         }, function(data) {
             if ((data.update || 0) !== 1) {
                 showMessage('error', data.error_text || 'Unable to save settings');
