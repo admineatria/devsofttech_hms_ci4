@@ -3,7 +3,7 @@
     <div class="col-lg-7">
         <div class="hsm-card">
             <div class="hsm-card-header">
-                <h6><i class="bi bi-shield-exclamation text-danger me-1"></i> NABH 5-Minute Batch Recall &amp; Patient Traceback</h6>
+                <h6><i class="bi bi-shield-exclamation text-danger me-1"></i> Batch Recall &amp; Patient Traceback</h6>
             </div>
             <div class="hsm-card-body">
                 <div class="input-group input-group-sm mb-3">
@@ -167,7 +167,7 @@ window.hsmTraceBatch = function () {
 
 $('#hsmRecallForm').off('submit').on('submit', function (e) {
     e.preventDefault();
-    if (!confirm('Quarantine all active stock for this batch and log NABH Recall?')) return;
+    if (!confirm('Quarantine all active stock for this batch and log Batch Recall?')) return;
     hsmPost('<?= base_url('Storestock/nabh/recall') ?>', $(this).serialize(), function (res) {
         hsmNotify('success', res.message);
         hsmLoad('<?= base_url('Storestock/nabh') ?>', 'nabh');

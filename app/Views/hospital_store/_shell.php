@@ -151,7 +151,7 @@
                 <span class="hsm-brand-icon"><i class="bi bi-box-seam"></i></span>
                 <div>
                     <h4>Hospital Store Stock</h4>
-                    <small>Central Store, PO &amp; GRN, Department/OT &amp; Patient Issue — NABH Compliant</small>
+                    <small>Central Store, PO &amp; GRN, Department/OT &amp; Patient Issue — FEFO &amp; Batch Traceability</small>
                 </div>
             </div>
             <div class="d-flex flex-wrap gap-2">
@@ -184,6 +184,10 @@
                href="javascript:void(0)" onclick="hsmLoad('<?= base_url('Storestock/grn') ?>', 'grn')">
                 <i class="bi bi-clipboard-check"></i> GRN &amp; Returns
             </a>
+            <a class="hsm-nav-btn <?= ($activeSection ?? '') === 'ledger' ? 'active' : '' ?>" data-sec="ledger"
+               href="javascript:void(0)" onclick="hsmLoad('<?= base_url('Storestock/supplier-ledger') ?>', 'ledger')">
+                <i class="bi bi-journal-bookmark"></i> Supplier Ledger
+            </a>
             <a class="hsm-nav-btn <?= ($activeSection ?? '') === 'issue' ? 'active' : '' ?>" data-sec="issue"
                href="javascript:void(0)" onclick="hsmLoad('<?= base_url('Storestock/issue/indents') ?>', 'issue')">
                 <i class="bi bi-arrow-left-right"></i> Issue &amp; Transfers
@@ -192,9 +196,13 @@
                href="javascript:void(0)" onclick="hsmLoad('<?= base_url('Storestock/stock') ?>', 'stock')">
                 <i class="bi bi-layers"></i> Live Stock
             </a>
+            <a class="hsm-nav-btn <?= ($activeSection ?? '') === 'opening' ? 'active' : '' ?>" data-sec="opening"
+               href="javascript:void(0)" onclick="hsmLoad('<?= base_url('Storestock/opening-stock') ?>', 'opening')">
+                <i class="bi bi-box-arrow-in-down"></i> Opening Stock
+            </a>
             <a class="hsm-nav-btn <?= ($activeSection ?? '') === 'nabh' ? 'active' : '' ?>" data-sec="nabh"
                href="javascript:void(0)" onclick="hsmLoad('<?= base_url('Storestock/nabh') ?>', 'nabh')">
-                <i class="bi bi-shield-check"></i> NABH Center
+                <i class="bi bi-shield-check"></i> Safety &amp; Recall
             </a>
             <a class="hsm-nav-btn <?= ($activeSection ?? '') === 'reports' ? 'active' : '' ?>" data-sec="reports"
                href="javascript:void(0)" onclick="hsmLoad('<?= base_url('Storestock/reports') ?>', 'reports')">

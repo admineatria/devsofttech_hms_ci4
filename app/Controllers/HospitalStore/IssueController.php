@@ -18,12 +18,6 @@ class IssueController extends BaseStoreController
         }
 
         $locations = (new HospitalStockLocationModel())->where('status', 'active')->orderBy('name', 'ASC')->findAll();
-        $items = $this->db->table('hsm_items')
-            ->select('id, item_code, name, issue_uom, current_stock, is_high_alert, is_lasa, tallman_name')
-            ->where('status', 'active')
-            ->orderBy('name', 'ASC')
-            ->get()
-            ->getResultArray();
 
         $indents = $this->db->table('hsm_indents ind')
             ->select('ind.*, (SELECT COUNT(*) FROM hsm_indent_items ii WHERE ii.indent_id = ind.id) AS line_count')
@@ -41,10 +35,58 @@ class IssueController extends BaseStoreController
 
         return view('hospital_store/issue/indents', [
             'locations'        => $locations,
-            'items'            => $items,
             'indents'          => $indents,
             'recentDeptIssues' => $recentDeptIssues,
         ]);
+    }
+
+    /**
+     * Pharmacy-style live search for in-stock, non-expired batches (qty_available > 0 only).
+     */
+    public function searchStockBatches()
+    {
+        if ($err = $this->ensureStoreAccess('hospital_stock.issue')) {
+            return $err;
+        }
+
+        $q          = trim((string) ($this->request->getGet('q') ?? ''));
+        $locationId = (int) ($this->request->getGet('location_id') ?? 0);
+        if ($locationId <= 0) {
+            $locationId = $this->getCentralStoreId();
+        }
+        $today = date('Y-m-d');
+
+        $builder = $this->db->table('hsm_stock_batches b')
+            ->select('b.id AS batch_id, b.item_id, b.batch_no, b.expiry_date, b.qty_available, b.unit_cost, b.mrp,
+                      i.item_code, i.name AS item_name, i.generic_name, i.issue_uom, i.default_billable,
+                      i.is_high_alert, i.is_lasa, i.tallman_name, i.is_cold_chain, i.is_implant')
+            ->join('hsm_items i', 'i.id = b.item_id', 'inner')
+            ->where('b.location_id', $locationId)
+            ->where('b.status', 'active')
+            ->where('b.qty_available >', 0)
+            ->where('i.status', 'active')
+            ->groupStart()
+                ->where('b.expiry_date IS NULL', null, false)
+                ->orWhere('b.expiry_date >=', $today)
+            ->groupEnd();
+
+        if ($q !== '') {
+            $builder->groupStart()
+                ->like('i.name', $q)
+                ->orLike('i.item_code', $q)
+                ->orLike('i.generic_name', $q)
+                ->orLike('b.batch_no', $q)
+                ->groupEnd();
+        }
+
+        $rows = $builder
+            ->orderBy('i.name', 'ASC')
+            ->orderBy('b.expiry_date', 'ASC')
+            ->limit(30)
+            ->get()
+            ->getResultArray();
+
+        return $this->jsonOk('Loaded available batches.', ['batches' => $rows]);
     }
 
     public function createIndent()
@@ -53,9 +95,11 @@ class IssueController extends BaseStoreController
             return $err;
         }
 
+        $indentId = (int) ($this->request->getPost('indent_id') ?? 0);
         $deptName = trim((string) $this->request->getPost('department_name'));
         $remarks = trim((string) $this->request->getPost('remarks')) ?: null;
         $itemIds = (array) $this->request->getPost('item_id');
+        $batchIds = (array) $this->request->getPost('batch_id');
         $qtys = (array) $this->request->getPost('requested_qty');
 
         if ($deptName === '') {
@@ -65,9 +109,14 @@ class IssueController extends BaseStoreController
         $lines = [];
         foreach ($itemIds as $idx => $iid) {
             $itemId = (int) $iid;
+            $batchId = (int) ($batchIds[$idx] ?? 0);
             $qty = (float) ($qtys[$idx] ?? 0);
             if ($itemId > 0 && $qty > 0) {
-                $lines[] = ['item_id' => $itemId, 'requested_qty' => $qty];
+                $lines[] = [
+                    'item_id'            => $itemId,
+                    'preferred_batch_id' => $batchId > 0 ? $batchId : null,
+                    'requested_qty'      => $qty,
+                ];
             }
         }
         if ($lines === []) {
@@ -75,6 +124,49 @@ class IssueController extends BaseStoreController
         }
 
         $now = date('Y-m-d H:i:s');
+        $hasPrefBatch = in_array('preferred_batch_id', array_map(static fn($f) => $f->name, $this->db->getFieldData('hsm_indent_items')), true);
+
+        if ($indentId > 0) {
+            $existing = $this->db->table('hsm_indents')->where('id', $indentId)->get()->getRowArray();
+            if (! $existing) {
+                return $this->jsonErr('Indent not found.');
+            }
+            if (! in_array($existing['status'], ['pending', 'approved'], true)) {
+                return $this->jsonErr('Only Pending or Approved (unissued) indents can be edited.');
+            }
+
+            $this->db->transStart();
+            $this->db->table('hsm_indents')->where('id', $indentId)->update([
+                'department_name' => $deptName,
+                'remarks'         => $remarks,
+                'updated_at'      => $now,
+            ]);
+            $this->db->table('hsm_indent_items')->where('indent_id', $indentId)->delete();
+            foreach ($lines as $ln) {
+                $row = [
+                    'indent_id'     => $indentId,
+                    'item_id'       => $ln['item_id'],
+                    'requested_qty' => $ln['requested_qty'],
+                    'approved_qty'  => $ln['requested_qty'],
+                    'issued_qty'    => 0,
+                    'created_at'    => $now,
+                    'updated_at'    => $now,
+                ];
+                if ($hasPrefBatch) {
+                    $row['preferred_batch_id'] = $ln['preferred_batch_id'];
+                }
+                $this->db->table('hsm_indent_items')->insert($row);
+            }
+            $this->db->transComplete();
+
+            if (! $this->db->transStatus()) {
+                return $this->jsonErr('Failed to update indent.');
+            }
+
+            $this->auditLog('indent', 'update', 'hsm_indents', $indentId, 'Updated indent ' . $existing['indent_code']);
+            return $this->jsonOk('Indent ' . $existing['indent_code'] . ' updated successfully.');
+        }
+
         $code = $this->generateCode('IND', 'hsm_indents', 'indent_code');
 
         $this->db->transStart();
@@ -89,7 +181,7 @@ class IssueController extends BaseStoreController
         ]);
         $indentId = (int) $this->db->insertID();
         foreach ($lines as $ln) {
-            $this->db->table('hsm_indent_items')->insert([
+            $row = [
                 'indent_id'     => $indentId,
                 'item_id'       => $ln['item_id'],
                 'requested_qty' => $ln['requested_qty'],
@@ -97,7 +189,11 @@ class IssueController extends BaseStoreController
                 'issued_qty'    => 0,
                 'created_at'    => $now,
                 'updated_at'    => $now,
-            ]);
+            ];
+            if ($hasPrefBatch) {
+                $row['preferred_batch_id'] = $ln['preferred_batch_id'];
+            }
+            $this->db->table('hsm_indent_items')->insert($row);
         }
         $this->db->transComplete();
 
@@ -107,6 +203,82 @@ class IssueController extends BaseStoreController
 
         $this->auditLog('indent', 'create', 'hsm_indents', $indentId, 'Created indent ' . $code . ' for ' . $deptName);
         return $this->jsonOk('Indent ' . $code . ' created.');
+    }
+
+    /**
+     * Fetch indent header + lines for Edit Modal.
+     */
+    public function getIndentDetail(int $indentId)
+    {
+        if ($err = $this->ensureStoreAccess('hospital_stock.issue')) {
+            return $err;
+        }
+        $indent = $this->db->table('hsm_indents')->where('id', $indentId)->get()->getRowArray();
+        if (! $indent) {
+            return $this->jsonErr('Indent not found.', 404);
+        }
+
+        $hasPrefBatch = in_array('preferred_batch_id', array_map(static fn($f) => $f->name, $this->db->getFieldData('hsm_indent_items')), true);
+        $select = 'ii.id, ii.item_id, ii.requested_qty, ii.approved_qty, ii.issued_qty, i.name AS item_name, i.item_code, i.issue_uom, i.current_stock';
+        $builder = $this->db->table('hsm_indent_items ii')
+            ->join('hsm_items i', 'i.id = ii.item_id', 'inner')
+            ->where('ii.indent_id', $indentId);
+
+        if ($hasPrefBatch) {
+            $select .= ', ii.preferred_batch_id AS batch_id, b.batch_no, b.expiry_date, COALESCE(b.qty_available, i.current_stock) AS qty_available';
+            $builder->join('hsm_stock_batches b', 'b.id = ii.preferred_batch_id', 'left');
+        } else {
+            $select .= ', 0 AS batch_id, "" AS batch_no, NULL AS expiry_date, i.current_stock AS qty_available';
+        }
+
+        $lines = $builder->select($select, false)->orderBy('ii.id', 'ASC')->get()->getResultArray();
+
+        return $this->jsonOk('Loaded indent detail.', [
+            'indent' => $indent,
+            'lines'  => $lines,
+        ]);
+    }
+
+    /**
+     * Printable Department Indent & Handover Slip (with signature blocks).
+     */
+    public function printIndent(int $indentId)
+    {
+        if ($err = $this->ensureStoreAccess('hospital_stock.issue')) {
+            return $err;
+        }
+        $indent = $this->db->table('hsm_indents')->where('id', $indentId)->get()->getRowArray();
+        if (! $indent) {
+            return '<div class="alert alert-danger m-3">Indent not found.</div>';
+        }
+
+        $hasPrefBatch = in_array('preferred_batch_id', array_map(static fn($f) => $f->name, $this->db->getFieldData('hsm_indent_items')), true);
+        $builder = $this->db->table('hsm_indent_items ii')
+            ->join('hsm_items i', 'i.id = ii.item_id', 'inner')
+            ->where('ii.indent_id', $indentId);
+
+        if ($hasPrefBatch) {
+            $builder->select('ii.*, i.item_code, i.name AS item_name, i.issue_uom, b.batch_no, b.expiry_date')
+                ->join('hsm_stock_batches b', 'b.id = ii.preferred_batch_id', 'left');
+        } else {
+            $builder->select('ii.*, i.item_code, i.name AS item_name, i.issue_uom, "" AS batch_no, NULL AS expiry_date', false);
+        }
+        $lines = $builder->orderBy('ii.id', 'ASC')->get()->getResultArray();
+
+        // Also fetch issued voucher info if already issued
+        $issue = $this->db->table('hsm_issues')
+            ->where('indent_id', $indentId)
+            ->orderBy('id', 'DESC')
+            ->limit(1)
+            ->get()
+            ->getRowArray();
+
+        return $this->renderStorePdf(
+            'hospital_store/issue/indent_print',
+            ['indent' => $indent, 'lines' => $lines, 'issue' => $issue],
+            'Indent_' . preg_replace('/[^A-Za-z0-9_-]/', '_', (string) $indent['indent_code']) . '.pdf',
+            'P'
+        );
     }
 
     public function approveIndent(int $indentId)
@@ -126,7 +298,10 @@ class IssueController extends BaseStoreController
             'updated_at'  => $now,
         ]);
         $this->auditLog('indent', 'approve', 'hsm_indents', $indentId, 'Approved indent ' . $ind['indent_code']);
-        return $this->jsonOk('Indent ' . $ind['indent_code'] . ' approved.');
+        return $this->jsonOk('Indent ' . $ind['indent_code'] . ' approved.', [
+            'indent_id'  => $indentId,
+            'new_status' => 'approved',
+        ]);
     }
 
     /**
@@ -161,7 +336,7 @@ class IssueController extends BaseStoreController
             }
         }
         if ($needsDoubleCheck && $verifiedByName === '') {
-            return $this->jsonErr('NABH High-Alert Item present! Please enter Second Verifier Name (Double-Check).');
+            return $this->jsonErr('High-Alert Item present! Please enter Second Verifier Name (Double-Check).');
         }
 
         $centralId = $this->getCentralStoreId();
@@ -198,6 +373,18 @@ class IssueController extends BaseStoreController
             }
 
             $fefoBatches = $batchModel->getFefoBatches((int) $ii['item_id'], $centralId);
+            $prefBatchId = (int) ($ii['preferred_batch_id'] ?? 0);
+            if ($prefBatchId > 0 && count($fefoBatches) > 1) {
+                usort($fefoBatches, static function (array $a, array $b) use ($prefBatchId): int {
+                    if ((int) $a['id'] === $prefBatchId) {
+                        return -1;
+                    }
+                    if ((int) $b['id'] === $prefBatchId) {
+                        return 1;
+                    }
+                    return 0;
+                });
+            }
             $issuedForLine = 0.0;
 
             foreach ($fefoBatches as $b) {
@@ -284,8 +471,18 @@ class IssueController extends BaseStoreController
             return $this->jsonErr('Failed to issue indent.');
         }
 
+        $newStatus = $allCompleted ? 'issued' : 'partial_issued';
         $this->auditLog('issue', 'indent_fefo', 'hsm_issues', $issueId, 'FEFO Issued ' . $issueCode . ' to ' . $ind['department_name']);
-        return $this->jsonOk('Issued ' . $issueCode . ' using FEFO batches!', ['issue_id' => $issueId]);
+        return $this->jsonOk('Issued ' . $issueCode . ' using FEFO batches!', [
+            'issue_id'         => $issueId,
+            'issue_code'       => $issueCode,
+            'indent_id'        => $indentId,
+            'new_status'       => $newStatus,
+            'department_name'  => $ind['department_name'],
+            'received_by_name' => $receivedByName ?: '-',
+            'total_cost'       => $totalCost,
+            'created_at'       => date('d-m-Y H:i'),
+        ]);
     }
 
     // =========================================================================
@@ -336,6 +533,7 @@ class IssueController extends BaseStoreController
         $verifiedBy = trim((string) ($this->request->getPost('verified_by_name') ?? ''));
         $remarks = trim((string) ($this->request->getPost('remarks') ?? ''));
         $itemId = (int) ($this->request->getPost('item_id') ?? 0);
+        $preferredBatchId = (int) ($this->request->getPost('batch_id') ?? 0);
         $qty = (float) ($this->request->getPost('qty') ?? 0);
 
         if ($toLoc <= 0 || $fromLoc === $toLoc) {
@@ -350,12 +548,24 @@ class IssueController extends BaseStoreController
             return $this->jsonErr('Item not found.');
         }
         if ((int) ($item['is_high_alert'] ?? 0) === 1 && $verifiedBy === '') {
-            return $this->jsonErr('NABH Rule: High-Alert item requires Second Verifier Name (Double-Check).');
+            return $this->jsonErr('Safety Rule: High-Alert item requires Second Verifier Name (Double-Check).');
         }
 
+        $fromLocRow = $this->db->table('hsm_locations')->where('id', $fromLoc)->get()->getRowArray();
         $toLocRow = $this->db->table('hsm_locations')->where('id', $toLoc)->get()->getRowArray();
         $batchModel = new HospitalStockBatchModel();
         $fefoBatches = $batchModel->getFefoBatches($itemId, $fromLoc);
+        if ($preferredBatchId > 0 && count($fefoBatches) > 1) {
+            usort($fefoBatches, static function (array $a, array $b) use ($preferredBatchId): int {
+                if ((int) $a['id'] === $preferredBatchId) {
+                    return -1;
+                }
+                if ((int) $b['id'] === $preferredBatchId) {
+                    return 1;
+                }
+                return 0;
+            });
+        }
 
         $available = array_sum(array_map(static fn ($b) => (float) $b['qty_available'], $fefoBatches));
         if ($available < $qty) {
@@ -467,7 +677,15 @@ class IssueController extends BaseStoreController
         }
 
         $this->auditLog('transfer', 'create', 'hsm_issues', $issueId, 'Transferred ' . $code . ' to ' . ($toLocRow['name'] ?? ''));
-        return $this->jsonOk('Transfer ' . $code . ' completed using FEFO batches!', ['issue_id' => $issueId]);
+        return $this->jsonOk('Transfer ' . $code . ' completed using FEFO batches!', [
+            'issue_id'         => $issueId,
+            'issue_code'       => $code,
+            'from_loc_name'    => $fromLocRow['name'] ?? 'Central Store',
+            'to_loc_name'      => $toLocRow['name'] ?? 'Sub-Store',
+            'received_by_name' => $receivedBy ?: '-',
+            'total_cost'       => $totalCost,
+            'created_at'       => date('d-m-Y H:i'),
+        ]);
     }
 
     // =========================================================================
@@ -619,7 +837,7 @@ class IssueController extends BaseStoreController
         }
 
         if ($hasHighAlert && $verifiedBy === '') {
-            return $this->jsonErr('NABH Safety Rule: High-Alert item selected! Enter Second Staff Verifier Name (Double-Check).');
+            return $this->jsonErr('Safety Rule: High-Alert item selected! Enter Second Staff Verifier Name (Double-Check).');
         }
 
         $today = date('Y-m-d');
@@ -668,11 +886,11 @@ class IssueController extends BaseStoreController
                 $chosen = $this->db->table('hsm_stock_batches')->where('id', $ln['batch_id'])->get()->getRowArray();
                 if (! $chosen || $chosen['status'] !== 'active') {
                     $this->db->transRollback();
-                    return $this->jsonErr('Selected batch is quarantined/recalled/inactive (NABH Block).');
+                    return $this->jsonErr('Selected batch is quarantined/recalled/inactive and blocked from issue.');
                 }
                 if (! empty($chosen['expiry_date']) && $chosen['expiry_date'] < $today) {
                     $this->db->transRollback();
-                    return $this->jsonErr('NABH Zero-Tolerance Block: Batch ' . $chosen['batch_no'] . ' is EXPIRED and cannot be issued to a patient!');
+                    return $this->jsonErr('Expired Batch Block: Batch ' . $chosen['batch_no'] . ' is EXPIRED and cannot be issued to a patient!');
                 }
                 $candidateBatches = [$chosen];
             } else {
@@ -752,7 +970,19 @@ class IssueController extends BaseStoreController
             'billing_mode'   => $headerBillingMode,
             'total_billable' => $totalBillable,
         ]);
-        return $this->jsonOk('Patient Issue ' . $code . ' recorded successfully!', ['issue_id' => $issueId]);
+        return $this->jsonOk('Patient Issue ' . $code . ' recorded successfully!', [
+            'issue_id'        => $issueId,
+            'issue_code'      => $code,
+            'patient_name'    => $patientName,
+            'patient_uhid'    => $patientUhid,
+            'ipd_code'        => $ipdCode,
+            'department_name' => $departmentName,
+            'billing_mode'    => $headerBillingMode,
+            'billing_status'  => $headerBillingMode === 'billable' ? 'pending' : 'na',
+            'total_cost'      => $totalCost,
+            'total_billable'  => $totalBillable,
+            'created_at'      => date('d-m-Y H:i'),
+        ]);
     }
 
     public function printIssue(int $issueId)
@@ -779,6 +1009,11 @@ class IssueController extends BaseStoreController
             ->get()
             ->getResultArray();
 
-        return view('hospital_store/issue/issue_print', ['issue' => $issue, 'items' => $items]);
+        return $this->renderStorePdf(
+            'hospital_store/issue/issue_print',
+            ['issue' => $issue, 'items' => $items],
+            'Issue_' . preg_replace('/[^A-Za-z0-9_-]/', '_', (string) $issue['issue_code']) . '.pdf',
+            'P'
+        );
     }
 }

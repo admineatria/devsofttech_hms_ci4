@@ -4600,4 +4600,136 @@ class Finance extends BaseController
             'is_compliance_hold' => $complianceHold,
         ];
     }
+
+    // =========================================================================
+    // HOSPITAL STORE (/Storestock) SUPPLIER PAYOUTS (ACCOUNTS SETTLEMENT DESK)
+    // =========================================================================
+
+    public function storeSupplierPayouts()
+    {
+        if (! $this->canFinanceAny(['finance.workflow.view', 'finance.access', 'finance.cash.accounts.accept', 'finance.cash.accounts.verify', 'finance.doctor_payout.manage'])) {
+            return $this->response->setStatusCode(403)->setBody('Access denied');
+        }
+
+        $statusFilter = trim((string) ($this->request->getGet('status') ?? 'pending'));
+        $payouts = [];
+        $summary = [
+            'pending_count'  => 0,
+            'pending_amount' => 0.0,
+            'paid_today'     => 0.0,
+            'total_paid'     => 0.0,
+        ];
+
+        if ($this->db->tableExists('hsm_supplier_payouts')) {
+            $builder = $this->db->table('hsm_supplier_payouts p')
+                ->select('p.*, s.name AS supplier_name, s.gst_no AS supplier_gst, s.phone AS supplier_phone, g.grn_no, g.net_amount AS grn_net_amount')
+                ->join('hsm_suppliers s', 's.id = p.supplier_id', 'left')
+                ->join('hsm_grns g', 'g.id = p.grn_id', 'left');
+
+            if ($statusFilter === 'pending') {
+                $builder->whereIn('p.status', ['requested', 'approved']);
+            } elseif (in_array($statusFilter, ['paid', 'rejected'], true)) {
+                $builder->where('p.status', $statusFilter);
+            }
+
+            $payouts = $builder->orderBy('p.id', 'DESC')->limit(200)->get()->getResultArray();
+
+            $row = $this->db->query(
+                "SELECT
+                    SUM(CASE WHEN status IN ('requested','approved') THEN 1 ELSE 0 END) AS pending_count,
+                    COALESCE(SUM(CASE WHEN status IN ('requested','approved') THEN requested_amount ELSE 0 END), 0) AS pending_amount,
+                    COALESCE(SUM(CASE WHEN status = 'paid' AND DATE(paid_at) = CURDATE() THEN paid_amount ELSE 0 END), 0) AS paid_today,
+                    COALESCE(SUM(CASE WHEN status = 'paid' THEN paid_amount ELSE 0 END), 0) AS total_paid
+                 FROM hsm_supplier_payouts"
+            )->getRowArray() ?? [];
+
+            $summary['pending_count']  = (int) ($row['pending_count'] ?? 0);
+            $summary['pending_amount'] = (float) ($row['pending_amount'] ?? 0);
+            $summary['paid_today']     = (float) ($row['paid_today'] ?? 0);
+            $summary['total_paid']     = (float) ($row['total_paid'] ?? 0);
+        }
+
+        return view('finance/store_supplier_payouts', [
+            'payouts'      => $payouts,
+            'summary'      => $summary,
+            'statusFilter' => $statusFilter,
+        ]);
+    }
+
+    public function storeSupplierPayoutPay()
+    {
+        if (! $this->canFinanceAny(['finance.cash.accounts.accept', 'finance.cash.accounts.verify', 'finance.doctor_payout.manage'])) {
+            return $this->response->setStatusCode(403)->setJSON(['status' => 0, 'message' => 'Access denied']);
+        }
+
+        $payoutId        = (int) ($this->request->getPost('payout_id') ?? 0);
+        $paidAmount      = round((float) ($this->request->getPost('paid_amount') ?? 0), 2);
+        $paymentMode     = trim((string) ($this->request->getPost('payment_mode') ?: 'Cash'));
+        $paymentRef      = trim((string) ($this->request->getPost('payment_ref') ?? ''));
+        $accountsRemarks = trim((string) ($this->request->getPost('accounts_remarks') ?? ''));
+
+        try {
+            $svc = new \App\Services\HospitalStoreSupplierLedgerService($this->db);
+            $result = $svc->settlePayout(
+                $payoutId,
+                $paidAmount,
+                $paymentMode,
+                $paymentRef,
+                $accountsRemarks,
+                $this->currentUserId(),
+                $this->currentUserName()
+            );
+
+            return $this->response->setJSON([
+                'status'    => 1,
+                'message'   => sprintf(
+                    'Payment %s (₹%s via %s) marked PAID. Supplier Ledger & Cashbook updated!',
+                    $result['payout_no'],
+                    number_format((float) $result['paid_amount'], 2),
+                    $result['payment_mode']
+                ),
+                'result'    => $result,
+                'csrf_name' => csrf_token(),
+                'csrf_hash' => csrf_hash(),
+            ]);
+        } catch (\Throwable $e) {
+            return $this->response->setStatusCode(422)->setJSON([
+                'status'    => 0,
+                'message'   => $e->getMessage(),
+                'csrf_name' => csrf_token(),
+                'csrf_hash' => csrf_hash(),
+            ]);
+        }
+    }
+
+    public function storeSupplierPayoutReject()
+    {
+        if (! $this->canFinanceAny(['finance.cash.accounts.accept', 'finance.cash.accounts.verify', 'finance.doctor_payout.manage'])) {
+            return $this->response->setStatusCode(403)->setJSON(['status' => 0, 'message' => 'Access denied']);
+        }
+
+        $payoutId = (int) ($this->request->getPost('payout_id') ?? 0);
+        $reason   = trim((string) ($this->request->getPost('accounts_remarks') ?? ''));
+        if ($payoutId <= 0 || $reason === '') {
+            return $this->response->setStatusCode(422)->setJSON(['status' => 0, 'message' => 'Payout ID and rejection reason are required.']);
+        }
+
+        $payout = $this->db->table('hsm_supplier_payouts')->where('id', $payoutId)->get()->getRowArray();
+        if (! $payout || $payout['status'] === 'paid') {
+            return $this->response->setStatusCode(422)->setJSON(['status' => 0, 'message' => 'Cannot reject a paid or missing payout request.']);
+        }
+
+        $this->db->table('hsm_supplier_payouts')->where('id', $payoutId)->update([
+            'status'           => 'rejected',
+            'accounts_remarks' => substr($reason, 0, 255),
+            'updated_at'       => date('Y-m-d H:i:s'),
+        ]);
+
+        return $this->response->setJSON([
+            'status'    => 1,
+            'message'   => 'Payout request ' . $payout['payout_no'] . ' rejected.',
+            'csrf_name' => csrf_token(),
+            'csrf_hash' => csrf_hash(),
+        ]);
+    }
 }

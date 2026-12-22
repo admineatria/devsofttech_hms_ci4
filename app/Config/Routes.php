@@ -380,6 +380,9 @@ $routes->get('Finance/bank_deposits', 'Finance::bankDeposits');
 $routes->get('Finance/bank_deposits_table', 'Finance::bankDepositsTable');
 $routes->get('Finance/bank_audit', 'Finance::bankAudit');
 $routes->get('Finance/medical_store_credit_account', 'Finance::medicalStoreCreditAccount');
+$routes->get('Finance/store_supplier_payouts', 'Finance::storeSupplierPayouts');
+$routes->post('Finance/store_supplier_payout_pay', 'Finance::storeSupplierPayoutPay');
+$routes->post('Finance/store_supplier_payout_reject', 'Finance::storeSupplierPayoutReject');
 $routes->get('Finance/medical_store_requests_table', 'Finance::medicalStoreRequestsTable');
 $routes->get('Finance/medical_store_dashboard_card', 'Finance::medicalStoreDashboardCard');
 $routes->get('Finance/medical_store_request_detail/(:num)', 'Finance::medicalStoreRequestDetail/$1');
@@ -457,8 +460,17 @@ $routes->get('Storestock/grn/print/(:num)', 'HospitalStore\ProcurementController
 $routes->get('Storestock/purchase-returns', 'HospitalStore\ProcurementController::returnList');
 $routes->post('Storestock/purchase-returns/save', 'HospitalStore\ProcurementController::returnSave');
 
+// Supplier Ledger & Payout Requests (Integrated with Accounts / Finance)
+$routes->get('Storestock/supplier-ledger', 'HospitalStore\SupplierLedgerController::index');
+$routes->post('Storestock/supplier-ledger/opening-balance', 'HospitalStore\SupplierLedgerController::addOpeningBalance');
+$routes->post('Storestock/supplier-ledger/payout-request', 'HospitalStore\SupplierLedgerController::createPayoutRequest');
+$routes->get('Storestock/supplier-ledger/voucher/(:num)', 'HospitalStore\SupplierLedgerController::printVoucher/$1');
+
 // Issue & Transfers (Department FEFO, OT/Sub-Store Transfer, Direct Patient Issue)
 $routes->get('Storestock/issue/indents', 'HospitalStore\IssueController::indents');
+$routes->get('Storestock/issue/search-stock-batches', 'HospitalStore\IssueController::searchStockBatches');
+$routes->get('Storestock/issue/indent/detail/(:num)', 'HospitalStore\IssueController::getIndentDetail/$1');
+$routes->get('Storestock/issue/indent/print/(:num)', 'HospitalStore\IssueController::printIndent/$1');
 $routes->post('Storestock/issue/indent/create', 'HospitalStore\IssueController::createIndent');
 $routes->post('Storestock/issue/indent/approve/(:num)', 'HospitalStore\IssueController::approveIndent/$1');
 $routes->post('Storestock/issue/indent/issue/(:num)', 'HospitalStore\IssueController::issueIndentFefo/$1');
@@ -470,14 +482,19 @@ $routes->get('Storestock/issue/item-batches/(:num)', 'HospitalStore\IssueControl
 $routes->post('Storestock/issue/patient/save', 'HospitalStore\IssueController::savePatientIssue');
 $routes->get('Storestock/issue/print/(:num)', 'HospitalStore\IssueController::printIssue/$1');
 
-// Live Batch Stock, NABH Compliance Center & Reports
+// Live Batch Stock, Opening Stock, NABH Compliance Center & Reports
 $routes->get('Storestock/stock', 'HospitalStore\StockAndNabhController::stock');
 $routes->post('Storestock/stock/adjust', 'HospitalStore\StockAndNabhController::adjustBatch');
+$routes->get('Storestock/opening-stock', 'HospitalStore\StockAndNabhController::openingStock');
+$routes->post('Storestock/opening-stock/add', 'HospitalStore\StockAndNabhController::addOpeningStock');
+$routes->post('Storestock/opening-stock/edit', 'HospitalStore\StockAndNabhController::editOpeningStock');
+$routes->post('Storestock/opening-stock/import-legacy', 'HospitalStore\StockAndNabhController::importLegacyStock');
 $routes->get('Storestock/nabh', 'HospitalStore\StockAndNabhController::nabhCenter');
 $routes->get('Storestock/nabh/trace-batch', 'HospitalStore\StockAndNabhController::traceBatch');
 $routes->post('Storestock/nabh/recall', 'HospitalStore\StockAndNabhController::executeRecall');
 $routes->post('Storestock/nabh/temp-log', 'HospitalStore\StockAndNabhController::saveTempLog');
 $routes->get('Storestock/reports', 'HospitalStore\StockAndNabhController::reports');
+$routes->get('Storestock/reports/pdf', 'HospitalStore\StockAndNabhController::reportsPdf');
 
 // Legacy Hospital Stock sub-routes (retained for backward compatibility)
 $routes->get('Storestock/Indent_List', 'Storestock::indent_list');

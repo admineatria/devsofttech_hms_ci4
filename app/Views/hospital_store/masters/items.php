@@ -10,11 +10,11 @@ $activeSub = 'items';
 
 <div class="hsm-card">
     <div class="hsm-card-header">
-        <h6><i class="bi bi-box me-1"></i> Item Master (with NABH Safety Flags)</h6>
+        <h6><i class="bi bi-box me-1"></i> Item Master (High-Alert, LASA &amp; Cold-Chain Flags)</h6>
         <div class="d-flex flex-wrap gap-2">
             <input type="text" id="itemSearchBox" class="form-control form-control-sm" style="width:220px;" placeholder="Search name, code, HSN...">
             <select id="itemNabhFilter" class="form-select form-select-sm" style="width:160px;">
-                <option value="">All NABH Tags</option>
+                <option value="">All Safety Flags</option>
                 <option value="high_alert">High-Alert Only</option>
                 <option value="lasa">LASA Only</option>
                 <option value="cold_chain">Cold-Chain Only</option>
@@ -29,7 +29,7 @@ $activeSub = 'items';
                 <thead class="table-light">
                     <tr>
                         <th>Code</th>
-                        <th>Item Name &amp; NABH Tags</th>
+                        <th>Item Name &amp; Safety Flags</th>
                         <th>Category / Type</th>
                         <th>UOM (Pur → Iss)</th>
                         <th class="text-end">Stock</th>
@@ -185,7 +185,7 @@ $activeSub = 'items';
                 </div>
 
                 <hr class="my-3">
-                <h6 class="small fw-bold text-primary mb-2"><i class="bi bi-shield-check"></i> NABH Safety &amp; Billing Controls</h6>
+                <h6 class="small fw-bold text-primary mb-2"><i class="bi bi-shield-check"></i> Clinical Safety &amp; Billing Controls</h6>
                 <div class="row g-2">
                     <div class="col-md-3"><div class="form-check"><input class="form-check-input" type="checkbox" name="is_high_alert" id="itm_ha" value="1"><label class="form-check-label small fw-semibold text-danger" for="itm_ha">High-Alert (Double Check)</label></div></div>
                     <div class="col-md-3"><div class="form-check"><input class="form-check-input" type="checkbox" name="is_lasa" id="itm_lasa" value="1"><label class="form-check-label small fw-semibold text-warning" for="itm_lasa">LASA Item</label></div></div>

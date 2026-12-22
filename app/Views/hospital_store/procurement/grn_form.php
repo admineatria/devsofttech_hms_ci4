@@ -57,7 +57,7 @@ $itemsJson = json_encode($items ?? [], JSON_HEX_APOS | JSON_HEX_QUOT);
                     <input class="form-control form-control-sm" type="date" name="invoice_date" value="<?= date('Y-m-d') ?>">
                 </div>
                 <div class="col-md-3">
-                    <label class="form-label small fw-semibold mb-1">Overall QC Inspection (NABH)</label>
+                    <label class="form-label small fw-semibold mb-1">Overall QC Inspection</label>
                     <select class="form-select form-select-sm" name="qc_status">
                         <option value="passed">Passed (Cold-Chain &amp; Seal OK)</option>
                         <option value="partial_rejected">Partial Rejected / Quarantine</option>

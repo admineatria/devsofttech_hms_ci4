@@ -51,7 +51,7 @@ $recentIssues = $recentIssues ?? [];
     </div>
     <div class="col-6 col-md-3">
         <div class="hsm-kpi py-2">
-            <div class="hsm-kpi-label">High-Alert Items (NABH)</div>
+            <div class="hsm-kpi-label">High-Alert Items</div>
             <div class="hsm-kpi-value fs-5 text-danger"><?= (int) ($stats['high_alert_items'] ?? 0) ?></div>
         </div>
     </div>
@@ -110,7 +110,7 @@ $recentIssues = $recentIssues ?? [];
         <div class="hsm-card">
             <div class="hsm-card-header">
                 <h6><i class="bi bi-calendar-x text-danger me-1"></i> Near-Expiry &amp; Expired Batches (FEFO)</h6>
-                <button class="btn btn-sm btn-outline-danger" onclick="hsmLoad('<?= base_url('Storestock/nabh') ?>', 'nabh')">NABH Center</button>
+                <button class="btn btn-sm btn-outline-danger" onclick="hsmLoad('<?= base_url('Storestock/nabh') ?>', 'nabh')">Safety &amp; Recall</button>
             </div>
             <div class="hsm-card-body p-0">
                 <div class="table-responsive">

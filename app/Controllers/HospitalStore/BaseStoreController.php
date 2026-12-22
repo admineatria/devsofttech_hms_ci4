@@ -222,4 +222,123 @@ class BaseStoreController extends BaseController
 
         return (int) ($row['id'] ?? 1);
     }
+
+    /**
+     * Fetch live Hospital Name, Address, Contact, GST & Logo for branded PDF headers.
+     */
+    protected function getHospitalProfile(): array
+    {
+        $getSetting = static function (array $keys, string $default = ''): string {
+            foreach ($keys as $k) {
+                if (defined($k) && trim((string) constant($k)) !== '') {
+                    return trim((string) constant($k));
+                }
+                if (function_exists('hospital_setting_value')) {
+                    $v = trim((string) hospital_setting_value($k, ''));
+                    if ($v !== '') {
+                        return $v;
+                    }
+                }
+            }
+            return $default;
+        };
+
+        $name  = $getSetting(['H_Name', 'H_name', 'HOSPITAL_NAME'], 'Hospital Management System');
+        $addr1 = $getSetting(['H_address_1', 'H_Address_1']);
+        $addr2 = $getSetting(['H_address_2', 'H_Address_2']);
+        $phone = $getSetting(['H_phone_No', 'H_Phone_No', 'H_phone']);
+        $email = $getSetting(['H_Email', 'H_email']);
+        $gst   = $getSetting(['H_GST', 'H_GSTIN']);
+        $logo  = $getSetting(['H_logo', 'H_Logo']);
+
+        $logoPath = '';
+        if ($logo !== '') {
+            $candidates = [
+                FCPATH . 'assets/images/' . $logo,
+                FCPATH . 'assets/img/' . $logo,
+                FCPATH . ltrim($logo, '/\\'),
+            ];
+            foreach ($candidates as $c) {
+                if (is_file($c)) {
+                    $logoPath = $c;
+                    break;
+                }
+            }
+        }
+        if ($logoPath === '' && is_file(FCPATH . 'assets/images/logo.png')) {
+            $logoPath = FCPATH . 'assets/images/logo.png';
+        }
+
+        $logoDataUri = '';
+        if ($logoPath !== '' && is_file($logoPath) && is_readable($logoPath)) {
+            $ext = strtolower(pathinfo($logoPath, PATHINFO_EXTENSION));
+            $mime = match ($ext) {
+                'jpg', 'jpeg' => 'image/jpeg',
+                'gif'         => 'image/gif',
+                'svg'         => 'image/svg+xml',
+                default       => 'image/png',
+            };
+            $raw = @file_get_contents($logoPath);
+            if ($raw !== false && $raw !== '') {
+                $logoDataUri = 'data:' . $mime . ';base64,' . base64_encode($raw);
+            }
+        }
+
+        return [
+            'name'          => $name,
+            'address'       => trim(implode(', ', array_filter([$addr1, $addr2]))),
+            'phone'         => $phone,
+            'email'         => $email,
+            'gst'           => $gst,
+            'logo_path'     => $logoPath,
+            'logo_data_uri' => $logoDataUri,
+        ];
+    }
+
+    /**
+     * Render any Hospital Store print/report view directly as a crisp branded A4 PDF (mPDF).
+     */
+    protected function renderStorePdf(string $viewName, array $data, string $filename, string $orientation = 'P')
+    {
+        $hospital = $this->getHospitalProfile();
+        $data['hospital'] = $hospital;
+        $html = view($viewName, $data);
+
+        $tempDir = WRITEPATH . 'cache/mpdf';
+        if (! is_dir($tempDir)) {
+            @mkdir($tempDir, 0775, true);
+        }
+
+        $format = strtoupper($orientation) === 'L' ? 'A4-L' : 'A4';
+        $mpdf = new \Mpdf\Mpdf([
+            'mode'          => 'utf-8',
+            'format'        => $format,
+            'margin_left'   => 11,
+            'margin_right'  => 11,
+            'margin_top'    => 10,
+            'margin_bottom' => 14,
+            'margin_footer' => 5,
+            'tempDir'       => $tempDir,
+            'default_font'  => 'dejavusans',
+        ]);
+
+        $mpdf->SetTitle($filename);
+        $mpdf->SetFooter(
+            '<table style="width:100%;border:none;border-top:1px solid #cbd5e1;font-size:7.5pt;color:#64748b;padding-top:4px;">'
+            . '<tr>'
+            . '<td style="border:none;text-align:left;">' . esc($hospital['name']) . ' — Hospital Store &amp; Inventory</td>'
+            . '<td style="border:none;text-align:center;">Printed: ' . date('d-m-Y H:i') . '</td>'
+            . '<td style="border:none;text-align:right;">Page {PAGENO} of {nbpg}</td>'
+            . '</tr></table>'
+        );
+
+        $mpdf->WriteHTML($html);
+        $pdfBytes = $mpdf->Output($filename, \Mpdf\Output\Destination::STRING_RETURN);
+
+        return $this->response
+            ->setStatusCode(200)
+            ->setHeader('Content-Type', 'application/pdf')
+            ->setHeader('Content-Disposition', 'inline; filename="' . $filename . '"')
+            ->setBody($pdfBytes);
+    }
 }

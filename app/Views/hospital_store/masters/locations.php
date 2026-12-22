@@ -14,7 +14,7 @@
         <div class="table-responsive">
             <table class="table table-sm table-hover mb-0">
                 <thead class="table-light">
-                    <tr><th>Code</th><th>Location / Department</th><th>Type</th><th>Incharge</th><th>Temp Range (NABH)</th><th>Status</th><th class="text-end">Action</th></tr>
+                    <tr><th>Code</th><th>Location / Department</th><th>Type</th><th>Incharge</th><th>Temp Range</th><th>Status</th><th class="text-end">Action</th></tr>
                 </thead>
                 <tbody>
                 <?php foreach (($locations ?? []) as $l): ?>
@@ -67,7 +67,7 @@
                         </select>
                     </div>
                     <div class="col-md-6"><label class="form-label small fw-semibold">Incharge</label><input class="form-control form-control-sm" name="incharge_name" id="loc_inc"></div>
-                    <div class="col-12"><div class="form-check mt-1"><input class="form-check-input" type="checkbox" name="requires_temp_log" id="loc_treq" value="1"><label class="form-check-label small fw-semibold" for="loc_treq">Requires NABH Daily Temperature Log</label></div></div>
+                    <div class="col-12"><div class="form-check mt-1"><input class="form-check-input" type="checkbox" name="requires_temp_log" id="loc_treq" value="1"><label class="form-check-label small fw-semibold" for="loc_treq">Requires Daily Cold-Chain / Store Temperature Log</label></div></div>
                     <div class="col-md-4"><label class="form-label small">Min °C</label><input class="form-control form-control-sm" type="number" step="0.1" name="temp_min_c" id="loc_tmin"></div>
                     <div class="col-md-4"><label class="form-label small">Max °C</label><input class="form-control form-control-sm" type="number" step="0.1" name="temp_max_c" id="loc_tmax"></div>
                     <div class="col-md-4"><label class="form-label small">Status</label><select class="form-select form-select-sm" name="status" id="loc_status"><option value="active">Active</option><option value="inactive">Inactive</option></select></div>

@@ -1,3 +1,12 @@
+<div class="hsm-subnav">
+    <button type="button" class="btn btn-sm btn-primary" onclick="hsmLoad('<?= base_url('Storestock/stock') ?>', 'stock')">
+        <i class="bi bi-layers me-1"></i> Live Batch Stock
+    </button>
+    <button type="button" class="btn btn-sm btn-outline-primary" onclick="hsmLoad('<?= base_url('Storestock/opening-stock') ?>', 'opening')">
+        <i class="bi bi-box-arrow-in-down me-1"></i> Opening Stock Register
+    </button>
+</div>
+
 <div class="hsm-card">
     <div class="hsm-card-header">
         <h6><i class="bi bi-layers me-1"></i> Live Batch-Wise Stock Register (FEFO)</h6>
@@ -22,7 +31,7 @@
             <table class="table table-sm table-hover align-middle mb-0" id="hsmLiveStockTable">
                 <thead class="table-light">
                     <tr>
-                        <th>Item &amp; NABH Tags</th>
+                        <th>Item &amp; Safety Flags</th>
                         <th>Location</th>
                         <th>Batch No</th>
                         <th>Expiry</th>
@@ -132,7 +141,7 @@ window.hsmBatchAction = function (batchId, action, curQty) {
         if (nq === null) return;
         payload.new_qty = nq;
     }
-    var reason = prompt('Mandatory NABH Audit Reason for ' + action.toUpperCase() + ':');
+    var reason = prompt('Mandatory Audit Reason for ' + action.toUpperCase() + ':');
     if (!reason) return;
     payload.reason = reason;
     hsmPost('<?= base_url('Storestock/stock/adjust') ?>', payload, function (res) {

@@ -68,7 +68,7 @@ class StockAndNabhController extends BaseStoreController
             return $this->jsonErr('Batch not found.');
         }
         if ($reason === '') {
-            return $this->jsonErr('Reason is mandatory for NABH audit compliance.');
+            return $this->jsonErr('Reason is mandatory for audit trail compliance.');
         }
 
         $now = date('Y-m-d H:i:s');
@@ -366,12 +366,33 @@ class StockAndNabhController extends BaseStoreController
             return $err;
         }
 
-        $fromDate = trim((string) ($this->request->getGet('from_date') ?: date('Y-m-01')));
-        $toDate = trim((string) ($this->request->getGet('to_date') ?: date('Y-m-d')));
+        return view('hospital_store/reports/index', $this->buildReportData());
+    }
+
+    public function reportsPdf()
+    {
+        if ($err = $this->ensureStoreAccess('hospital_stock.report.view')) {
+            return $err;
+        }
+        $data = $this->buildReportData();
+        return $this->renderStorePdf(
+            'hospital_store/reports/reports_pdf',
+            $data,
+            'Store_Report_' . ($data['fromDate'] ?? date('Y-m-d')) . '_to_' . ($data['toDate'] ?? date('Y-m-d')) . '.pdf',
+            'L'
+        );
+    }
+
+    private function buildReportData(): array
+    {
+        $fromDate   = trim((string) ($this->request->getGet('from_date') ?: $this->request->getGet('from') ?: date('Y-m-01')));
+        $toDate     = trim((string) ($this->request->getGet('to_date') ?: $this->request->getGet('to') ?: date('Y-m-d')));
         $billFilter = trim((string) ($this->request->getGet('billing_mode') ?? ''));
 
         $deptConsumption = $this->safeRows(
-            "SELECT hs.department_name, COUNT(DISTINCT hs.id) AS vouchers, SUM(ii.qty) AS total_qty, ROUND(SUM(ii.line_cost), 2) AS total_cost
+            "SELECT hs.department_name, COUNT(DISTINCT hs.id) AS vouchers,
+                    ROUND(SUM(ii.qty), 2) AS total_qty,
+                    ROUND(SUM(ii.line_cost), 2) AS total_cost
              FROM hsm_issue_items ii
              JOIN hsm_issues hs ON hs.id = ii.issue_id
              WHERE DATE(hs.created_at) BETWEEN ? AND ?
@@ -412,13 +433,321 @@ class StockAndNabhController extends BaseStoreController
              ORDER BY total_value DESC"
         );
 
-        return view('hospital_store/reports/index', [
+        return [
             'fromDate'        => $fromDate,
             'toDate'          => $toDate,
             'billFilter'      => $billFilter,
             'deptConsumption' => $deptConsumption,
             'patientIssues'   => $patientIssues,
             'valuation'       => $valuation,
+        ];
+    }
+
+    // =========================================================================
+    // OPENING STOCK REGISTER (ADD, EDIT WITH DELTA RECONCILIATION, LEGACY IMPORT)
+    // =========================================================================
+
+    public function openingStock()
+    {
+        if ($err = $this->ensureStoreAccess('hospital_stock.master.manage')) {
+            return $err;
+        }
+
+        $locationId   = (int) ($this->request->getGet('location_id') ?? 0);
+        $statusFilter = trim((string) ($this->request->getGet('status') ?? 'all'));
+        $search       = trim((string) ($this->request->getGet('q') ?? ''));
+
+        $locations = (new HospitalStockLocationModel())->orderBy('id', 'ASC')->findAll();
+        $items = $this->db->table('hsm_items')
+            ->select('id, item_code, name, issue_uom, unit_cost, mrp, gst_percent')
+            ->where('status', 'active')
+            ->orderBy('name', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        $builder = $this->db->table('hsm_stock_batches b')
+            ->select('b.*, i.item_code, i.name AS item_name, i.issue_uom, c.name AS category_name, l.name AS location_name')
+            ->join('hsm_items i', 'i.id = b.item_id', 'inner')
+            ->join('hsm_categories c', 'c.id = i.category_id', 'left')
+            ->join('hsm_locations l', 'l.id = b.location_id', 'left')
+            ->where('b.grn_id IS NULL', null, false);
+
+        if ($locationId > 0) {
+            $builder->where('b.location_id', $locationId);
+        }
+        if ($statusFilter !== '' && $statusFilter !== 'all') {
+            $builder->where('b.status', $statusFilter);
+        }
+        if ($search !== '') {
+            $builder->groupStart()
+                ->like('i.name', $search)
+                ->orLike('i.item_code', $search)
+                ->orLike('b.batch_no', $search)
+                ->groupEnd();
+        }
+
+        $openingBatches = $builder->orderBy('b.id', 'DESC')->limit(500)->get()->getResultArray();
+
+        $summary = $this->db->query(
+            "SELECT
+                COUNT(*) AS total_batches,
+                COUNT(DISTINCT item_id) AS total_items,
+                COALESCE(SUM(qty_received), 0) AS total_opening_units,
+                COALESCE(SUM(CASE WHEN status = 'active' THEN qty_available ELSE 0 END), 0) AS active_avail_units,
+                COALESCE(SUM(CASE WHEN status = 'active' THEN qty_available * unit_cost ELSE 0 END), 0) AS active_stock_value,
+                SUM(CASE WHEN status = 'expired' THEN 1 ELSE 0 END) AS expired_batches
+             FROM hsm_stock_batches
+             WHERE grn_id IS NULL"
+        )->getRowArray() ?? [];
+
+        // Check whether legacy tables exist in current DB for optional 1-click same-DB import
+        $legacySummary = null;
+        try {
+            $rawConn = $this->db->connID;
+            if ($rawConn instanceof \mysqli) {
+                $svc = new \App\Services\HospitalStoreLegacyImportService($this->db);
+                $info = $svc->inspectSource($rawConn);
+                if ($info['has_items'] || $info['has_stock'] || $info['has_suppliers']) {
+                    $legacySummary = $info;
+                }
+            }
+        } catch (\Throwable $e) {
+            $legacySummary = null;
+        }
+
+        return view('hospital_store/stock/opening_stock', [
+            'openingBatches' => $openingBatches,
+            'locations'      => $locations,
+            'items'          => $items,
+            'locationId'     => $locationId,
+            'statusFilter'   => $statusFilter,
+            'search'         => $search,
+            'summary'        => $summary,
+            'legacySummary'  => $legacySummary,
         ]);
+    }
+
+    public function addOpeningStock()
+    {
+        if ($err = $this->ensureStoreAccess('hospital_stock.master.manage')) {
+            return $err;
+        }
+
+        $itemId     = (int) ($this->request->getPost('item_id') ?? 0);
+        $locationId = (int) ($this->request->getPost('location_id') ?? 1);
+        $batchNo    = trim((string) ($this->request->getPost('batch_no') ?? ''));
+        $expiryDate = trim((string) ($this->request->getPost('expiry_date') ?? '')) ?: null;
+        $openingQty = round((float) ($this->request->getPost('opening_qty') ?? 0), 2);
+        $unitCost   = round((float) ($this->request->getPost('unit_cost') ?? 0), 2);
+        $mrp        = round((float) ($this->request->getPost('mrp') ?? 0), 2);
+        $gstPercent = round((float) ($this->request->getPost('gst_percent') ?? 0), 2);
+        $remarks    = trim((string) ($this->request->getPost('remarks') ?? ''));
+
+        if ($itemId <= 0 || $openingQty <= 0) {
+            return $this->jsonErr('Item and positive Opening Quantity are required.');
+        }
+
+        $item = $this->db->table('hsm_items')->where('id', $itemId)->get()->getRowArray();
+        if (! $item) {
+            return $this->jsonErr('Selected item not found.');
+        }
+
+        if ($batchNo === '') {
+            $batchNo = 'OPENING-' . date('Ymd');
+        }
+        $today  = date('Y-m-d');
+        $status = ($expiryDate !== null && $expiryDate < $today) ? 'expired' : 'active';
+        $now    = date('Y-m-d H:i:s');
+
+        $this->db->transStart();
+
+        $this->db->table('hsm_stock_batches')->insert([
+            'item_id'       => $itemId,
+            'location_id'   => $locationId > 0 ? $locationId : 1,
+            'grn_id'        => null,
+            'batch_no'      => substr($batchNo, 0, 60),
+            'expiry_date'   => $expiryDate,
+            'qty_received'  => $openingQty,
+            'qty_available' => $openingQty,
+            'unit_cost'     => $unitCost,
+            'mrp'           => $mrp,
+            'gst_percent'   => $gstPercent,
+            'status'        => $status,
+            'created_at'    => $now,
+            'updated_at'    => $now,
+        ]);
+        $batchId = (int) $this->db->insertID();
+
+        $bal = $this->syncItemStockFromBatches($itemId);
+        $this->recordLedger(
+            $itemId,
+            'opening_stock',
+            'hsm_stock_batches',
+            $batchId,
+            $openingQty,
+            0,
+            $bal,
+            $batchId,
+            $batchNo,
+            $locationId > 0 ? $locationId : 1,
+            $unitCost,
+            'Manual Opening Stock' . ($remarks !== '' ? ': ' . $remarks : '')
+        );
+
+        $this->db->transComplete();
+        if (! $this->db->transStatus()) {
+            return $this->jsonErr('Failed to save opening stock.');
+        }
+
+        $this->auditLog('opening_stock', 'create', 'hsm_stock_batches', $batchId, 'Added Opening Stock for ' . $item['name'] . ' (' . $openingQty . ')', [
+            'batch_no' => $batchNo,
+            'qty'      => $openingQty,
+        ]);
+
+        return $this->jsonOk('Opening Stock saved for ' . $item['name'] . ' (' . $openingQty . ' units).');
+    }
+
+    public function editOpeningStock()
+    {
+        if ($err = $this->ensureStoreAccess('hospital_stock.master.manage')) {
+            return $err;
+        }
+
+        $batchId       = (int) ($this->request->getPost('batch_id') ?? 0);
+        $newOpeningQty = round((float) ($this->request->getPost('opening_qty') ?? 0), 2);
+        $batchNo       = trim((string) ($this->request->getPost('batch_no') ?? ''));
+        $expiryDate    = trim((string) ($this->request->getPost('expiry_date') ?? '')) ?: null;
+        $unitCost      = round((float) ($this->request->getPost('unit_cost') ?? 0), 2);
+        $mrp           = round((float) ($this->request->getPost('mrp') ?? 0), 2);
+        $statusInput   = trim((string) ($this->request->getPost('status') ?? ''));
+        $reason        = trim((string) ($this->request->getPost('reason') ?? ''));
+
+        if ($batchId <= 0) {
+            return $this->jsonErr('Invalid opening stock batch.');
+        }
+        if ($reason === '') {
+            return $this->jsonErr('Edit reason is mandatory for audit trail.');
+        }
+        if ($newOpeningQty < 0) {
+            return $this->jsonErr('Opening Quantity cannot be negative.');
+        }
+
+        $batch = $this->db->table('hsm_stock_batches')
+            ->where('id', $batchId)
+            ->where('grn_id IS NULL', null, false)
+            ->get()
+            ->getRowArray();
+
+        if (! $batch) {
+            return $this->jsonErr('Opening Stock batch not found (GRN batches must be reconciled from Live Stock).');
+        }
+
+        $oldOpeningQty = (float) $batch['qty_received'];
+        $oldAvailQty   = (float) $batch['qty_available'];
+        $alreadyUsed   = round(max(0.0, $oldOpeningQty - $oldAvailQty), 2);
+
+        if ($newOpeningQty < $alreadyUsed) {
+            return $this->jsonErr(
+                'Cannot set Opening Qty to ' . $newOpeningQty . ' because ' . $alreadyUsed . ' units have already been issued/used from this batch.'
+            );
+        }
+
+        $delta        = round($newOpeningQty - $oldOpeningQty, 2);
+        $newAvailQty  = round($oldAvailQty + $delta, 2);
+        $finalBatchNo = $batchNo !== '' ? substr($batchNo, 0, 60) : (string) $batch['batch_no'];
+
+        $today = date('Y-m-d');
+        if (in_array($statusInput, ['active', 'expired', 'quarantined', 'exhausted'], true)) {
+            $newStatus = $statusInput;
+        } else {
+            $newStatus = $newAvailQty <= 0 ? 'exhausted' : (($expiryDate !== null && $expiryDate < $today) ? 'expired' : 'active');
+        }
+        if ($newAvailQty <= 0 && $newStatus === 'active') {
+            $newStatus = 'exhausted';
+        }
+
+        $now = date('Y-m-d H:i:s');
+        $this->db->transStart();
+
+        $this->db->table('hsm_stock_batches')->where('id', $batchId)->update([
+            'batch_no'      => $finalBatchNo,
+            'expiry_date'   => $expiryDate,
+            'qty_received'  => $newOpeningQty,
+            'qty_available' => $newAvailQty,
+            'unit_cost'     => $unitCost,
+            'mrp'           => $mrp,
+            'status'        => $newStatus,
+            'updated_at'    => $now,
+        ]);
+
+        $bal = $this->syncItemStockFromBatches((int) $batch['item_id']);
+
+        $this->recordLedger(
+            (int) $batch['item_id'],
+            'opening_adjust',
+            'hsm_stock_batches',
+            $batchId,
+            $delta > 0 ? $delta : 0,
+            $delta < 0 ? abs($delta) : 0,
+            $bal,
+            $batchId,
+            $finalBatchNo,
+            (int) $batch['location_id'],
+            $unitCost,
+            sprintf('Opening Stock Edited (%.2f -> %.2f; Avail %.2f): %s', $oldOpeningQty, $newOpeningQty, $newAvailQty, $reason)
+        );
+
+        $this->db->transComplete();
+        if (! $this->db->transStatus()) {
+            return $this->jsonErr('Failed to update Opening Stock.');
+        }
+
+        $msg = sprintf('Opening Stock updated: %.2f -> %.2f (Available: %.2f).', $oldOpeningQty, $newOpeningQty, $newAvailQty);
+        $this->auditLog('opening_stock', 'edit', 'hsm_stock_batches', $batchId, $msg, [
+            'old_opening_qty' => $oldOpeningQty,
+            'new_opening_qty' => $newOpeningQty,
+            'new_avail_qty'   => $newAvailQty,
+            'reason'          => $reason,
+        ]);
+
+        return $this->jsonOk($msg);
+    }
+
+    public function importLegacyStock()
+    {
+        if ($err = $this->ensureStoreAccess('hospital_stock.master.manage')) {
+            return $err;
+        }
+
+        $includeExpired = (bool) $this->request->getPost('include_expired');
+        $locationId     = (int) ($this->request->getPost('location_id') ?? 0);
+
+        $rawConn = $this->db->connID;
+        if (! ($rawConn instanceof \mysqli)) {
+            return $this->jsonErr('Legacy same-DB import requires a MySQLi connection.');
+        }
+
+        try {
+            $svc = new \App\Services\HospitalStoreLegacyImportService($this->db);
+            $stats = $svc->importFromMysqli($rawConn, [
+                'dry_run'         => false,
+                'include_expired' => $includeExpired,
+                'user_id'         => $this->currentUserId(),
+                'location_id'     => $locationId,
+            ]);
+
+            $msg = sprintf(
+                'Legacy Import Complete: %d Suppliers, %d Items, %d Opening Batches (%.2f units) imported. Skipped duplicates: %d batches.',
+                $stats['suppliers_inserted'],
+                $stats['items_inserted'],
+                $stats['batches_inserted'],
+                $stats['opening_units_added'],
+                $stats['batches_skipped']
+            );
+            $this->auditLog('opening_stock', 'legacy_import', 'hsm_stock_batches', 0, $msg, $stats);
+            return $this->jsonOk($msg, ['stats' => $stats]);
+        } catch (\Throwable $e) {
+            return $this->jsonErr('Legacy import failed: ' . $e->getMessage(), 500);
+        }
     }
 }

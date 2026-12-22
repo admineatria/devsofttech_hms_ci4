@@ -11,6 +11,9 @@
                 <option value="non_billable" <?= ($billFilter ?? '') === 'non_billable' ? 'selected' : '' ?>>Non-Billable Consumption</option>
             </select>
             <button type="submit" class="btn btn-sm btn-primary">Apply Filter</button>
+            <a href="javascript:void(0)" onclick="hsmOpenReportPdf()" class="btn btn-sm btn-danger">
+                <i class="bi bi-file-earmark-pdf me-1"></i> Print / Download PDF
+            </a>
         </form>
     </div>
     <div class="hsm-card-body">
@@ -89,5 +92,11 @@ window.hsmFilterReports = function () {
         '&to_date=' + encodeURIComponent($('#rep_to').val()) +
         '&billing_mode=' + encodeURIComponent($('#rep_bill').val());
     hsmLoad(url, 'reports');
+};
+window.hsmOpenReportPdf = function () {
+    var url = '<?= base_url('Storestock/reports/pdf') ?>?from_date=' + encodeURIComponent($('#rep_from').val()) +
+        '&to_date=' + encodeURIComponent($('#rep_to').val()) +
+        '&billing_mode=' + encodeURIComponent($('#rep_bill').val());
+    window.open(url, '_blank');
 };
 </script>

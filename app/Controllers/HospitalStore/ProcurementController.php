@@ -258,7 +258,12 @@ class ProcurementController extends BaseStoreController
             ->get()
             ->getResultArray();
 
-        return view('hospital_store/procurement/po_print', ['po' => $po, 'items' => $items]);
+        return $this->renderStorePdf(
+            'hospital_store/procurement/po_print',
+            ['po' => $po, 'items' => $items],
+            'PO_' . preg_replace('/[^A-Za-z0-9_-]/', '_', (string) $po['po_code']) . '.pdf',
+            'P'
+        );
     }
 
     // =========================================================================
@@ -592,6 +597,9 @@ class ProcurementController extends BaseStoreController
             'updated_at'  => $now,
         ]);
 
+        // Auto-post Supplier Ledger Credit (Invoice Payable)
+        (new \App\Services\HospitalStoreSupplierLedgerService($this->db))->postGrnInvoice($grn, $this->currentUserId());
+
         $this->db->transComplete();
         if (! $this->db->transStatus()) {
             return $this->jsonErr('Failed to post GRN to inventory.');
@@ -624,7 +632,12 @@ class ProcurementController extends BaseStoreController
             ->get()
             ->getResultArray();
 
-        return view('hospital_store/procurement/grn_print', ['grn' => $grn, 'items' => $items]);
+        return $this->renderStorePdf(
+            'hospital_store/procurement/grn_print',
+            ['grn' => $grn, 'items' => $items],
+            'GRN_' . preg_replace('/[^A-Za-z0-9_-]/', '_', (string) $grn['grn_no']) . '.pdf',
+            'P'
+        );
     }
 
     // =========================================================================
@@ -735,6 +748,16 @@ class ProcurementController extends BaseStoreController
             (int) $batch['location_id'],
             (float) $batch['unit_cost'],
             'Purchase Return ' . $returnNo . ': ' . $reason
+        );
+
+        // Auto-post Supplier Ledger Debit (Purchase Return Credit Note)
+        (new \App\Services\HospitalStoreSupplierLedgerService($this->db))->postPurchaseReturn(
+            $retId,
+            $supplierId,
+            $returnNo,
+            $lineTotal,
+            $reason,
+            $this->currentUserId()
         );
         $this->db->transComplete();
 

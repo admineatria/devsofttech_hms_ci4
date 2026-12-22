@@ -62,6 +62,17 @@
                     </div>
                 </div>
             </div>
+            <div class="col-md-4">
+                <div class="card h-100 border-danger">
+                    <div class="card-body">
+                        <h5 class="card-title">5) Hospital Store Supplier Payouts</h5>
+                        <p class="small text-muted">Settle Hospital Store (/Storestock) supplier purchase invoices in Cash, NEFT, UPI or Cheque with auto Cashbook &amp; Ledger sync.</p>
+                        <a class="btn btn-danger btn-sm text-white" href="javascript:load_form('<?= base_url('Finance/store_supplier_payouts') ?>','Hospital Store Supplier Payouts');">
+                            Open Store Supplier Payouts
+                        </a>
+                    </div>
+                </div>
+            </div>
         <?php endif; ?>
     </div>
 </section>
