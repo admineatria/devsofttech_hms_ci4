@@ -3991,9 +3991,19 @@ $nhcxCsrfHash            = csrf_hash();
         }
 
         // Dynamic Bridge validation required_documents (if returned)
+        // Guardrail: NEVER require claim-only docs (Discharge Summary MAND0006 / IPD Final Bill MAND0005) during Pre-Auth or Enhancement!
         if (state.validation && Array.isArray(state.validation.required_documents)) {
             state.validation.required_documents.forEach(function (rd) {
-                if (rd && rd.uploaded === false && rd.doc_code && !hasDocMatching(rd.doc_code, null)) {
+                if (!rd || rd.uploaded !== false || !rd.doc_code) return;
+                var rdCode = String(rd.doc_code || '').toUpperCase().trim();
+                var rdLabel = String(rd.label || '');
+                var rdStage = String(rd.stage || '').toLowerCase().trim();
+                if (state.mode !== 'claim') {
+                    if (rdCode === 'MAND0006' || rdCode === 'MAND0005' || rdStage === 'claim' || /discharge|final\s*bill/i.test(rdLabel)) {
+                        return;
+                    }
+                }
+                if (!hasDocMatching(rd.doc_code, null)) {
                     var already = missing.some(function (m) { return m.label.indexOf(rd.doc_code) !== -1; });
                     if (!already) {
                         add('documents', (rd.label || 'Document') + ' (' + rd.doc_code + ')', 'Required by payer');
