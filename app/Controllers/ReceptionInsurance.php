@@ -122,8 +122,87 @@ class ReceptionInsurance extends BaseController
             // Opportunistically cache live IPD statuses for Current Admissions badges
             if ($statusCode === 200 && $body !== '') {
                 $decoded = json_decode($body, true);
-                if (is_array($decoded) && ! empty($decoded['cases']) && is_array($decoded['cases'])) {
-                    $this->syncCasesToCache($decoded['cases']);
+                if (is_array($decoded) && isset($decoded['cases']) && is_array($decoded['cases'])) {
+                    if (! empty($decoded['cases'])) {
+                        $this->syncCasesToCache($decoded['cases']);
+                    }
+
+                    // Optional reversible display cutoff date (hides older cases during demos without deleting data)
+                    $visibleFrom = function_exists('hospital_setting_value')
+                        ? trim((string) hospital_setting_value('NHCX_VISIBLE_FROM_DATE', ''))
+                        : '';
+                    if ($visibleFrom !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $visibleFrom)) {
+                        $cutoffTs = strtotime($visibleFrom . ' 00:00:00');
+                        if ($cutoffTs !== false) {
+                            $filteredCases = array_values(array_filter($decoded['cases'], static function ($c) use ($cutoffTs): bool {
+                                if (! is_array($c)) {
+                                    return false;
+                                }
+                                $rawDate = trim((string) ($c['updated_at'] ?? $c['created_at'] ?? ''));
+                                if ($rawDate === '') {
+                                    return true;
+                                }
+                                $ts = strtotime($rawDate);
+                                return $ts === false || $ts >= $cutoffTs;
+                            }));
+                            $decoded['cases'] = $filteredCases;
+
+                            if (isset($decoded['recent_updates']) && is_array($decoded['recent_updates'])) {
+                                $decoded['recent_updates'] = array_values(array_filter($decoded['recent_updates'], static function ($u) use ($cutoffTs): bool {
+                                    if (! is_array($u)) {
+                                        return false;
+                                    }
+                                    $rawDate = trim((string) ($u['created_at'] ?? $u['updated_at'] ?? $u['timestamp'] ?? ''));
+                                    if ($rawDate === '') {
+                                        return true;
+                                    }
+                                    $ts = strtotime($rawDate);
+                                    return $ts === false || $ts >= $cutoffTs;
+                                }));
+                            }
+
+                            $sum = [
+                                'total_cases'          => count($filteredCases),
+                                'processing_submitted' => 0,
+                                'under_review'         => 0,
+                                'queries_pending'      => 0,
+                                'approved'             => 0,
+                                'settled_paid'         => 0,
+                                'pmjay_count'          => 0,
+                                'private_count'        => 0,
+                                'ready_to_claim'       => 0,
+                            ];
+                            foreach ($filteredCases as $fc) {
+                                $sc = strtoupper((string) ($fc['scheme_code'] ?? $fc['scheme'] ?? ''));
+                                if ($sc === 'PMJAY') {
+                                    $sum['pmjay_count']++;
+                                } else {
+                                    $sum['private_count']++;
+                                }
+                                $bkt = strtolower((string) ($fc['bucket'] ?? ''));
+                                $st  = strtolower((string) ($fc['status'] ?? $fc['status_label'] ?? ''));
+                                if ($bkt === 'queries_pending' || strpos($st, 'quer') !== false) {
+                                    $sum['queries_pending']++;
+                                } elseif ($bkt === 'settled_paid' || strpos($st, 'settl') !== false || strpos($st, 'paid') !== false) {
+                                    $sum['settled_paid']++;
+                                } elseif ($bkt === 'approved' || strpos($st, 'approv') !== false) {
+                                    $sum['approved']++;
+                                } elseif ($bkt === 'under_review' || strpos($st, 'review') !== false) {
+                                    $sum['under_review']++;
+                                } elseif ($bkt === 'processing_submitted' || strpos($st, 'submit') !== false || strpos($st, 'eligib') !== false || strpos($st, 'queued') !== false) {
+                                    $sum['processing_submitted']++;
+                                }
+                                if (! empty($fc['ready_to_claim']) || $bkt === 'ready_to_claim') {
+                                    $sum['ready_to_claim']++;
+                                }
+                            }
+                            $decoded['summary'] = array_merge(is_array($decoded['summary'] ?? null) ? $decoded['summary'] : [], $sum);
+                            $reEncoded = json_encode($decoded, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+                            if ($reEncoded !== false) {
+                                $body = $reEncoded;
+                            }
+                        }
+                    }
                 }
             }
 

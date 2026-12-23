@@ -77,6 +77,14 @@ class NhcxWorkspace extends BaseController
             }
         }
 
+        // Optional reversible display cutoff date (e.g. for fresh demos without deleting historical records)
+        $visibleFrom = function_exists('hospital_setting_value')
+            ? trim((string) hospital_setting_value('NHCX_VISIBLE_FROM_DATE', ''))
+            : '';
+        if ($visibleFrom !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $visibleFrom) && empty($params['date_from'])) {
+            $params['date_from'] = $visibleFrom;
+        }
+
         $path = '/api/v3/nhcx/workspace';
         if ($params !== []) {
             $path .= '?' . http_build_query($params);
@@ -87,6 +95,53 @@ class NhcxWorkspace extends BaseController
         if ($response->getStatusCode() === 200) {
             $decoded = json_decode((string) $response->getBody(), true);
             if (is_array($decoded) && isset($decoded['rows']) && is_array($decoded['rows'])) {
+                if ($visibleFrom !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $visibleFrom)) {
+                    $cutoffTs = strtotime($visibleFrom . ' 00:00:00');
+                    if ($cutoffTs !== false) {
+                        $decoded['rows'] = array_values(array_filter($decoded['rows'], static function ($row) use ($cutoffTs): bool {
+                            if (! is_array($row)) {
+                                return false;
+                            }
+                            $rawDate = trim((string) ($row['updated_at'] ?? $row['created_at'] ?? $row['opened_at'] ?? ''));
+                            if ($rawDate === '') {
+                                return true;
+                            }
+                            $ts = strtotime($rawDate);
+                            return $ts === false || $ts >= $cutoffTs;
+                        }));
+                        $activeFilter = strtolower(trim((string) ($params['filter'] ?? 'all')));
+                        if ($activeFilter === '' || $activeFilter === 'all') {
+                            $cAll = count($decoded['rows']);
+                            $cElig = 0;
+                            $cPre = 0;
+                            $cReady = 0;
+                            $cClaim = 0;
+                            foreach ($decoded['rows'] as $r) {
+                                $st = strtolower((string) ($r['stage'] ?? ''));
+                                $hasFin = ! empty($r['has_final_claim']) || in_array($st, ['claim', 'payment', 'settlement'], true);
+                                $isPaAppr = ! empty($r['is_preauth_approved']);
+                                $admSt = strtolower((string) ($r['admission_state'] ?? ''));
+                                if ($hasFin) {
+                                    $cClaim++;
+                                } elseif ($isPaAppr && $admSt === 'discharged') {
+                                    $cReady++;
+                                } elseif ($st === 'eligibility') {
+                                    $cElig++;
+                                } else {
+                                    $cPre++;
+                                }
+                            }
+                            $decoded['counts'] = [
+                                'all'      => $cAll,
+                                'eligible' => $cElig,
+                                'preauth'  => $cPre,
+                                'ready'    => $cReady,
+                                'claims'   => $cClaim,
+                                'enrolled' => $cElig,
+                            ];
+                        }
+                    }
+                }
                 $decoded['rows'] = $this->reconcileAdmissionStatesWithHmis($decoded['rows']);
                 $decoded['rows'] = $this->enrichRowsWithOrgCases($decoded['rows']);
                 $encoded         = json_encode($decoded, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
