@@ -20,8 +20,12 @@ use App\Models\HmisApprovalLogModel;
 class BridgeNotifyService
 {
     private const DEFAULT_BASE_URL = 'https://abdm-bridge.e-atria.in';
-    private const DEFAULT_TIMEOUT_SEC = 6;
-    private const DEFAULT_CONNECT_TIMEOUT_SEC = 4;
+    private const DEFAULT_TIMEOUT_SEC = 5;
+    private const DEFAULT_CONNECT_TIMEOUT_SEC = 3;
+    private const OUTBOX_TABLE = 'hmis_notify_outbox';
+    private const OUTBOX_MAX_ATTEMPTS = 8;
+
+    private static ?bool $outboxTableReady = null;
 
     private string $baseOrigin = self::DEFAULT_BASE_URL;
     private string $apiKey = '';
@@ -103,13 +107,12 @@ class BridgeNotifyService
     }
 
     /**
-     * POST /api/v1/hmis/notify/send
-     * Send an alert, audit log, OTP, or message to google_email, hmis_user_id, or role.
+     * Build a normalized /api/v1/hmis/notify/send payload.
      *
      * @param array<string, mixed> $payload
      * @return array<string, mixed>
      */
-    public function sendNotification(array $payload): array
+    private function buildNotificationBody(array $payload): array
     {
         $body = [
             'category'           => (string) ($payload['category'] ?? 'alert'),
@@ -130,6 +133,273 @@ class BridgeNotifyService
             }
         }
 
+        return $body;
+    }
+
+    /**
+     * Ensure the local async outbox table exists (safe fallback if migration hasn't run yet).
+     */
+    private function ensureOutboxTable(): bool
+    {
+        if (self::$outboxTableReady !== null) {
+            return self::$outboxTableReady;
+        }
+
+        try {
+            $db = \Config\Database::connect();
+            if ($db->tableExists(self::OUTBOX_TABLE)) {
+                self::$outboxTableReady = true;
+                return true;
+            }
+
+            $db->query(
+                "CREATE TABLE IF NOT EXISTS `hmis_notify_outbox` (
+                    `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+                    `payload_json` LONGTEXT NOT NULL,
+                    `status` VARCHAR(20) NOT NULL DEFAULT 'pending',
+                    `attempts` TINYINT UNSIGNED NOT NULL DEFAULT 0,
+                    `last_error` VARCHAR(500) NULL DEFAULT NULL,
+                    `next_retry_at` DATETIME NULL DEFAULT NULL,
+                    `sent_at` DATETIME NULL DEFAULT NULL,
+                    `created_at` DATETIME NOT NULL,
+                    `updated_at` DATETIME NOT NULL,
+                    PRIMARY KEY (`id`),
+                    KEY `idx_notify_outbox_status_retry` (`status`, `next_retry_at`, `id`),
+                    KEY `idx_notify_outbox_created` (`created_at`)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"
+            );
+
+            self::$outboxTableReady = $db->tableExists(self::OUTBOX_TABLE);
+            return self::$outboxTableReady;
+        } catch (\Throwable $e) {
+            log_message('warning', '[BridgeNotify] ensureOutboxTable failed: ' . $e->getMessage());
+            self::$outboxTableReady = false;
+            return false;
+        }
+    }
+
+    /**
+     * Offline-first non-blocking notification enqueue.
+     * Never makes an outbound network/cURL call during HTTP form submits.
+     * Queued rows are delivered in the background by `php spark notify:flush` / `bridge:sync`.
+     *
+     * @param array<string, mixed> $payload
+     * @return array<string, mixed>
+     */
+    public function enqueueNotification(array $payload): array
+    {
+        $body = $this->buildNotificationBody($payload);
+        if ($body['title'] === '' || $body['body'] === '') {
+            return [
+                'ok'      => false,
+                'queued'  => false,
+                'status'  => 422,
+                'message' => 'Notification title and body are required.',
+                'data'    => null,
+            ];
+        }
+
+        if (! $this->isConfigured()) {
+            return [
+                'ok'      => false,
+                'queued'  => false,
+                'status'  => 0,
+                'message' => 'Bridge notify service is not configured.',
+                'data'    => null,
+            ];
+        }
+
+        try {
+            if (! $this->ensureOutboxTable()) {
+                return [
+                    'ok'      => false,
+                    'queued'  => false,
+                    'status'  => 0,
+                    'message' => 'Notification outbox table unavailable.',
+                    'data'    => null,
+                ];
+            }
+
+            $encoded = json_encode($body, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            if ($encoded === false) {
+                return [
+                    'ok'      => false,
+                    'queued'  => false,
+                    'status'  => 500,
+                    'message' => 'Failed to encode notification payload.',
+                    'data'    => null,
+                ];
+            }
+
+            $now = date('Y-m-d H:i:s');
+            $db = \Config\Database::connect();
+            $db->table(self::OUTBOX_TABLE)->insert([
+                'payload_json'  => $encoded,
+                'status'        => 'pending',
+                'attempts'      => 0,
+                'last_error'    => null,
+                'next_retry_at' => $now,
+                'sent_at'       => null,
+                'created_at'    => $now,
+                'updated_at'    => $now,
+            ]);
+
+            return [
+                'ok'      => true,
+                'queued'  => true,
+                'status'  => 202,
+                'message' => 'Notification queued for background delivery.',
+                'data'    => ['outbox_id' => (int) $db->insertID()],
+            ];
+        } catch (\Throwable $e) {
+            log_message('warning', '[BridgeNotify] enqueueNotification failed: ' . $e->getMessage());
+            return [
+                'ok'      => false,
+                'queued'  => false,
+                'status'  => 0,
+                'message' => $e->getMessage(),
+                'data'    => null,
+            ];
+        }
+    }
+
+    /**
+     * Process queued notifications from hmis_notify_outbox (intended for CLI/cron).
+     * Short-circuits immediately if the Bridge is unreachable/offline so cron does not stall.
+     *
+     * @return array<string, mixed>
+     */
+    public function processOutbox(int $limit = 50): array
+    {
+        $summary = [
+            'processed' => 0,
+            'sent'      => 0,
+            'deferred'  => 0,
+            'failed'    => 0,
+            'pruned'    => 0,
+            'message'   => 'OK',
+        ];
+
+        if (! $this->isConfigured()) {
+            $summary['message'] = 'Bridge notify service is not configured.';
+            return $summary;
+        }
+
+        if (! $this->ensureOutboxTable()) {
+            $summary['message'] = 'Outbox table unavailable.';
+            return $summary;
+        }
+
+        $limit = max(1, min(500, $limit));
+        $now = date('Y-m-d H:i:s');
+        $db = \Config\Database::connect();
+
+        $rows = $db->table(self::OUTBOX_TABLE)
+            ->where('status', 'pending')
+            ->groupStart()
+                ->where('next_retry_at IS NULL', null, false)
+                ->orWhere('next_retry_at <=', $now)
+            ->groupEnd()
+            ->orderBy('id', 'ASC')
+            ->get($limit)
+            ->getResultArray();
+
+        if (empty($rows)) {
+            $summary['message'] = 'No pending notifications.';
+        } else {
+            $backoffMinutes = [1, 3, 5, 15, 30, 60, 120, 240];
+
+            foreach ($rows as $row) {
+                $id = (int) ($row['id'] ?? 0);
+                $attempts = (int) ($row['attempts'] ?? 0) + 1;
+                $payload = json_decode((string) ($row['payload_json'] ?? ''), true);
+
+                if (! is_array($payload)) {
+                    $db->table(self::OUTBOX_TABLE)->where('id', $id)->update([
+                        'status'     => 'failed',
+                        'attempts'   => $attempts,
+                        'last_error' => 'Invalid JSON payload',
+                        'updated_at' => date('Y-m-d H:i:s'),
+                    ]);
+                    $summary['processed']++;
+                    $summary['failed']++;
+                    continue;
+                }
+
+                $res = $this->request('POST', '/api/v1/hmis/notify/send', $payload);
+                $summary['processed']++;
+
+                if (($res['ok'] ?? false) === true) {
+                    $ts = date('Y-m-d H:i:s');
+                    $db->table(self::OUTBOX_TABLE)->where('id', $id)->update([
+                        'status'     => 'sent',
+                        'attempts'   => $attempts,
+                        'last_error' => null,
+                        'sent_at'    => $ts,
+                        'updated_at' => $ts,
+                    ]);
+                    $summary['sent']++;
+                    continue;
+                }
+
+                $statusCode = (int) ($res['status'] ?? 0);
+                $errMsg = mb_substr((string) ($res['message'] ?? 'Delivery failed'), 0, 480);
+                $isNetworkError = ($statusCode === 0 || $statusCode >= 500 || $statusCode === 429);
+                $isPermanent4xx = ($statusCode >= 400 && $statusCode < 500 && $statusCode !== 429);
+
+                if ($isPermanent4xx || $attempts >= self::OUTBOX_MAX_ATTEMPTS) {
+                    $db->table(self::OUTBOX_TABLE)->where('id', $id)->update([
+                        'status'     => 'failed',
+                        'attempts'   => $attempts,
+                        'last_error' => $errMsg,
+                        'updated_at' => date('Y-m-d H:i:s'),
+                    ]);
+                    $summary['failed']++;
+                } else {
+                    $delayMin = $backoffMinutes[min($attempts - 1, count($backoffMinutes) - 1)];
+                    $db->table(self::OUTBOX_TABLE)->where('id', $id)->update([
+                        'status'        => 'pending',
+                        'attempts'      => $attempts,
+                        'last_error'    => $errMsg,
+                        'next_retry_at' => date('Y-m-d H:i:s', time() + ($delayMin * 60)),
+                        'updated_at'    => date('Y-m-d H:i:s'),
+                    ]);
+                    $summary['deferred']++;
+                }
+
+                // If hospital internet / Bridge is offline, stop this batch immediately
+                if ($isNetworkError) {
+                    $summary['message'] = 'Bridge unreachable (offline/timeout); remaining items deferred.';
+                    break;
+                }
+            }
+        }
+
+        // Auto-prune old completed/failed records (> 7 days) so table stays small
+        try {
+            $cutoff = date('Y-m-d H:i:s', time() - (7 * 86400));
+            $db->table(self::OUTBOX_TABLE)
+                ->whereIn('status', ['sent', 'failed'])
+                ->where('created_at <', $cutoff)
+                ->delete();
+            $summary['pruned'] = (int) $db->affectedRows();
+        } catch (\Throwable $e) {
+        }
+
+        return $summary;
+    }
+
+    /**
+     * POST /api/v1/hmis/notify/send
+     * Send an alert, audit log, OTP, or message immediately (used by Admin Test Notification).
+     *
+     * @param array<string, mixed> $payload
+     * @return array<string, mixed>
+     */
+    public function sendNotification(array $payload): array
+    {
+        $body = $this->buildNotificationBody($payload);
+
         if ($body['title'] === '' || $body['body'] === '') {
             return [
                 'ok'      => false,
@@ -143,7 +413,7 @@ class BridgeNotifyService
     }
 
     /**
-     * Convenience wrapper: send a non-blocking alert to all linked hospital admins.
+     * Convenience wrapper: queue a non-blocking alert to all linked hospital admins.
      *
      * @param array<string, mixed> $metadata
      * @return array<string, mixed>
@@ -164,7 +434,7 @@ class BridgeNotifyService
                 ];
             }
 
-            return $this->sendNotification([
+            return $this->enqueueNotification([
                 'role'               => 'admin',
                 'category'           => 'alert',
                 'priority'           => in_array($priority, ['high', 'normal'], true) ? $priority : 'high',
@@ -887,7 +1157,7 @@ class BridgeNotifyService
             if (! empty($deptRecipients)) {
                 $lastRes = ['ok' => false, 'status' => 0, 'message' => '', 'data' => null];
                 foreach ($deptRecipients as $email) {
-                    $lastRes = $this->sendNotification([
+                    $lastRes = $this->enqueueNotification([
                         'google_email'       => $email,
                         'category'           => $cat,
                         'priority'           => $prio,
@@ -900,7 +1170,7 @@ class BridgeNotifyService
                 return $lastRes;
             }
 
-            return $this->sendNotification([
+            return $this->enqueueNotification([
                 'role'               => 'admin',
                 'category'           => $cat,
                 'priority'           => $prio,
@@ -952,7 +1222,7 @@ class BridgeNotifyService
                 return ['ok' => false, 'status' => 0, 'message' => 'No active mobile notify Gmail linked for doctor #' . $doctorId, 'data' => null];
             }
 
-            return $this->sendNotification([
+            return $this->enqueueNotification([
                 'google_email'       => $googleEmail,
                 'category'           => 'alert',
                 'priority'           => in_array($priority, ['high', 'normal'], true) ? $priority : 'normal',
@@ -1104,6 +1374,7 @@ class BridgeNotifyService
                 CURLOPT_HTTPHEADER     => $headers,
                 CURLOPT_TIMEOUT        => $this->timeoutSec,
                 CURLOPT_CONNECTTIMEOUT => self::DEFAULT_CONNECT_TIMEOUT_SEC,
+                CURLOPT_IPRESOLVE      => CURL_IPRESOLVE_V4,
                 CURLOPT_FOLLOWLOCATION => false,
                 CURLOPT_SSL_VERIFYPEER => $this->sslVerify,
                 CURLOPT_SSL_VERIFYHOST => $this->sslVerify ? 2 : 0,

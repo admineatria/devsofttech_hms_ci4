@@ -504,12 +504,9 @@ class Charges extends BaseController
 
         $totalAmount = (float) ($invoiceGtotal[0]->Gtotal ?? 0);
         $discountAmount = (float) ($invoiceMaster[0]->discount_amount ?? 0);
-        $netAmount = $totalAmount - $discountAmount;
-
-        $invoiceModel->updateInvoice([
-            'total_amount' => $totalAmount,
-            'net_amount' => $netAmount,
-        ], $invoiceId);
+        $netAmount = isset($invoiceMaster[0]->net_amount)
+            ? (float) $invoiceMaster[0]->net_amount
+            : ($totalAmount - $discountAmount);
 
         // Audit trail + Mobile App Log notification for Invoice Item Add/Update/Delete
         if ($auditItemLabel !== '') {
@@ -546,6 +543,22 @@ class Charges extends BaseController
                 <th></th>
             </tr>';
 
+        // Batch-fetch lab_request charge_item_ids to avoid N+1 query inside the loop
+        $labLinkedItemIds = [];
+        if (! empty($invoiceDetails)) {
+            $detailIds = array_values(array_filter(array_map(static fn ($r) => (int) ($r->id ?? 0), $invoiceDetails)));
+            if (! empty($detailIds)) {
+                $labRows = $this->db->table('lab_request')
+                    ->select('charge_item_id')
+                    ->whereIn('charge_item_id', $detailIds)
+                    ->get()
+                    ->getResultArray();
+                foreach ($labRows as $lr) {
+                    $labLinkedItemIds[(int) ($lr['charge_item_id'] ?? 0)] = true;
+                }
+            }
+        }
+
         $srno = 0;
         foreach ($invoiceDetails as $row) {
             $srno++;
@@ -566,11 +579,7 @@ class Charges extends BaseController
                 echo '<button type="button" class="btn btn-primary" id="btn_update" onclick="update_qty(' . $row->id . ')">Update</button>';
             }
 
-            $sql = "select * from lab_request where charge_item_id=" . $row->id;
-            $query = $this->db->query($sql);
-            $labRequest = $query->getResult();
-
-            if (count($labRequest) < 1) {
+            if (! isset($labLinkedItemIds[(int) $row->id])) {
                 echo '<td><button type="button" class="btn btn-danger" id="btn_add_fee" onclick="remove_item_invoice(' . $row->id . ')">-Remove</button>';
             }
 

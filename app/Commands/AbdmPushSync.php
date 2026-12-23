@@ -60,6 +60,19 @@ class AbdmPushSync extends BaseCommand
 
         // 3. Process pending health_records directly (instant background sync for newly saved records)
         $this->pushPendingHealthRecords($limit);
+
+        // 4. Flush offline-first mobile notification outbox (hmis_notify_outbox)
+        try {
+            $notifySummary = (new \App\Libraries\BridgeNotifyService())->processOutbox(50);
+            if ((int) ($notifySummary['processed'] ?? 0) > 0) {
+                CLI::newLine();
+                CLI::write('Notify Outbox -> Sent: ' . (int) ($notifySummary['sent'] ?? 0)
+                    . ' | Deferred: ' . (int) ($notifySummary['deferred'] ?? 0)
+                    . ' | Failed: ' . (int) ($notifySummary['failed'] ?? 0), 'cyan');
+            }
+        } catch (\Throwable $e) {
+            CLI::write('Notify Outbox skipped: ' . $e->getMessage(), 'yellow');
+        }
     }
 
     private function pushPendingHealthRecords(int $limit): void

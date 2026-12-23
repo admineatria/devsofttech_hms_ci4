@@ -1,12 +1,12 @@
 {
-  "version": "26.12.23.01",
-  "released_at": "2026-12-23 03:00:00",
-  "summary": "Hospital Store Stock: Opening Stock & Legacy Import, Supplier Ledger + Accounts Payouts, Pharmacy-Style Batch Search & Branded Hospital PDFs",
+  "version": "26.12.23.02",
+  "released_at": "2026-12-23 13:37:00",
+  "summary": "Offline-First Async Mobile Notifications (Zero-Lag Form Submits) & Billing Charges Query Optimization",
   "highlights": [
-    "Added Opening Stock Register (/Storestock/opening-stock) with manual entry, delta-safe Edit with audit trail, 1-click same-DB legacy import, and CLI spark store:import-legacy command",
-    "Added Supplier Ledger (/Storestock/supplier-ledger) auto-posting GRN invoices & purchase returns, integrated with Accounts & Finance (/Finance/store_supplier_payouts) for Cash/NEFT/UPI/Cheque settlement and automatic Cashbook outflow sync",
-    "Upgraded Department Indents, OT/Sub-Store Transfers, and Direct Patient Issue to full-width registers with Add/Edit modals, in-place AJAX actions (zero full-page reload), and pharmacy-style live in-stock batch search (Qty > 0 only)",
-    "Upgraded all 6 Hospital Store prints & reports (Indent Slip, Issue/Patient Slip, PO, GRN, Payment Voucher, and Store Reports PDF) to unified mPDF branded Hospital PDFs with embedded hospital logo and clean clinical terminology"
+    "Eliminated 5-second form submit delays across Billing, IPD, Finance, Pharmacy, NABH, and User Management by moving BridgeNotifyService alerts to an offline-first local DB outbox (hmis_notify_outbox) — zero outbound cURL during HTTP form requests",
+    "Added IPv4-forced DNS resolution (CURL_IPRESOLVE_V4) and shorter connect/request timeouts in BridgeNotifyService to prevent CentOS 7 IPv6 DNS timeouts",
+    "Added `php spark notify:flush` CLI command with exponential backoff & offline short-circuiting, and auto-hooked it into existing `bridge:sync` and `abdm:push-sync` cron jobs",
+    "Optimized Billing Charges item add/update/delete by removing duplicate recalculateInvoice() calls and batching lab_request lookups to eliminate N+1 queries"
   ],
   "run_migrations": true,
   "clear_cache": true
