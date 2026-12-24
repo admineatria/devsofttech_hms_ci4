@@ -338,25 +338,33 @@ window.AbdmRdService = (function () {
         var R = 44;
         var C = 2 * Math.PI * R; // ~276.46
         var animTimer = null;
-        var curPct = 0;
+
+        if (!document.getElementById('abdmFpGaugeStyles')) {
+            var st = document.createElement('style');
+            st.id = 'abdmFpGaugeStyles';
+            st.textContent = '@keyframes abdmFpSpin { 0% { transform: rotate(-90deg); } 100% { transform: rotate(270deg); } } ' +
+                             '@keyframes abdmFpPulse { 0%,100% { opacity:1; transform:scale(1); } 50% { opacity:0.6; transform:scale(1.08); } }';
+            document.head.appendChild(st);
+        }
 
         containerEl.innerHTML =
             '<div class="abdm-fp-gauge d-inline-flex flex-column align-items-center">' +
-                '<div style="position:relative;width:112px;height:112px;">' +
-                    '<svg viewBox="0 0 112 112" width="112" height="112" style="transform:rotate(-90deg);">' +
+                '<div style="position:relative;width:116px;height:116px;">' +
+                    '<svg class="abdm-fp-svg" viewBox="0 0 112 112" width="116" height="116" style="transform:rotate(-90deg);">' +
                         '<circle cx="56" cy="56" r="' + R + '" fill="none" stroke="#e2e8f0" stroke-width="8"></circle>' +
                         '<circle class="abdm-fp-ring" cx="56" cy="56" r="' + R + '" fill="none" stroke="#0d6efd" stroke-width="8" stroke-linecap="round" ' +
                             'stroke-dasharray="' + C.toFixed(2) + '" stroke-dashoffset="' + C.toFixed(2) + '" ' +
-                            'style="transition:stroke-dashoffset 0.35s ease, stroke 0.25s ease;"></circle>' +
+                            'style="transition:stroke-dashoffset 0.55s ease, stroke 0.25s ease;"></circle>' +
                     '</svg>' +
                     '<div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;">' +
-                        '<i class="bi bi-fingerprint abdm-fp-icon text-primary" style="font-size:1.75rem;line-height:1;"></i>' +
-                        '<span class="abdm-fp-pct fw-bold" style="font-size:0.95rem;color:#0f172a;margin-top:2px;">0%</span>' +
+                        '<i class="bi bi-fingerprint abdm-fp-icon text-primary" style="font-size:1.8rem;line-height:1;"></i>' +
+                        '<span class="abdm-fp-pct fw-bold" style="font-size:0.9rem;color:#0f172a;margin-top:3px;">Ready</span>' +
                     '</div>' +
                 '</div>' +
-                '<div class="abdm-fp-label small text-muted mt-1 fw-semibold">Ready</div>' +
+                '<div class="abdm-fp-label small text-muted mt-1 fw-semibold">Place finger on scanner</div>' +
             '</div>';
 
+        var svgEl   = containerEl.querySelector('.abdm-fp-svg');
         var ringEl  = containerEl.querySelector('.abdm-fp-ring');
         var pctEl   = containerEl.querySelector('.abdm-fp-pct');
         var iconEl  = containerEl.querySelector('.abdm-fp-icon');
@@ -367,54 +375,64 @@ window.AbdmRdService = (function () {
                 window.clearInterval(animTimer);
                 animTimer = null;
             }
+            if (svgEl) svgEl.style.animation = 'none';
+            if (iconEl) iconEl.style.animation = 'none';
         }
 
-        function setVisual(pct, strokeColor, iconClass, labelText) {
+        function setVisual(pct, strokeColor, iconClass, centerText, labelText) {
             var clamped = Math.max(0, Math.min(100, Math.round(Number(pct) || 0)));
-            curPct = clamped;
             if (ringEl) {
                 ringEl.style.stroke = strokeColor || '#0d6efd';
                 ringEl.style.strokeDashoffset = (C * (1 - clamped / 100)).toFixed(2);
             }
-            if (pctEl) pctEl.textContent = clamped + '%';
+            if (pctEl && centerText !== undefined) pctEl.textContent = centerText;
             if (iconEl && iconClass) iconEl.className = 'abdm-fp-icon ' + iconClass;
             if (labelEl && labelText !== undefined) labelEl.textContent = labelText;
         }
 
         return {
-            startScanning: function (label) {
+            // Honest waiting state: rotating arc + live countdown (no fake percentage before finger is read!)
+            startScanning: function (label, timeoutSec) {
                 stopAnim();
-                setVisual(12, '#0d6efd', 'bi bi-fingerprint text-primary', label || 'Place finger on scanner...');
-                var step = 0;
-                var targets = [24, 38, 52, 64, 72, 78];
+                var secs = Math.max(5, parseInt(timeoutSec, 10) || 20);
+                setVisual(28, '#0d6efd', 'bi bi-fingerprint text-primary', secs + 's', label || 'Place finger on scanner now...');
+                if (svgEl) svgEl.style.animation = 'abdmFpSpin 1.25s linear infinite';
+                if (iconEl) iconEl.style.animation = 'abdmFpPulse 1.1s ease-in-out infinite';
                 animTimer = window.setInterval(function () {
-                    if (step < targets.length) {
-                        setVisual(targets[step], '#0d6efd', 'bi bi-fingerprint text-primary', label || 'Capturing fingerprint...');
-                        step++;
+                    secs--;
+                    if (secs <= 0) {
+                        stopAnim();
+                        if (pctEl) pctEl.textContent = '0s';
+                        return;
                     }
-                }, 420);
+                    if (pctEl) pctEl.textContent = secs + 's';
+                }, 1000);
             },
+            // Animate smoothly from 0% -> REAL qScore returned by Mantra MFS110
             setScore: function (score, label) {
                 stopAnim();
                 var n = parseInt(score, 10);
                 if (isNaN(n) || n <= 0) n = 85;
                 var color = n >= 60 ? '#198754' : '#f59e0b';
                 var icon  = n >= 60 ? 'bi bi-fingerprint text-success' : 'bi bi-fingerprint text-warning';
-                setVisual(n, color, icon, label || ('Quality: ' + n + '%'));
+                setVisual(0, color, icon, '0%', label || ('Quality: ' + n + '%'));
+                window.setTimeout(function () {
+                    setVisual(n, color, icon, n + '%', label || ('Quality: ' + n + '%'));
+                }, 40);
             },
             setSuccess: function (score, label) {
                 stopAnim();
                 var n = parseInt(score, 10);
                 if (isNaN(n) || n <= 0) n = 100;
-                setVisual(n, '#198754', 'bi bi-check-circle-fill text-success', label || ('Verified (' + n + '%)'));
+                setVisual(n, '#198754', 'bi bi-check-circle-fill text-success', n + '%', label || ('Verified (' + n + '%)'));
             },
             setError: function (label) {
                 stopAnim();
-                setVisual(curPct > 0 ? curPct : 100, '#dc3545', 'bi bi-x-circle-fill text-danger', label || 'Capture Failed');
+                setVisual(100, '#dc3545', 'bi bi-x-circle-fill text-danger', 'Retry', label || 'Capture Failed');
             },
             reset: function (label) {
                 stopAnim();
-                setVisual(0, '#0d6efd', 'bi bi-fingerprint text-primary', label || 'Ready');
+                setVisual(0, '#0d6efd', 'bi bi-fingerprint text-primary', 'Ready', label || 'Place finger on scanner');
             }
         };
     }

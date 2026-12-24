@@ -348,21 +348,23 @@ $nhcxCsrfHash            = csrf_hash();
 
                                 <!-- Biometric Capture / Face Panel -->
                                 <?= view('partials/abdm_rd_service_js') ?>
-                                <div id="nhcxBioCapturePanel" class="d-none border rounded p-2 mb-2 bg-light">
+                                <div id="nhcxBioCapturePanel" class="d-none border rounded p-3 mb-2 bg-light">
                                     <div id="nhcxBioRdPane">
-                                        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                                        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
                                             <div class="d-flex align-items-center gap-2 flex-wrap">
                                                 <span class="fw-semibold text-dark" id="nhcxBioPromptTxt">Fingerprint: place finger on RD device</span>
-                                                <span class="badge bg-secondary" id="nhcxBioRdBadge">Checking RD...</span>
+                                                <span class="badge bg-secondary rounded-pill" id="nhcxBioRdBadge">Checking RD...</span>
                                             </div>
-                                            <button type="button" class="btn btn-sm btn-outline-primary" id="nhcxBtnBioCaptureRd"><i class="bi bi-fingerprint me-1"></i>Capture from RD Device (11100–11120)</button>
+                                            <button type="button" class="btn btn-sm btn-primary" id="nhcxBtnBioCaptureRd"><i class="bi bi-fingerprint me-1"></i>Scan &amp; Verify (MFS110)</button>
                                         </div>
-                                        <div class="d-flex flex-wrap align-items-center gap-3 mb-2">
-                                            <div id="nhcxBioGaugeWrap" class="text-center flex-shrink-0"></div>
-                                            <div class="flex-grow-1">
-                                                <textarea class="form-control form-control-sm font-monospace" id="nhcxBioPidXml" rows="3" placeholder="PID block XML from RD service (auto-filled on Capture, or paste when device is on another desk)..."></textarea>
-                                            </div>
+                                        <div class="text-center py-2 bg-white border rounded mb-2">
+                                            <div id="nhcxBioGaugeWrap" class="mb-1"></div>
+                                            <div class="small text-muted" id="nhcxBioScanHint">Keep the patient's finger ready on the scanner, then click <strong>Scan &amp; Verify</strong>.</div>
                                         </div>
+                                        <details class="small text-muted mb-2">
+                                            <summary style="cursor:pointer;">Manual PID XML (advanced — only if scanner is on another desk)</summary>
+                                            <textarea class="form-control form-control-sm font-monospace mt-2" id="nhcxBioPidXml" rows="2" placeholder="Paste PID block XML here only if using another machine..."></textarea>
+                                        </details>
                                     </div>
                                     <div id="nhcxBioFacePane" class="d-none">
                                         <div class="row g-2 align-items-center mb-2">
@@ -5457,10 +5459,12 @@ $nhcxCsrfHash            = csrf_hash();
                     }
                     if (pidBox) pidBox.value = parsed.pidXml || '';
                     var scoreText = parsed.qScore ? ('Quality: ' + parsed.qScore + '%') : 'Captured';
-                    if (gauge) gauge.setScore(parsed.qScore || 85, scoreText + ' — Ready to Verify');
-                    setBioFeedback('PID block captured' + (dev ? (' on port ' + dev.port) : '') + (parsed.qScore ? (' (Quality: ' + parsed.qScore + '%)') : '') + '. Click Verify & Save User Token.', 'success');
+                    if (gauge) gauge.setScore(parsed.qScore || 85, scoreText + ' — Verifying with PMJAY...');
+                    setBioFeedback('Fingerprint captured (' + scoreText + '). Verifying beneficiary & saving user token...', 'info');
+                    var verifyBtn = document.getElementById('nhcxBtnBioVerify');
+                    if (verifyBtn) verifyBtn.click();
                 } catch (err) {
-                    if (gauge) gauge.setError('Capture Failed');
+                    if (gauge) gauge.setError(err && err.errCode === '700' ? 'No finger placed — Retry' : 'Capture Failed');
                     setBioFeedback((err && err.message) ? err.message : 'No RD service answered on this machine (ports 11100 to 11120); paste the PID block from the device or use Consent Fallback.', 'warning');
                 } finally {
                     btnCaptureRd.disabled = false;
