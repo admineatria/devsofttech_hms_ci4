@@ -4584,9 +4584,11 @@ class Abha extends BaseController
             $deviceInfo = $authMode === 'FACE' ? 'PC Webcam' : 'Mantra MFS110 L1';
         }
 
+        $abhaFormatted = substr($abhaDigits, 0, 2) . '-' . substr($abhaDigits, 2, 4) . '-' . substr($abhaDigits, 6, 4) . '-' . substr($abhaDigits, 10, 4);
+
         try {
             $result = AbdmConnectorFactory::make()->abhaBiometricVerify([
-                'abha_number'     => $abhaDigits,
+                'abha_number'     => $abhaFormatted,
                 'auth_mode'       => $authMode,
                 'pid_xml'         => $pidXml,
                 'face_image_data' => $faceImageData,

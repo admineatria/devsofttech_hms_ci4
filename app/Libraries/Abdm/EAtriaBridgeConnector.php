@@ -862,8 +862,16 @@ class EAtriaBridgeConnector implements AbdmConnectorInterface
     public function abhaBiometricVerify(array $payload): array
     {
         $authMode = strtoupper(trim((string) ($payload['auth_mode'] ?? '')));
+        $rawAbha  = trim((string) ($payload['abha_number'] ?? ''));
+        $abhaDigits = preg_replace('/\D/', '', $rawAbha);
+        // ABDM v3 loginId validation requires hyphenated XX-XXXX-XXXX-XXXX format;
+        // sending 14 digits without dashes causes 400 "LoginId: LoginId is invalid".
+        $formattedAbha = strlen($abhaDigits) === 14
+            ? (substr($abhaDigits, 0, 2) . '-' . substr($abhaDigits, 2, 4) . '-' . substr($abhaDigits, 6, 4) . '-' . substr($abhaDigits, 10, 4))
+            : $rawAbha;
+
         $body = [
-            'abha_number'     => trim((string) ($payload['abha_number'] ?? '')),
+            'abha_number'     => $formattedAbha,
             'auth_mode'       => $authMode,
             'pid_xml'         => (string) ($payload['pid_xml'] ?? ''),
             'face_image_data' => (string) ($payload['face_image_data'] ?? ''),
