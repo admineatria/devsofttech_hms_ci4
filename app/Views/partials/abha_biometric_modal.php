@@ -9,6 +9,7 @@
  * Proxies verification to HIMS endpoint: POST /abdm/m1/biometric-verify
  */
 ?>
+<?= view('partials/abdm_rd_service_js') ?>
 <style>
     .abha-bio-modal .modal-content { border: 0; border-radius: 12px; overflow: hidden; }
     .abha-bio-modal .modal-header { border-bottom: 1px solid #e5eaf1; padding: 16px 22px; background: #f8fafc; }
@@ -400,46 +401,24 @@ window.AbhaBiometricModal = (function () {
         $('#abhaBioDeviceBadge')
             .removeClass('bg-success bg-warning text-dark')
             .addClass('bg-secondary text-white')
-            .html('<span class="spinner-border spinner-border-sm me-1"></span>Checking MFS110...');
+            .html('<span class="spinner-border spinner-border-sm me-1"></span>Discovering RD (11100–11120)...');
 
-        // Mantra MFS110 L1 RD Service runs on plain HTTP 127.0.0.1:11100 (no SSL) by default.
-        return xhrRdRequest('DEVICEINFO', 'http://127.0.0.1:11100/rd/info', null, 5000)
-            .then(function (xmlText) {
-                rdBaseUrl = 'http://127.0.0.1:11100';
-                return xmlText;
-            })
-            .catch(function (httpErr) {
-                // Only fall back to https if http fails (some installations enable RD SSL).
-                return xhrRdRequest('DEVICEINFO', 'https://127.0.0.1:11100/rd/info', null, 4000)
-                    .then(function (xmlText) {
-                        rdBaseUrl = 'https://127.0.0.1:11100';
-                        return xmlText;
-                    })
-                    .catch(function () {
-                        rdBaseUrl = 'http://127.0.0.1:11100';
-                        throw httpErr;
-                    });
-            })
-            .then(function (xmlText) {
-                var parser = new DOMParser();
-                var doc = parser.parseFromString(xmlText, 'text/xml');
-                var devInfo = doc.querySelector('DeviceInfo');
-                var mi = devInfo ? (devInfo.getAttribute('mi') || '') : '';
-                var dpId = devInfo ? (devInfo.getAttribute('dpId') || '') : '';
-                if (devInfo || /MFS110|MANTRA/i.test(xmlText)) {
-                    setDeviceBadge(true, 'MFS110 READY' + (mi ? ' (' + mi + ')' : ''));
-                    return { ready: true, mi: mi, dpId: dpId, xml: xmlText };
-                }
-                setDeviceBadge(true, 'MFS110 READY');
-                return { ready: true, xml: xmlText };
-            })
-            .catch(function (err) {
-                if (window.console && console.warn) {
-                    console.warn('[ABHA MFS110] DEVICEINFO failed:', err && err.message ? err.message : err);
-                }
-                setDeviceBadge(false, 'MFS110 NOT DETECTED');
-                return { ready: false, error: err && err.message ? err.message : '' };
-            });
+        return window.AbdmRdService.discover().then(function (res) {
+            if (res && res.ready) {
+                if (res.device && res.device.baseUrl) rdBaseUrl = res.device.baseUrl;
+                setDeviceBadge(true, res.label || 'MFS110 READY');
+                return res;
+            }
+            if (res && res.notReady) {
+                setDeviceBadge(false, res.label || 'RD NOT READY — Connect USB');
+                return res;
+            }
+            setDeviceBadge(false, 'MFS110 NOT DETECTED');
+            return { ready: false };
+        }).catch(function () {
+            setDeviceBadge(false, 'MFS110 NOT DETECTED');
+            return { ready: false };
+        });
     }
 
     function captureFingerprintAndVerify() {
@@ -457,56 +436,33 @@ window.AbhaBiometricModal = (function () {
 
         $('#abhaBioFpPanel').removeClass('d-none');
         $('#abhaBioFpTitle').text('Place finger on scanner...');
-        $('#abhaBioFpSubtitle').text('Waiting for Mantra MFS110 L1 fingerprint capture (http://127.0.0.1:11100/rd/capture, timeout 20s)...');
+        $('#abhaBioFpSubtitle').text('Discovering Mantra MFS110 L1 RD Service (ports 11100–11120)...');
         setStatusBadge('info', '<span class="spinner-border spinner-border-sm me-1"></span>Place finger on scanner...');
         $('#abhaBioFingerprintBtn, #abhaBioFaceBtn').prop('disabled', true);
 
-        var captureUrl = (rdBaseUrl || 'http://127.0.0.1:11100') + '/rd/capture';
-
-        function parseCaptureXml(pidXml) {
-            var parser = new DOMParser();
-            var doc = parser.parseFromString(pidXml, 'text/xml');
-            var respNode = doc.querySelector('Resp');
-            return {
-                pidXml: pidXml,
-                errCode: respNode ? String(respNode.getAttribute('errCode') || '') : '',
-                errInfo: respNode ? String(respNode.getAttribute('errInfo') || '') : '',
-                qScore: respNode ? String(respNode.getAttribute('qScore') || '') : '',
-                fType: respNode ? String(respNode.getAttribute('fType') || '') : ''
-            };
-        }
-
-        function captureWithEnvFallback(rdEnv, allowFallback) {
-            var pidOptionsXml = buildPidOptionsXml(rdEnv);
-            if (window.console && console.info) {
-                console.info('[ABHA MFS110] Verify PidOptions:', pidOptionsXml);
-            }
-            $('#abhaBioFpSubtitle').text('Waiting for Mantra MFS110 L1 capture (env=' + rdEnv + ', fType=2, timeout 20s)...');
-            return xhrRdRequest('CAPTURE', captureUrl, pidOptionsXml, 28000).then(function (pidXml) {
-                var parsed = parseCaptureXml(pidXml);
-                // Mantra L1 Production-registered RD Service rejects env="PP" with errCode -1524 ("Invalid value for Env")
-                if (allowFallback && (parsed.errCode === '-1524' || /invalid value for env/i.test(parsed.errInfo))) {
-                    var fallbackEnv = (rdEnv === 'P') ? 'PP' : 'P';
+        fetchGatewayStatus(true).then(function () {
+            var expectedFType = getActiveFType();
+            var wadh = (gatewayStatus && gatewayStatus.biometric_config && gatewayStatus.biometric_config.wadh_ekyc_fp) || DEFAULT_WADH_EKYC_FP;
+            return window.AbdmRdService.capture({
+                env: getActiveRdEnv(),
+                fType: expectedFType,
+                wadh: wadh,
+                timeout: 20000,
+                onStatus: function (text) { $('#abhaBioFpSubtitle').text(text); },
+                onEnvFallback: function (fallbackEnv) {
                     gatewayStatus.rd_service_env = fallbackEnv;
                     updateEnvBadge();
-                    $('#abhaBioFpSubtitle').text('Device rejected env=' + rdEnv + ' (-1524). Retrying automatically with env=' + fallbackEnv + '...');
-                    return captureWithEnvFallback(fallbackEnv, false);
                 }
-                return parsed;
-            });
-        }
-
-        fetchGatewayStatus(true).then(function () {
-            return captureWithEnvFallback(getActiveRdEnv(), true);
-        })
-            .then(function (parsed) {
-                if (parsed.errCode !== '0') {
-                    throw new Error('Scanner error (' + (parsed.errCode || 'unknown') + '): ' + (parsed.errInfo || 'Fingerprint capture failed. Please try again.'));
+            }).then(function (parsed) {
+                if (parsed.fType !== '' && parsed.fType !== expectedFType) {
+                    var ftErr = new Error('Scanner returned fType="' + parsed.fType + '" instead of fType="' + expectedFType + '" (FMR+FIR required by ABDM v3). Please update Mantra L1 RD Service.');
+                    ftErr.isScannerError = true;
+                    throw ftErr;
                 }
-                if (parsed.fType !== '' && parsed.fType !== '2') {
-                    throw new Error('Scanner returned fType="' + parsed.fType + '" instead of fType="2" (FMR+FIR required by ABDM v3). Please update Mantra L1 RD Service.');
+                var dev = window.AbdmRdService.getActiveDevice();
+                if (dev) {
+                    setDeviceBadge(true, (dev.mi || 'MFS110') + ' READY (:' + dev.port + ')');
                 }
-
                 var qScore = parsed.qScore;
                 $('#abhaBioFpTitle').text('Fingerprint captured' + (qScore ? ' (Quality: ' + qScore + '%)' : '') + ' — Verifying with ABDM...');
                 $('#abhaBioFpSubtitle').text('Sending encrypted biometric PID XML to HIMS ABDM Bridge Gateway...');
@@ -516,31 +472,25 @@ window.AbhaBiometricModal = (function () {
                     abha_number: abhaDigits,
                     auth_mode: 'FINGERPRINT',
                     pid_xml: parsed.pidXml,
-                    device_info: 'Mantra MFS110 L1',
+                    device_info: (dev && dev.mi) ? ('Mantra ' + dev.mi + ' L1') : 'Mantra MFS110 L1',
                     patient_id: currentPatientId || 0
                 }, qScore);
-            })
+            });
+        })
             .catch(function (err) {
                 $('#abhaBioFpPanel').addClass('d-none');
                 setStatusBadge('danger', '<i class="bi bi-x-circle me-1"></i>Fingerprint Capture Failed');
-                var msg = err && err.message ? err.message : ('Unable to reach Mantra RD Service at ' + captureUrl);
+                var msg = err && err.message ? err.message : 'Fingerprint capture failed.';
+                var cspMsg = window.AbdmRdService.getLastCspViolation() || lastCspViolation;
                 var hint = '';
-                if (lastCspViolation) {
-                    hint = '<div class="small mt-1"><strong>' + escapeHtml(lastCspViolation) + '</strong> — Press <strong>Ctrl+F5</strong> to reload the full browser tab so the updated CSP header takes effect.</div>';
-                } else if (window.location.protocol === 'https:' && captureUrl.indexOf('http://') === 0) {
-                    hint = '<div class="small mt-1">Open Chrome <strong>Site Settings</strong> (icon left of the URL) → set <strong>Local network access</strong> and <strong>Insecure content</strong> to <strong>Allow</strong> for this HIMS domain, then press <strong>Ctrl+F5</strong>.</div>';
+                if (err && err.isNetworkError) {
+                    if (cspMsg) {
+                        hint = '<div class="small mt-1"><strong>' + escapeHtml(cspMsg) + '</strong> — Press <strong>Ctrl+F5</strong> to reload the full browser tab.</div>';
+                    } else if (window.location.protocol === 'https:') {
+                        hint = '<div class="small mt-1">Ensure <strong>Mantra L1 RD Service</strong> is running in Windows Services, and allow <strong>Local network access</strong> in Chrome Site Settings (icon left of URL), then press <strong>Ctrl+F5</strong>.</div>';
+                    }
                 }
                 showAlert('danger', escapeHtml(msg) + hint);
-                // Check Chrome Local Network Access permission state if supported
-                if (navigator.permissions && navigator.permissions.query) {
-                    try {
-                        navigator.permissions.query({ name: 'local-network-access' }).then(function (perm) {
-                            if (perm && perm.state === 'denied') {
-                                showAlert('danger', escapeHtml(msg) + '<div class="small mt-1"><strong>Chrome blocked Local Network Access</strong> for this HIMS site. Click the site-settings icon left of the URL → set <strong>Local network access</strong> to <strong>Allow</strong>, then reload (<strong>Ctrl+F5</strong>).</div>');
-                            }
-                        }).catch(function () {});
-                    } catch (e) {}
-                }
             })
             .finally(function () {
                 $('#abhaBioFingerprintBtn, #abhaBioFaceBtn').prop('disabled', false);

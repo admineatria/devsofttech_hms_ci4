@@ -38,6 +38,7 @@ if (function_exists('auth') && auth()->loggedIn()) {
     }
 }
 ?>
+<?= view('partials/abdm_rd_service_js') ?>
 <style>
     .abha-create-modal .modal-content { border:0; border-radius:12px; overflow:hidden; }
     .abha-create-modal .modal-header { border-bottom:1px solid #e5eaf1; padding:18px 22px; }
@@ -937,22 +938,22 @@ window.AbhaCreateModal = (function () {
 
     function checkCreateMfsDevice() {
         var $b = $('#abhaCreateMfsBadge').removeClass('d-none bg-success bg-warning text-dark').addClass('bg-secondary text-white')
-            .html('<span class="spinner-border spinner-border-sm me-1"></span>Checking MFS110...');
-        return createXhrRd('DEVICEINFO', 'http://127.0.0.1:11100/rd/info', null, 5000)
-            .then(function (xml) {
-                createRdBaseUrl = 'http://127.0.0.1:11100';
-                var doc = new DOMParser().parseFromString(xml, 'text/xml');
-                var dev = doc.querySelector('DeviceInfo');
-                var mi = dev ? (dev.getAttribute('mi') || '') : '';
+            .html('<span class="spinner-border spinner-border-sm me-1"></span>Discovering RD (11100–11120)...');
+        return window.AbdmRdService.discover().then(function (res) {
+            if (res && res.ready) {
+                if (res.device && res.device.baseUrl) createRdBaseUrl = res.device.baseUrl;
                 $b.removeClass('bg-secondary bg-warning text-dark').addClass('bg-success text-white')
-                  .html('<i class="bi bi-check-circle-fill me-1"></i>MFS110 READY' + (mi ? ' (' + escapeHtml(mi) + ')' : ''));
+                  .html('<i class="bi bi-check-circle-fill me-1"></i>' + escapeHtml(res.label || 'MFS110 READY'));
                 return true;
-            })
-            .catch(function () {
-                $b.removeClass('bg-secondary bg-success text-white').addClass('bg-warning text-dark')
-                  .html('<i class="bi bi-exclamation-triangle-fill me-1"></i>MFS110 NOT DETECTED');
-                return false;
-            });
+            }
+            $b.removeClass('bg-secondary bg-success text-white').addClass('bg-warning text-dark')
+              .html('<i class="bi bi-exclamation-triangle-fill me-1"></i>' + escapeHtml((res && res.label) || 'MFS110 NOT DETECTED'));
+            return false;
+        }).catch(function () {
+            $b.removeClass('bg-secondary bg-success text-white').addClass('bg-warning text-dark')
+              .html('<i class="bi bi-exclamation-triangle-fill me-1"></i>MFS110 NOT DETECTED');
+            return false;
+        });
     }
 
     function stopCreateFaceCamera() {
@@ -1027,50 +1028,28 @@ window.AbhaCreateModal = (function () {
         var $btn = $('#abhaCreateScanFpBtn');
         var origHtml = '<i class="bi bi-fingerprint me-1"></i>Scan Finger &amp; Create ABHA';
         $btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-1"></span>Place finger on scanner...');
-        alertBox('info', '<span class="spinner-border spinner-border-sm me-2"></span>Place finger on Mantra MFS110 L1 scanner...');
-
-        function parseCreatePid(pidXml) {
-            var doc = new DOMParser().parseFromString(pidXml, 'text/xml');
-            var resp = doc.querySelector('Resp');
-            return {
-                pidXml: pidXml,
-                errCode: resp ? String(resp.getAttribute('errCode') || '') : '',
-                errInfo: resp ? String(resp.getAttribute('errInfo') || '') : '',
-                qScore: resp ? String(resp.getAttribute('qScore') || '') : '',
-                fType: resp ? String(resp.getAttribute('fType') || '') : ''
-            };
-        }
-
-        function captureCreateWithEnvFallback(rdEnv, allowFallback) {
-            var pidOptions = buildCreatePidOptions(rdEnv);
-            if (window.console && console.info) {
-                console.info('[ABHA MFS110] Create PidOptions:', pidOptions);
-            }
-            alertBox('info', '<span class="spinner-border spinner-border-sm me-2"></span>Place finger on Mantra MFS110 L1 scanner (env=' + escapeHtml(rdEnv) + ', fType=2)...');
-            return createXhrRd('CAPTURE', createRdBaseUrl + '/rd/capture', pidOptions, 28000).then(function (pidXml) {
-                var parsed = parseCreatePid(pidXml);
-                // Mantra L1 Production-registered RD Service rejects env="PP" with errCode -1524 ("Invalid value for Env")
-                if (allowFallback && (parsed.errCode === '-1524' || /invalid value for env/i.test(parsed.errInfo))) {
-                    var fallbackEnv = (rdEnv === 'P') ? 'PP' : 'P';
-                    createGatewayStatus.rd_service_env = fallbackEnv;
-                    updateCreateEnvBadge();
-                    alertBox('info', '<span class="spinner-border spinner-border-sm me-2"></span>MFS110 RD Service rejected env=' + escapeHtml(rdEnv) + ' (-1524). Retrying with env=' + escapeHtml(fallbackEnv) + '...');
-                    return captureCreateWithEnvFallback(fallbackEnv, false);
-                }
-                return parsed;
-            });
-        }
+        alertBox('info', '<span class="spinner-border spinner-border-sm me-2"></span>Discovering Mantra MFS110 L1 RD Service (ports 11100–11120)...');
 
         fetchCreateGatewayStatus(true).then(function () {
-            return captureCreateWithEnvFallback(getCreateRdEnv(), true);
-        })
-            .then(function (parsed) {
-                if (parsed.errCode !== '0') {
-                    throw new Error('Scanner error (' + (parsed.errCode || 'unknown') + '): ' + (parsed.errInfo || 'Fingerprint capture failed.'));
+            var expectedFType = getCreateFType();
+            var wadh = (createGatewayStatus && createGatewayStatus.biometric_config && createGatewayStatus.biometric_config.wadh_ekyc_fp) || DEFAULT_CREATE_WADH_EKYC_FP;
+            return window.AbdmRdService.capture({
+                env: getCreateRdEnv(),
+                fType: expectedFType,
+                wadh: wadh,
+                timeout: 20000,
+                onStatus: function (text) {
+                    alertBox('info', '<span class="spinner-border spinner-border-sm me-2"></span>' + escapeHtml(text));
+                },
+                onEnvFallback: function (fallbackEnv) {
+                    createGatewayStatus.rd_service_env = fallbackEnv;
+                    updateCreateEnvBadge();
                 }
-                if (parsed.fType !== '' && parsed.fType !== '2') {
-                    throw new Error('Scanner returned fType="' + parsed.fType + '" instead of fType="2" (FMR+FIR required by ABDM v3). Please update Mantra L1 RD Service.');
+            }).then(function (parsed) {
+                if (parsed.fType !== '' && parsed.fType !== expectedFType) {
+                    throw new Error('Scanner returned fType="' + parsed.fType + '" instead of fType="' + expectedFType + '" (FMR+FIR required by ABDM v3). Please update Mantra L1 RD Service.');
                 }
+                var dev = window.AbdmRdService.getActiveDevice();
                 var qScore = parsed.qScore;
                 alertBox('info', '<span class="spinner-border spinner-border-sm me-2"></span>Fingerprint captured' + (qScore ? ' (Score: ' + qScore + '%)' : '') + ' — Creating ABHA via ABDM...');
                 submitCreateBiometric({
@@ -1078,11 +1057,12 @@ window.AbhaCreateModal = (function () {
                     mobile: valid.mobile,
                     auth_mode: 'FINGERPRINT',
                     pid_xml: parsed.pidXml,
-                    device_info: 'Mantra MFS110 L1',
+                    device_info: (dev && dev.mi) ? ('Mantra ' + dev.mi + ' L1') : 'Mantra MFS110 L1',
                     consent: 1,
                     beneficiary_name: valid.beneficiaryName
                 }, $btn, origHtml);
-            })
+            });
+        })
             .catch(function (err) {
                 $btn.prop('disabled', false).html(origHtml);
                 alertBox('danger', escapeHtml(err && err.message ? err.message : 'Unable to capture fingerprint from Mantra MFS110 L1.'));
