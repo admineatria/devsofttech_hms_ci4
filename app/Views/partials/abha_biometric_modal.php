@@ -67,10 +67,19 @@
     }
     .abha-bio-profile-dl dt { color: #64748b; font-weight: 500; }
     .abha-bio-profile-dl dd { margin: 0; text-align: right; font-weight: 600; overflow-wrap: anywhere; }
+    .abha-bio-steps { display: flex; justify-content: center; align-items: center; margin-bottom: 18px; gap: 4px; flex-wrap: wrap; }
+    .abha-bio-step { display: flex; align-items: center; color: #8792a3; font-size: 13px; font-weight: 500; }
+    .abha-bio-step:not(:last-child)::after { content: ""; width: 34px; height: 2px; background: #dce3ec; margin: 0 8px; }
+    .abha-bio-step.done:not(:last-child)::after { background: #356cf4; }
+    .abha-bio-step span { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; background: #eef2f6; font-weight: 700; }
+    .abha-bio-step.active span { color: #1748ce; background: #fff; border: 2px solid #356cf4; box-shadow: 0 0 0 4px #edf2ff; }
+    .abha-bio-step.done span { color: #fff; background: #356cf4; }
+    .abha-bio-card-preview { min-height: 210px; display: grid; place-items: center; border: 1px solid #dce3ec; background: #f8fafc; border-radius: 8px; padding: 10px; }
+    .abha-bio-card-preview img { max-width: 100%; max-height: 300px; object-fit: contain; }
 </style>
 
 <div class="modal fade abha-bio-modal" id="abhaBiometricModal" tabindex="-1" aria-hidden="true" data-bs-backdrop="static" data-bs-keyboard="false">
-    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
         <div class="modal-content">
             <div class="modal-header">
                 <div>
@@ -82,8 +91,15 @@
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body">
+                <!-- 3-Step Page Progress -->
+                <div class="abha-bio-steps" aria-label="Biometric verification progress">
+                    <div class="abha-bio-step active" data-step="1"><span>1</span><small class="d-none d-sm-inline ms-1">ABHA Number</small></div>
+                    <div class="abha-bio-step" data-step="2"><span>2</span><small class="d-none d-sm-inline ms-1">Biometric Capture</small></div>
+                    <div class="abha-bio-step" data-step="3"><span>3</span><small class="d-none d-sm-inline ms-1">Verified Profile</small></div>
+                </div>
+
                 <!-- Status Header Bar -->
-                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3" id="abhaBioHeaderBar">
                     <div class="d-flex align-items-center gap-2 flex-wrap">
                         <span id="abhaBioDeviceBadge" class="badge bg-secondary abha-bio-badge">
                             <i class="bi bi-usb-symbol me-1"></i>Checking MFS110...
@@ -107,103 +123,134 @@
 
                 <div id="abhaBioAlert"></div>
 
-                <!-- ABHA Number Input -->
-                <div class="mb-3">
-                    <label class="form-label fw-semibold" for="abhaBioNumberInput">
-                        14-Digit ABHA Number <span class="text-danger">*</span>
-                    </label>
-                    <div class="input-group">
-                        <span class="input-group-text"><i class="bi bi-person-vcard"></i></span>
-                        <input type="text" class="form-control" id="abhaBioNumberInput"
-                               placeholder="91-0000-0000-0000" maxlength="17" autocomplete="off">
-                    </div>
-                    <div class="form-text">Enter the patient's 14-digit ABHA Number before scanning fingerprint or capturing face.</div>
-                </div>
-
-                <!-- Primary Action Buttons -->
-                <div class="d-flex flex-wrap gap-2 mb-3" id="abhaBioActionRow">
-                    <button type="button" class="btn btn-primary flex-fill" id="abhaBioFingerprintBtn">
-                        <i class="bi bi-fingerprint me-1"></i>Verify by Fingerprint (MFS110)
-                    </button>
-                    <button type="button" class="btn btn-outline-primary flex-fill" id="abhaBioFaceBtn">
-                        <i class="bi bi-camera-video me-1"></i>Verify by Face (Webcam)
-                    </button>
-                </div>
-
-                <!-- Fingerprint Capture Panel -->
-                <div id="abhaBioFpPanel" class="abha-bio-scanner-box d-none mb-3">
-                    <div class="mb-2">
-                        <i class="bi bi-fingerprint text-primary" style="font-size: 3rem;" id="abhaBioFpIcon"></i>
-                    </div>
-                    <h6 class="mb-1" id="abhaBioFpTitle">Place finger on scanner...</h6>
-                    <p class="text-muted small mb-0" id="abhaBioFpSubtitle">
-                        Waiting for Mantra MFS110 L1 RD Service (127.0.0.1:11100) to capture biometric PID data.
-                    </p>
-                </div>
-
-                <!-- Webcam Live Face Capture Panel -->
-                <div id="abhaBioFacePanel" class="d-none mb-3">
-                    <div class="abha-bio-camera-wrap mb-3">
-                        <video id="abhaBioVideo" autoplay playsinline muted></video>
-                        <canvas id="abhaBioCanvas" class="d-none" width="640" height="480"></canvas>
-                        <div class="abha-bio-face-guide" id="abhaBioFaceGuide"></div>
-                    </div>
-                    <div class="d-flex flex-wrap justify-content-center gap-2">
-                        <button type="button" class="btn btn-primary" id="abhaBioCapturePhotoBtn">
-                            <i class="bi bi-camera me-1"></i>Capture Photo
-                        </button>
-                        <button type="button" class="btn btn-outline-secondary d-none" id="abhaBioRetakeBtn">
-                            <i class="bi bi-arrow-counterclockwise me-1"></i>Retake
-                        </button>
-                        <button type="button" class="btn btn-success d-none" id="abhaBioVerifyFaceBtn">
-                            <i class="bi bi-shield-check me-1"></i>Verify &amp; Save
-                        </button>
-                        <button type="button" class="btn btn-outline-danger" id="abhaBioCancelFaceBtn">
-                            <i class="bi bi-x-circle me-1"></i>Cancel Camera
-                        </button>
-                    </div>
-                </div>
-
-                <!-- Verified ABHA Profile Display -->
-                <div id="abhaBioResultPanel" class="d-none border rounded-3 p-3 bg-white">
-                    <div class="d-flex align-items-center gap-3 mb-3 pb-2 border-bottom">
-                        <img id="abhaBioProfilePhoto" src="" alt="ABHA Photo"
-                             class="rounded border d-none"
-                             style="width: 72px; height: 72px; object-fit: cover;">
-                        <div id="abhaBioProfilePhotoPh"
-                             class="rounded border bg-light d-flex align-items-center justify-content-center"
-                             style="width: 72px; height: 72px;">
-                            <i class="bi bi-person-check-fill text-success fs-2"></i>
+                <!-- PAGE 1: ABHA Number + Choose Method -->
+                <section id="abhaBioStep1">
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold" for="abhaBioNumberInput">
+                            14-Digit ABHA Number <span class="text-danger">*</span>
+                        </label>
+                        <div class="input-group input-group-lg">
+                            <span class="input-group-text"><i class="bi bi-person-vcard"></i></span>
+                            <input type="text" class="form-control" id="abhaBioNumberInput"
+                                   placeholder="91-0000-0000-0000" maxlength="17" autocomplete="off">
+                            <button type="button" class="btn btn-primary" id="abhaBioFingerprintBtn">
+                                <i class="bi bi-fingerprint me-1"></i>Fingerprint (MFS110)
+                            </button>
+                            <button type="button" class="btn btn-outline-success" id="abhaBioFaceBtn">
+                                <i class="bi bi-camera-video me-1"></i>Face (Webcam)
+                            </button>
                         </div>
-                        <div class="flex-grow-1">
-                            <span id="abhaBioVerifiedBadge" class="badge bg-success abha-bio-badge mb-1">
-                                <i class="bi bi-patch-check-fill me-1"></i>Verified via Mantra MFS110 L1
-                            </span>
-                            <h5 class="mb-0" id="abhaBioProfileName">-</h5>
-                            <div class="text-muted small" id="abhaBioProfileAddress">-</div>
+                        <div class="form-text mt-2">Enter the patient's 14-digit ABHA Number and choose Fingerprint or Face to proceed to capture.</div>
+                    </div>
+                </section>
+
+                <!-- PAGE 2: Biometric Capture (Fingerprint OR Webcam — clean dedicated page!) -->
+                <section id="abhaBioStep2" class="d-none">
+                    <!-- Fingerprint Capture Panel -->
+                    <div id="abhaBioFpPanel" class="abha-bio-scanner-box d-none mb-3">
+                        <div class="mb-2">
+                            <i class="bi bi-fingerprint text-primary" style="font-size: 3.2rem;" id="abhaBioFpIcon"></i>
+                        </div>
+                        <h5 class="mb-1" id="abhaBioFpTitle">Place finger on scanner...</h5>
+                        <p class="text-muted small mb-3" id="abhaBioFpSubtitle">
+                            Discovering Mantra MFS110 L1 RD Service (ports 11100–11120)...
+                        </p>
+                        <div class="d-flex justify-content-center gap-2">
+                            <button type="button" class="btn btn-outline-secondary" id="abhaBioFpBackBtn">
+                                <i class="bi bi-arrow-left me-1"></i>Back
+                            </button>
+                            <button type="button" class="btn btn-primary" id="abhaBioFpRetryBtn">
+                                <i class="bi bi-fingerprint me-1"></i>Scan Again
+                            </button>
                         </div>
                     </div>
 
-                    <dl class="abha-bio-profile-dl">
-                        <div><dt>ABHA Number</dt><dd id="abhaBioProfileNumber">-</dd></div>
-                        <div><dt>ABHA Address</dt><dd id="abhaBioProfileAbhaAddr">-</dd></div>
-                        <div><dt>Gender</dt><dd id="abhaBioProfileGender">-</dd></div>
-                        <div><dt>Date of Birth</dt><dd id="abhaBioProfileDob">-</dd></div>
-                        <div><dt>Mobile</dt><dd id="abhaBioProfileMobile">-</dd></div>
-                        <div><dt>Address</dt><dd id="abhaBioProfileFullAddr">-</dd></div>
-                        <div id="abhaBioPatientRow" class="d-none">
-                            <dt>HMS Patient</dt>
-                            <dd id="abhaBioProfileHmsPatient" class="text-success">-</dd>
+                    <!-- Webcam Live Face Capture Panel -->
+                    <div id="abhaBioFacePanel" class="d-none mb-3">
+                        <div class="abha-bio-camera-wrap mb-3">
+                            <video id="abhaBioVideo" autoplay playsinline muted></video>
+                            <canvas id="abhaBioCanvas" class="d-none" width="640" height="480"></canvas>
+                            <div class="abha-bio-face-guide" id="abhaBioFaceGuide"></div>
                         </div>
-                    </dl>
-
-                    <div class="d-flex justify-content-end gap-2 mt-3">
-                        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Close</button>
-                        <button type="button" class="btn btn-success" id="abhaBioApplyProfileBtn">
-                            <i class="bi bi-check2-circle me-1"></i>Use Verified Profile
-                        </button>
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                            <button type="button" class="btn btn-outline-secondary" id="abhaBioCancelFaceBtn">
+                                <i class="bi bi-arrow-left me-1"></i>Back
+                            </button>
+                            <div class="d-flex flex-wrap gap-2">
+                                <button type="button" class="btn btn-primary" id="abhaBioCapturePhotoBtn">
+                                    <i class="bi bi-camera me-1"></i>Capture Photo
+                                </button>
+                                <button type="button" class="btn btn-outline-secondary d-none" id="abhaBioRetakeBtn">
+                                    <i class="bi bi-arrow-counterclockwise me-1"></i>Retake
+                                </button>
+                                <button type="button" class="btn btn-success d-none" id="abhaBioVerifyFaceBtn">
+                                    <i class="bi bi-shield-check me-1"></i>Verify &amp; Save
+                                </button>
+                            </div>
+                        </div>
                     </div>
-                </div>
+                </section>
+
+                <!-- PAGE 3: Verified ABHA Profile & Official Card (clean dedicated page!) -->
+                <section id="abhaBioResultPanel" class="d-none">
+                    <div class="row g-4">
+                        <div class="col-lg-6">
+                            <div class="d-flex align-items-center gap-3 mb-3 pb-2 border-bottom">
+                                <img id="abhaBioProfilePhoto" src="" alt="ABHA Photo"
+                                     class="rounded border d-none"
+                                     style="width: 76px; height: 76px; object-fit: cover;">
+                                <div id="abhaBioProfilePhotoPh"
+                                     class="rounded border bg-light d-flex align-items-center justify-content-center"
+                                     style="width: 76px; height: 76px;">
+                                    <i class="bi bi-person-check-fill text-success fs-2"></i>
+                                </div>
+                                <div class="flex-grow-1">
+                                    <span id="abhaBioVerifiedBadge" class="badge bg-success abha-bio-badge mb-1">
+                                        <i class="bi bi-patch-check-fill me-1"></i>Verified via Mantra MFS110 L1
+                                    </span>
+                                    <h4 class="mb-0" id="abhaBioProfileName">-</h4>
+                                    <div class="text-muted small" id="abhaBioProfileAddress">-</div>
+                                </div>
+                            </div>
+
+                            <dl class="abha-bio-profile-dl">
+                                <div><dt>ABHA Number</dt><dd id="abhaBioProfileNumber">-</dd></div>
+                                <div><dt>ABHA Address</dt><dd id="abhaBioProfileAbhaAddr">-</dd></div>
+                                <div><dt>Gender</dt><dd id="abhaBioProfileGender">-</dd></div>
+                                <div><dt>Date of Birth</dt><dd id="abhaBioProfileDob">-</dd></div>
+                                <div><dt>Mobile</dt><dd id="abhaBioProfileMobile">-</dd></div>
+                                <div><dt>Address</dt><dd id="abhaBioProfileFullAddr">-</dd></div>
+                                <div id="abhaBioPatientRow" class="d-none">
+                                    <dt>HMS Patient</dt>
+                                    <dd id="abhaBioProfileHmsPatient" class="text-success">-</dd>
+                                </div>
+                            </dl>
+                        </div>
+                        <div class="col-lg-6">
+                            <div class="abha-bio-card-preview" id="abhaBioCardWrap">
+                                <div class="text-center text-muted">
+                                    <i class="bi bi-card-image fs-1 d-block mb-2"></i>
+                                    <span id="abhaBioCardMessage">Official ABHA card preview.</span>
+                                </div>
+                            </div>
+                            <a class="btn btn-outline-primary w-100 mt-2 d-none" id="abhaBioDownloadCard" download="ABHA-card">
+                                <i class="bi bi-download me-1"></i>Download ABHA Card
+                            </a>
+                        </div>
+                    </div>
+
+                    <div class="d-flex justify-content-between align-items-center gap-2 mt-4">
+                        <button type="button" class="btn btn-outline-secondary" id="abhaBioVerifyAnotherBtn">
+                            <i class="bi bi-arrow-left me-1"></i>Verify Another
+                        </button>
+                        <div class="d-flex gap-2">
+                            <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Close</button>
+                            <button type="button" class="btn btn-success" id="abhaBioApplyProfileBtn">
+                                <i class="bi bi-check2-circle me-1"></i>Use Verified Profile
+                            </button>
+                        </div>
+                    </div>
+                </section>
             </div>
         </div>
     </div>
@@ -330,6 +377,24 @@ window.AbhaBiometricModal = (function () {
         return String(val || '');
     }
 
+    function showBioStep(step) {
+        $('#abhaBioStep1,#abhaBioStep2,#abhaBioResultPanel').addClass('d-none');
+        if (step === 1) {
+            $('#abhaBioStep1').removeClass('d-none');
+            $('#abhaBioHeaderBar').removeClass('d-none');
+        } else if (step === 2) {
+            $('#abhaBioStep2').removeClass('d-none');
+            $('#abhaBioHeaderBar').removeClass('d-none');
+        } else {
+            $('#abhaBioResultPanel').removeClass('d-none');
+            $('#abhaBioHeaderBar').addClass('d-none');
+        }
+        $('.abha-bio-step').each(function () {
+            var s = Number($(this).data('step'));
+            $(this).toggleClass('active', s === step).toggleClass('done', s < step);
+        });
+    }
+
     function showAlert(type, message) {
         if (!message) {
             $('#abhaBioAlert').empty();
@@ -431,8 +496,8 @@ window.AbhaBiometricModal = (function () {
 
         stopCameraTracks();
         $('#abhaBioFacePanel').addClass('d-none');
-        $('#abhaBioResultPanel').addClass('d-none');
         showAlert('', '');
+        showBioStep(2);
 
         $('#abhaBioFpPanel').removeClass('d-none');
         $('#abhaBioFpTitle').text('Place finger on scanner...');
@@ -478,7 +543,8 @@ window.AbhaBiometricModal = (function () {
             });
         })
             .catch(function (err) {
-                $('#abhaBioFpPanel').addClass('d-none');
+                $('#abhaBioFpTitle').text('Fingerprint Capture Failed');
+                $('#abhaBioFpSubtitle').text('Click Scan Again to retry, or click Back to change ABHA number.');
                 setStatusBadge('danger', '<i class="bi bi-x-circle me-1"></i>Fingerprint Capture Failed');
                 var msg = err && err.message ? err.message : 'Fingerprint capture failed.';
                 var cspMsg = window.AbdmRdService.getLastCspViolation() || lastCspViolation;
@@ -531,8 +597,8 @@ window.AbhaBiometricModal = (function () {
         stopCameraTracks();
         capturedFaceDataUrl = '';
         $('#abhaBioFpPanel').addClass('d-none');
-        $('#abhaBioResultPanel').addClass('d-none');
         showAlert('', '');
+        showBioStep(2);
 
         $('#abhaBioFacePanel').removeClass('d-none');
         $('#abhaBioVideo').removeClass('d-none');
@@ -706,7 +772,18 @@ window.AbhaBiometricModal = (function () {
             $('#abhaBioPatientRow').addClass('d-none');
         }
 
-        $('#abhaBioResultPanel').removeClass('d-none');
+        var card = data.card_base64 || '';
+        if (card) {
+            var cardSrc = String(card).indexOf('data:') === 0 ? card : 'data:' + (data.card_content_type || 'image/png') + ';base64,' + card;
+            $('#abhaBioCardWrap').html('<img src="' + cardSrc + '" alt="ABHA card">');
+            $('#abhaBioDownloadCard').attr('href', cardSrc).removeClass('d-none');
+        } else {
+            var reason = data.card_message ? escapeHtml(data.card_message) : 'Official ABHA card was not returned for this session.';
+            $('#abhaBioCardWrap').html('<div class="text-center text-muted"><i class="bi bi-card-image fs-1 d-block mb-2"></i>' + reason + '</div>');
+            $('#abhaBioDownloadCard').addClass('d-none');
+        }
+
+        showBioStep(3);
         showAlert('success', '<i class="bi bi-check-circle-fill me-1"></i>' + escapeHtml(badgeLabel) + (data.patient_updated ? ' — Patient record updated in HMS.' : ''));
     }
 
@@ -716,8 +793,10 @@ window.AbhaBiometricModal = (function () {
         verifiedProfile = null;
         showAlert('', '');
         setStatusBadge('', '');
-        $('#abhaBioFpPanel, #abhaBioFacePanel, #abhaBioResultPanel').addClass('d-none');
+        $('#abhaBioFpPanel, #abhaBioFacePanel').addClass('d-none');
+        $('#abhaBioDownloadCard').addClass('d-none');
         $('#abhaBioFingerprintBtn, #abhaBioFaceBtn').prop('disabled', false);
+        showBioStep(1);
     }
 
     $(function () {
@@ -736,7 +815,15 @@ window.AbhaBiometricModal = (function () {
             stopCameraTracks();
             $('#abhaBioFacePanel').addClass('d-none');
             setStatusBadge('', '');
+            showBioStep(1);
         });
+        $('#abhaBioFpBackBtn').on('click', function () {
+            $('#abhaBioFpPanel').addClass('d-none');
+            setStatusBadge('', '');
+            showBioStep(1);
+        });
+        $('#abhaBioFpRetryBtn').on('click', captureFingerprintAndVerify);
+        $('#abhaBioVerifyAnotherBtn').on('click', resetUi);
         $('#abhaBioApplyProfileBtn').on('click', function () {
             if (!verifiedProfile) return;
             var profileToPass = verifiedProfile;

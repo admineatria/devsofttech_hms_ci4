@@ -1,10 +1,11 @@
+<?= view('partials/abdm_rd_service_js') ?>
 <style>
     .abha-verify-modal .modal-content { border:0; border-radius:12px; overflow:hidden; }
-    .abha-verify-modal .modal-header { border-bottom:1px solid #e5eaf1; padding:18px 22px; }
+    .abha-verify-modal .modal-header { border-bottom:1px solid #e5eaf1; padding:18px 22px; background:#f8fafc; }
     .abha-verify-modal .modal-body { padding:22px; }
-    .abha-verify-steps { display:flex; justify-content:center; align-items:center; margin-bottom:24px; }
-    .abha-verify-step { display:flex; align-items:center; color:#8792a3; }
-    .abha-verify-step:not(:last-child)::after { content:""; width:44px; height:2px; background:#dce3ec; margin:0 7px; }
+    .abha-verify-steps { display:flex; justify-content:center; align-items:center; margin-bottom:24px; gap:4px; flex-wrap:wrap; }
+    .abha-verify-step { display:flex; align-items:center; color:#8792a3; font-size:13px; font-weight:500; }
+    .abha-verify-step:not(:last-child)::after { content:""; width:36px; height:2px; background:#dce3ec; margin:0 8px; }
     .abha-verify-step.done:not(:last-child)::after { background:#356cf4; }
     .abha-verify-step span { width:30px; height:30px; display:grid; place-items:center; border-radius:50%; background:#eef2f6; font-weight:700; }
     .abha-verify-step.active span { color:#1748ce; background:#fff; border:2px solid #356cf4; box-shadow:0 0 0 4px #edf2ff; }
@@ -15,8 +16,12 @@
     .abha-profile-list>div { display:grid; grid-template-columns:150px minmax(0,1fr); gap:14px; padding:10px 0; border-bottom:1px solid #edf0f4; }
     .abha-profile-list dt { color:#6b7688; font-weight:500; }
     .abha-profile-list dd { margin:0; text-align:right; font-weight:600; overflow-wrap:anywhere; }
-    .abha-card-preview { min-height:230px; display:grid; place-items:center; border:1px solid #dce3ec; background:#f8fafc; }
+    .abha-card-preview { min-height:230px; display:grid; place-items:center; border:1px solid #dce3ec; background:#f8fafc; border-radius:8px; padding:10px; }
     .abha-card-preview img { max-width:100%; max-height:360px; object-fit:contain; }
+    .abha-vbio-camera-wrap { position:relative; width:100%; max-width:520px; aspect-ratio:4/3; background:#0f172a; border-radius:10px; overflow:hidden; margin:0 auto; border:2px solid #cbd5e1; }
+    .abha-vbio-camera-wrap video, .abha-vbio-camera-wrap canvas { width:100%; height:100%; object-fit:cover; display:block; }
+    .abha-vbio-face-guide { position:absolute; inset:0; pointer-events:none; display:flex; align-items:center; justify-content:center; }
+    .abha-vbio-face-guide::after { content:""; width:44%; height:68%; border:2px dashed rgba(255,255,255,0.75); border-radius:50%; box-shadow:0 0 0 9999px rgba(15,23,42,0.25); }
     @media (max-width:575.98px) { .abha-verify-modal .modal-body{padding:16px}.abha-verify-step:not(:last-child)::after{width:22px}.abha-profile-list>div{grid-template-columns:110px minmax(0,1fr)} }
 </style>
 
@@ -29,66 +34,118 @@
             </div>
             <div class="modal-body">
                 <div class="abha-verify-steps" aria-label="Verification progress">
-                    <div class="abha-verify-step active" data-step="1"><span>1</span></div>
-                    <div class="abha-verify-step" data-step="2"><span>2</span></div>
-                    <div class="abha-verify-step" data-step="3"><span>3</span></div>
-                    <div class="abha-verify-step" data-step="4"><span>4</span></div>
+                    <div class="abha-verify-step active" data-step="1"><span>1</span><small class="d-none d-md-inline ms-1">Account</small></div>
+                    <div class="abha-verify-step" data-step="2"><span>2</span><small class="d-none d-md-inline ms-1">Auth Method</small></div>
+                    <div class="abha-verify-step" data-step="3"><span>3</span><small class="d-none d-md-inline ms-1">Verify</small></div>
+                    <div class="abha-verify-step" data-step="4"><span>4</span><small class="d-none d-md-inline ms-1">Verified Profile</small></div>
                 </div>
                 <div id="abhaVerifyAlert"></div>
 
+                <!-- Step 1: Enter ABHA Number/ID + inline OTP / Fingerprint / Face buttons -->
                 <section id="abhaVerifyStep1">
                     <label class="form-label fw-semibold" for="abhaVerifyIdentifier" id="abhaVerifyIdentifierLabel">ABHA Number or ID</label>
                     <div class="input-group input-group-lg">
                         <span class="input-group-text"><i class="bi bi-person-vcard"></i></span>
                         <input type="text" class="form-control" id="abhaVerifyIdentifier" placeholder="91-0000-0000-0000" autocomplete="off">
                         <button type="button" class="btn btn-primary" id="abhaVerifyLookupBtn"><i class="bi bi-search me-1"></i>Find Account</button>
+                        <button type="button" class="btn btn-outline-primary" id="abhaVerifyBiometricFpBtn" title="Verify via Mantra MFS110 Fingerprint"><i class="bi bi-fingerprint me-1"></i>Fingerprint</button>
+                        <button type="button" class="btn btn-outline-success" id="abhaVerifyBiometricFaceBtn" title="Verify via PC Webcam Face"><i class="bi bi-camera-video me-1"></i>Face</button>
                     </div>
-                    <div class="form-text" id="abhaVerifyIdentifierHelp">Enter the patient's 14-digit ABHA Number or ID. A mobile number is not required for account lookup.</div>
-                    <div class="border-top mt-3 pt-3">
-                        <div class="small text-muted fw-semibold mb-2">
-                            <i class="bi bi-shield-lock me-1"></i>Or Verify Directly via Biometric (No OTP Required)
-                        </div>
-                        <div class="d-flex flex-wrap gap-2">
-                            <button type="button" class="btn btn-outline-primary" id="abhaVerifyBiometricFpBtn">
-                                <i class="bi bi-fingerprint me-1"></i>Verify by Fingerprint (MFS110)
-                            </button>
-                            <button type="button" class="btn btn-outline-success" id="abhaVerifyBiometricFaceBtn">
-                                <i class="bi bi-camera-video me-1"></i>Verify by Face (Webcam)
-                            </button>
-                        </div>
-                    </div>
+                    <div class="form-text mt-2" id="abhaVerifyIdentifierHelp">Enter the patient's 14-digit ABHA Number or ID, then choose <strong>Find Account</strong> (OTP), <strong>Fingerprint</strong> (MFS110), or <strong>Face</strong> (Webcam).</div>
                 </section>
 
+                <!-- Step 2: Choose OTP / Biometric Method after lookup -->
                 <section id="abhaVerifyStep2" class="d-none">
                     <div class="mb-3"><strong id="abhaVerifyFoundName"></strong><div class="text-muted small" id="abhaVerifyFoundIdentity"></div></div>
-                    <p class="mb-2">Choose where ABDM should send the OTP.</p>
+                    <p class="mb-2">Choose how to verify this ABHA account.</p>
                     <div id="abhaVerifyAuthOptions" class="d-grid gap-2"></div>
-                    <div class="d-flex justify-content-between mt-4">
+                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-4">
                         <button type="button" class="btn btn-outline-secondary" id="abhaVerifyBackLookupBtn"><i class="bi bi-arrow-left me-1"></i>Back</button>
-                        <button type="button" class="btn btn-primary" id="abhaVerifySendOtpBtn"><i class="bi bi-send me-1"></i>Send OTP</button>
+                        <div class="d-flex flex-wrap gap-2">
+                            <button type="button" class="btn btn-outline-primary" id="abhaVerifyStep2FpBtn"><i class="bi bi-fingerprint me-1"></i>Verify by Fingerprint</button>
+                            <button type="button" class="btn btn-outline-success" id="abhaVerifyStep2FaceBtn"><i class="bi bi-camera-video me-1"></i>Verify by Face</button>
+                            <button type="button" class="btn btn-primary" id="abhaVerifySendOtpBtn"><i class="bi bi-send me-1"></i>Send OTP</button>
+                        </div>
                     </div>
                 </section>
 
+                <!-- Step 3: Verify (OTP OR Biometric Fingerprint OR Biometric Face — page-to-page!) -->
                 <section id="abhaVerifyStep3" class="d-none">
-                    <p class="text-muted mb-2" id="abhaVerifyOtpHint"></p>
-                    <label class="form-label fw-semibold" for="abhaVerifyOtp">6-digit OTP</label>
-                    <div class="input-group input-group-lg">
-                        <span class="input-group-text"><i class="bi bi-key"></i></span>
-                        <input type="text" class="form-control" id="abhaVerifyOtp" maxlength="6" inputmode="numeric" autocomplete="one-time-code" placeholder="Enter OTP">
+                    <!-- 3A: OTP Pane -->
+                    <div id="abhaVerifyStep3Otp">
+                        <p class="text-muted mb-2" id="abhaVerifyOtpHint"></p>
+                        <label class="form-label fw-semibold" for="abhaVerifyOtp">6-digit OTP</label>
+                        <div class="input-group input-group-lg">
+                            <span class="input-group-text"><i class="bi bi-key"></i></span>
+                            <input type="text" class="form-control" id="abhaVerifyOtp" maxlength="6" inputmode="numeric" autocomplete="one-time-code" placeholder="Enter OTP">
+                        </div>
+                        <div class="d-flex justify-content-between align-items-center mt-3 gap-2">
+                            <div class="d-flex align-items-center gap-3">
+                                <button type="button" class="btn btn-outline-secondary btn-sm" id="abhaVerifyOtpBackBtn"><i class="bi bi-arrow-left me-1"></i>Back</button>
+                                <button type="button" class="btn btn-link px-0" id="abhaVerifyResendBtn" disabled>Resend OTP in 60s</button>
+                            </div>
+                            <button type="button" class="btn btn-primary" id="abhaVerifyOtpBtn"><i class="bi bi-patch-check me-1"></i>Verify OTP</button>
+                        </div>
                     </div>
-                    <div class="d-flex justify-content-between align-items-center mt-3 gap-2">
-                        <button type="button" class="btn btn-link px-0" id="abhaVerifyResendBtn" disabled>Resend OTP in 60s</button>
-                        <button type="button" class="btn btn-primary" id="abhaVerifyOtpBtn"><i class="bi bi-patch-check me-1"></i>Verify OTP</button>
+
+                    <!-- 3B: Fingerprint (MFS110) Pane -->
+                    <div id="abhaVerifyStep3BioFp" class="d-none">
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                            <div class="d-flex align-items-center gap-2 flex-wrap">
+                                <span id="abhaVerifyRdBadge" class="badge bg-secondary rounded-pill px-3 py-2"><i class="bi bi-usb-symbol me-1"></i>Checking MFS110...</span>
+                                <span id="abhaVerifyEnvBadge" class="badge bg-secondary rounded-pill px-3 py-2"><i class="bi bi-cloud-check me-1"></i>Checking Mode...</span>
+                            </div>
+                            <div class="d-flex align-items-center gap-2">
+                                <select id="abhaVerifyRdEnvSelect" class="form-select form-select-sm" style="width:auto;">
+                                    <option value="AUTO" selected>RD Env: Auto</option>
+                                    <option value="PP">PP (Sandbox)</option>
+                                    <option value="P">P (Live)</option>
+                                </select>
+                                <button type="button" class="btn btn-outline-secondary btn-sm" id="abhaVerifyRecheckRdBtn"><i class="bi bi-arrow-clockwise me-1"></i>Check MFS110</button>
+                            </div>
+                        </div>
+                        <div class="border rounded-3 p-4 text-center bg-light mb-3">
+                            <i class="bi bi-fingerprint text-primary d-block mb-2" style="font-size:3.2rem"></i>
+                            <h5 class="mb-1" id="abhaVerifyFpTitle">Ready to Capture Fingerprint</h5>
+                            <div class="text-muted small mb-2" id="abhaVerifyFpAbhaLabel"></div>
+                            <div class="text-muted small" id="abhaVerifyFpSub">Click <strong>Scan Fingerprint</strong> and place the patient's finger on the Mantra MFS110 L1 scanner.</div>
+                        </div>
+                        <div class="d-flex justify-content-between align-items-center">
+                            <button type="button" class="btn btn-outline-secondary" id="abhaVerifyFpBackBtn"><i class="bi bi-arrow-left me-1"></i>Back</button>
+                            <button type="button" class="btn btn-primary btn-lg" id="abhaVerifyFpScanBtn"><i class="bi bi-fingerprint me-1"></i>Scan Fingerprint (MFS110)</button>
+                        </div>
+                    </div>
+
+                    <!-- 3C: Face (Webcam) Pane -->
+                    <div id="abhaVerifyStep3BioFace" class="d-none">
+                        <div class="text-center mb-2">
+                            <h6 class="mb-1"><i class="bi bi-camera-video text-success me-1"></i>Live Face Verification (Webcam)</h6>
+                            <div class="text-muted small" id="abhaVerifyFaceAbhaLabel"></div>
+                        </div>
+                        <div class="abha-vbio-camera-wrap mb-3">
+                            <video id="abhaVerifyFaceVideo" autoplay playsinline muted></video>
+                            <canvas id="abhaVerifyFaceCanvas" class="d-none" width="640" height="480"></canvas>
+                            <div class="abha-vbio-face-guide" id="abhaVerifyFaceGuide"></div>
+                        </div>
+                        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                            <button type="button" class="btn btn-outline-secondary" id="abhaVerifyFaceBackBtn"><i class="bi bi-arrow-left me-1"></i>Back</button>
+                            <div class="d-flex gap-2">
+                                <button type="button" class="btn btn-primary" id="abhaVerifyFaceCaptureBtn"><i class="bi bi-camera me-1"></i>Capture Photo</button>
+                                <button type="button" class="btn btn-outline-secondary d-none" id="abhaVerifyFaceRetakeBtn"><i class="bi bi-arrow-counterclockwise me-1"></i>Retake</button>
+                                <button type="button" class="btn btn-success d-none" id="abhaVerifyFaceSubmitBtn"><i class="bi bi-shield-check me-1"></i>Verify &amp; Continue</button>
+                            </div>
+                        </div>
                     </div>
                 </section>
 
+                <!-- Step 4: Verified ABHA Profile & Official Card (Unified for OTP, Fingerprint, and Face!) -->
                 <section id="abhaVerifyStep4" class="d-none">
                     <div id="abhaVerifyStatusAlert"></div>
                     <div class="row g-4">
                         <div class="col-lg-6">
                             <div class="d-flex align-items-center gap-3 mb-3">
                                 <img id="abhaVerifyPhoto" class="rounded d-none" alt="ABHA profile" style="width:76px;height:76px;object-fit:cover">
-                                <div><span class="badge bg-success-subtle text-success mb-1"><i class="bi bi-patch-check-fill me-1"></i>ABHA Verified</span><h4 class="mb-0" id="abhaVerifyProfileName"></h4><div class="text-muted" id="abhaVerifyProfileAddress"></div></div>
+                                <div><span class="badge bg-success-subtle text-success mb-1" id="abhaVerifyMethodBadge"><i class="bi bi-patch-check-fill me-1"></i>ABHA Verified</span><h4 class="mb-0" id="abhaVerifyProfileName"></h4><div class="text-muted" id="abhaVerifyProfileAddress"></div></div>
                             </div>
                             <dl class="abha-profile-list">
                                 <div><dt>ABHA Number</dt><dd id="abhaVerifyProfileNumber">-</dd></div>
@@ -104,7 +161,8 @@
                             <a class="btn btn-outline-primary w-100 mt-2 d-none" id="abhaVerifyDownloadCard" download="ABHA-card"><i class="bi bi-download me-1"></i>Download ABHA Card</a>
                         </div>
                     </div>
-                    <div class="d-flex justify-content-end mt-4">
+                    <div class="d-flex justify-content-between align-items-center mt-4">
+                        <button type="button" class="btn btn-outline-secondary" id="abhaVerifyStartOverBtn"><i class="bi bi-arrow-left me-1"></i>Verify Another</button>
                         <button type="button" class="btn btn-success" id="abhaVerifyCompareBtn"><i class="bi bi-people me-1"></i>Compare with HMS Patients</button>
                     </div>
                 </section>
@@ -123,6 +181,263 @@ window.AbhaVerifyModal = (function () {
     var lookupType = 'number';
     var resendTimer = null;
     var resendRemaining = 0;
+    var vBioStream = null;
+    var vBioFaceDataUrl = '';
+    var vBioAbhaDigits = '';
+    var vBioGateway = { mode: 'live', is_test_mode: false, rd_service_env: 'P', biometric_config: { f_type: '2', wadh_ekyc_fp: 'RZ+k4w9ySTzOibQdDHPzCFqrKScZ74b3EibKYy1WyGw=' } };
+    var V_BIO_VERIFY_URL = '<?= base_url('abdm/m1/biometric-verify') ?>';
+    var V_BIO_STATUS_URL = '<?= base_url('abdm/m1/gateway-status') ?>';
+
+    function stopVerifyFaceCam() {
+        if (vBioStream) {
+            try { vBioStream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+            vBioStream = null;
+        }
+        var v = document.getElementById('abhaVerifyFaceVideo');
+        if (v) v.srcObject = null;
+    }
+
+    function getVerifyRdEnv() {
+        var m = ($('#abhaVerifyRdEnvSelect').val() || 'AUTO').toUpperCase();
+        if (m === 'PP' || m === 'P') return m;
+        return vBioGateway.rd_service_env || (vBioGateway.mode === 'test' ? 'PP' : 'P');
+    }
+
+    function updateVerifyEnvBadge() {
+        var rdEnv = getVerifyRdEnv();
+        var m = ($('#abhaVerifyRdEnvSelect').val() || 'AUTO').toUpperCase();
+        var isSbx = (rdEnv === 'PP' || (m === 'AUTO' && vBioGateway.mode === 'test'));
+        var $b = $('#abhaVerifyEnvBadge').removeClass('bg-secondary bg-warning bg-success text-dark text-white');
+        if (isSbx) {
+            $b.addClass('bg-warning text-dark').html('<i class="bi bi-flask me-1"></i>SANDBOX (env=' + escapeHtml(rdEnv) + ')');
+        } else {
+            $b.addClass('bg-success text-white').html('<i class="bi bi-broadcast me-1"></i>LIVE (env=' + escapeHtml(rdEnv) + ')');
+        }
+        var opt = document.querySelector('#abhaVerifyRdEnvSelect option[value="AUTO"]');
+        if (opt) opt.textContent = 'RD Env: Auto (' + (vBioGateway.rd_service_env || 'P') + ')';
+    }
+
+    function fetchVerifyGatewayStatus() {
+        return fetch(V_BIO_STATUS_URL, {
+            method: 'GET',
+            cache: 'no-store',
+            headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+            credentials: 'same-origin'
+        }).then(function (r) { return r.json().catch(function () { return {}; }); })
+          .then(function (data) {
+              var mode = (data && data.mode === 'test') || (data && data.is_test_mode === true) ? 'test' : 'live';
+              var rdEnv = (data && data.rd_service_env) ? String(data.rd_service_env).toUpperCase() : (mode === 'test' ? 'PP' : 'P');
+              if (rdEnv !== 'PP' && rdEnv !== 'P' && rdEnv !== 'S') rdEnv = mode === 'test' ? 'PP' : 'P';
+              var fType = String((data && data.biometric_config && data.biometric_config.f_type) || '2').trim();
+              if (fType !== '0' && fType !== '1' && fType !== '2') fType = '2';
+              var wadh = (data && data.biometric_config && data.biometric_config.wadh_ekyc_fp) || 'RZ+k4w9ySTzOibQdDHPzCFqrKScZ74b3EibKYy1WyGw=';
+              vBioGateway = { mode: mode, is_test_mode: mode === 'test', rd_service_env: rdEnv, biometric_config: { f_type: fType, wadh_ekyc_fp: wadh } };
+              updateVerifyEnvBadge();
+              return vBioGateway;
+          }).catch(function () {
+              updateVerifyEnvBadge();
+              return vBioGateway;
+          });
+    }
+
+    function checkVerifyRdDevice() {
+        var $b = $('#abhaVerifyRdBadge').removeClass('bg-success bg-warning text-dark').addClass('bg-secondary text-white')
+            .html('<span class="spinner-border spinner-border-sm me-1"></span>Discovering RD (11100–11120)...');
+        return window.AbdmRdService.discover().then(function (res) {
+            if (res && res.ready) {
+                $b.removeClass('bg-secondary bg-warning text-dark').addClass('bg-success text-white')
+                  .html('<i class="bi bi-check-circle-fill me-1"></i>' + escapeHtml(res.label || 'MFS110 READY'));
+                return res;
+            }
+            $b.removeClass('bg-secondary bg-success text-white').addClass('bg-warning text-dark')
+              .html('<i class="bi bi-exclamation-triangle-fill me-1"></i>' + escapeHtml((res && res.label) || 'MFS110 NOT DETECTED'));
+            return res;
+        }).catch(function () {
+            $b.removeClass('bg-secondary bg-success text-white').addClass('bg-warning text-dark')
+              .html('<i class="bi bi-exclamation-triangle-fill me-1"></i>MFS110 NOT DETECTED');
+            return { ready: false };
+        });
+    }
+
+    function resolveVerifyAbhaDigits() {
+        var raw = $('#abhaVerifyIdentifier').val().trim();
+        var d = raw.replace(/\D/g, '');
+        if (d.length === 14) return d;
+        if (lookupResponse) {
+            var acc = lookupResponse.account || {};
+            var alt = String(acc.abha_number || acc.ABHANumber || acc.abhaNumber || lookupResponse.abha_id || lookupResponse.abha_number || '').replace(/\D/g, '');
+            if (alt.length === 14) return alt;
+        }
+        return '';
+    }
+
+    function showVerifyStep3Pane(pane) {
+        stopVerifyFaceCam();
+        $('#abhaVerifyStep3Otp,#abhaVerifyStep3BioFp,#abhaVerifyStep3BioFace').addClass('d-none');
+        if (pane === 'fp') $('#abhaVerifyStep3BioFp').removeClass('d-none');
+        else if (pane === 'face') $('#abhaVerifyStep3BioFace').removeClass('d-none');
+        else $('#abhaVerifyStep3Otp').removeClass('d-none');
+        showStep(3);
+    }
+
+    function postVerifyBiometric(payload) {
+        return fetch(V_BIO_VERIFY_URL, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'X-Requested-With': 'XMLHttpRequest',
+                'X-CSRF-TOKEN': csrf()
+            },
+            credentials: 'same-origin',
+            body: JSON.stringify(payload)
+        }).then(function (r) {
+            return r.json().catch(function () { return {}; }).then(function (data) {
+                if (!r.ok || !data || Number(data.ok) !== 1 || data.verified !== true) {
+                    var code = (data && data.error && data.error.code) || (data && data.error_code) || '';
+                    var msg  = (data && data.error && data.error.message) || (data && (data.error_text || data.message)) || ('Biometric verification failed (HTTP ' + r.status + ').');
+                    throw new Error((code && String(msg).indexOf(code) === -1) ? (code + ': ' + msg) : msg);
+                }
+                return data;
+            });
+        });
+    }
+
+    function openBiometricStep(mode) {
+        var digits = resolveVerifyAbhaDigits();
+        if (digits.length !== 14) {
+            alertBox('warning', 'Please enter a valid 14-digit ABHA Number for biometric verification.');
+            $('#abhaVerifyIdentifier').trigger('focus');
+            return;
+        }
+        vBioAbhaDigits = digits;
+        var formatted = formatAbha(digits);
+        if (mode === 'FINGERPRINT') {
+            $('#abhaVerifyFpAbhaLabel').text('ABHA Number: ' + formatted);
+            $('#abhaVerifyFpTitle').text('Place finger on scanner...');
+            $('#abhaVerifyFpSub').text('Discovering Mantra MFS110 L1 RD Service (ports 11100–11120)...');
+            showVerifyStep3Pane('fp');
+            Promise.all([fetchVerifyGatewayStatus(), checkVerifyRdDevice()]).then(function () {
+                runVerifyFingerprintCapture();
+            });
+        } else {
+            $('#abhaVerifyFaceAbhaLabel').text('ABHA Number: ' + formatted);
+            showVerifyStep3Pane('face');
+            startVerifyFaceWebcam();
+        }
+    }
+
+    function runVerifyFingerprintCapture() {
+        var $btn = $('#abhaVerifyFpScanBtn').prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-1"></span>Scanning...');
+        alertBox('', '');
+        $('#abhaVerifyFpTitle').text('Place finger on scanner...');
+        fetchVerifyGatewayStatus().then(function () {
+            var expectedFType = (vBioGateway.biometric_config && vBioGateway.biometric_config.f_type) || '2';
+            var wadh = (vBioGateway.biometric_config && vBioGateway.biometric_config.wadh_ekyc_fp) || 'RZ+k4w9ySTzOibQdDHPzCFqrKScZ74b3EibKYy1WyGw=';
+            return window.AbdmRdService.capture({
+                env: getVerifyRdEnv(),
+                fType: expectedFType,
+                wadh: wadh,
+                timeout: 20000,
+                onStatus: function (t) { $('#abhaVerifyFpSub').text(t); },
+                onEnvFallback: function (fb) { vBioGateway.rd_service_env = fb; updateVerifyEnvBadge(); }
+            }).then(function (parsed) {
+                var dev = window.AbdmRdService.getActiveDevice();
+                if (dev) {
+                    $('#abhaVerifyRdBadge').removeClass('bg-secondary bg-warning text-dark').addClass('bg-success text-white')
+                        .html('<i class="bi bi-check-circle-fill me-1"></i>' + escapeHtml((dev.mi || 'MFS110') + ' READY (:' + dev.port + ')'));
+                }
+                $('#abhaVerifyFpTitle').text('Fingerprint captured' + (parsed.qScore ? ' (Score: ' + parsed.qScore + '%)' : '') + ' — Verifying...');
+                $('#abhaVerifyFpSub').text('Verifying with ABDM Gateway and fetching full ABHA profile...');
+                return postVerifyBiometric({
+                    abha_number: vBioAbhaDigits,
+                    auth_mode: 'FINGERPRINT',
+                    pid_xml: parsed.pidXml,
+                    device_info: (dev && dev.mi) ? ('Mantra ' + dev.mi + ' L1') : 'Mantra MFS110 L1'
+                }).then(function (data) {
+                    if (parsed.qScore) data._qScore = parsed.qScore;
+                    renderProfile(data);
+                });
+            });
+        }).catch(function (err) {
+            $('#abhaVerifyFpTitle').text('Fingerprint Capture Failed');
+            $('#abhaVerifyFpSub').text('Click Scan Fingerprint to retry.');
+            alertBox('danger', escapeHtml(err && err.message ? err.message : 'Fingerprint verification failed.'));
+        }).finally(function () {
+            $btn.prop('disabled', false).html('<i class="bi bi-fingerprint me-1"></i>Scan Fingerprint (MFS110)');
+        });
+    }
+
+    function startVerifyFaceWebcam() {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            alertBox('danger', 'Webcam is not supported in this browser.');
+            return;
+        }
+        stopVerifyFaceCam();
+        vBioFaceDataUrl = '';
+        alertBox('', '');
+        $('#abhaVerifyFaceVideo,#abhaVerifyFaceGuide').removeClass('d-none');
+        $('#abhaVerifyFaceCanvas').addClass('d-none');
+        $('#abhaVerifyFaceCaptureBtn').removeClass('d-none').prop('disabled', true);
+        $('#abhaVerifyFaceRetakeBtn,#abhaVerifyFaceSubmitBtn').addClass('d-none');
+
+        navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 640, height: 480 }, audio: false })
+            .then(function (stream) {
+                vBioStream = stream;
+                var v = document.getElementById('abhaVerifyFaceVideo');
+                v.srcObject = stream;
+                v.play();
+                $('#abhaVerifyFaceCaptureBtn').prop('disabled', false);
+            }).catch(function (err) {
+                alertBox('danger', 'Unable to access webcam: ' + escapeHtml(err && err.message ? err.message : 'Permission denied.'));
+            });
+    }
+
+    function captureVerifyFacePhoto() {
+        var v = document.getElementById('abhaVerifyFaceVideo');
+        var c = document.getElementById('abhaVerifyFaceCanvas');
+        if (!v || !c) return;
+        c.width = v.videoWidth || 640;
+        c.height = v.videoHeight || 480;
+        var ctx = c.getContext('2d');
+        ctx.drawImage(v, 0, 0, c.width, c.height);
+        var now = new Date();
+        var pad = function (n) { return n < 10 ? '0' + n : String(n); };
+        var stamp = 'ABHA FACE KYC | ' + pad(now.getDate()) + '-' + pad(now.getMonth() + 1) + '-' + now.getFullYear()
+            + ' ' + pad(now.getHours()) + ':' + pad(now.getMinutes()) + ':' + pad(now.getSeconds()) + ' | ' + formatAbha(vBioAbhaDigits);
+        var barH = Math.max(28, Math.round(c.height * 0.07));
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+        ctx.fillRect(0, c.height - barH, c.width, barH);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold ' + Math.max(12, Math.round(barH * 0.5)) + 'px sans-serif';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(stamp, 10, c.height - Math.round(barH / 2));
+
+        vBioFaceDataUrl = c.toDataURL('image/jpeg', 0.88);
+        stopVerifyFaceCam();
+        $('#abhaVerifyFaceVideo,#abhaVerifyFaceGuide').addClass('d-none');
+        $('#abhaVerifyFaceCanvas').removeClass('d-none');
+        $('#abhaVerifyFaceCaptureBtn').addClass('d-none');
+        $('#abhaVerifyFaceRetakeBtn,#abhaVerifyFaceSubmitBtn').removeClass('d-none');
+    }
+
+    function submitVerifyFace() {
+        if (!vBioFaceDataUrl) { alertBox('warning', 'Please capture a photo first.'); return; }
+        var $btn = $('#abhaVerifyFaceSubmitBtn').prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-1"></span>Verifying...');
+        alertBox('', '');
+        postVerifyBiometric({
+            abha_number: vBioAbhaDigits,
+            auth_mode: 'FACE',
+            face_image_data: vBioFaceDataUrl,
+            device_info: 'PC Webcam'
+        }).then(function (data) {
+            renderProfile(data);
+        }).catch(function (err) {
+            alertBox('danger', escapeHtml(err && err.message ? err.message : 'Face verification failed.'));
+        }).finally(function () {
+            $btn.prop('disabled', false).html('<i class="bi bi-shield-check me-1"></i>Verify &amp; Continue');
+        });
+    }
 
     function csrf() {
         var input = document.querySelector('input[name="<?= csrf_token() ?>"]');
@@ -259,7 +574,7 @@ window.AbhaVerifyModal = (function () {
                 : '';
             $('#abhaVerifyOtpHint').text('OTP sent using ' + label.title + otpDest + '.');
             $('#abhaVerifyOtp').val('');
-            showStep(3);
+            showVerifyStep3Pane('otp');
             startResendTimer(response.resend_after);
             $('#abhaVerifyOtp').trigger('focus');
         }, 'json').fail(function (xhr) {
@@ -307,7 +622,15 @@ window.AbhaVerifyModal = (function () {
         $('#abhaVerifyProfileNumber').text(formatAbha(profile.abha_number) || '-');
         $('#abhaVerifyProfileId').text(profile.abha_address || '-');
         $('#abhaVerifyProfileDob').text(dob || profile.dob || '-');
-        $('#abhaVerifyProfileGender').text(profile.gender || '-');
+        var rawG = String(profile.gender || '').trim().toUpperCase();
+        var dispG = (rawG === 'M' || rawG === '1' || rawG === 'MALE') ? 'Male'
+            : ((rawG === 'F' || rawG === '2' || rawG === 'FEMALE') ? 'Female'
+            : ((rawG === 'O' || rawG === '3' || rawG === 'OTHER') ? 'Other' : (profile.gender || '-')));
+        $('#abhaVerifyProfileGender').text(dispG);
+        var mBadge = profile.verified_label
+            ? (profile.verified_label + (profile._qScore ? ' (Score: ' + profile._qScore + '%)' : ''))
+            : 'ABHA Verified';
+        $('#abhaVerifyMethodBadge').html('<i class="bi bi-patch-check-fill me-1"></i>' + escapeHtml(mBadge));
         $('#abhaVerifyProfileMobile').text(profile.mobile || '-');
         $('#abhaVerifyProfileFullAddress').text([profile.address, profile.district, profile.state, profile.zip].filter(Boolean).join(', ') || '-');
         var photo = profilePhoto(profile.photo);
@@ -378,24 +701,18 @@ window.AbhaVerifyModal = (function () {
         $('#abhaVerifyOtpBtn').on('click', verifyOtp);
         $('#abhaVerifyOtp').on('keydown', function (event) { if (event.key === 'Enter') { event.preventDefault(); verifyOtp(); } });
         $('#abhaVerifyResendBtn').on('click', requestOtp);
-        function launchBiometricFromVerifyModal(mode) {
-            if (!window.AbhaBiometricModal) {
-                alertBox('warning', 'Biometric verification module is unavailable.');
-                return;
-            }
-            var identifier = $('#abhaVerifyIdentifier').val().trim();
-            var cb = onVerified;
-            $('#abhaVerifyModal').one('hidden.bs.modal', function () {
-                window.AbhaBiometricModal.open({
-                    autoMode: mode,
-                    abhaNumber: identifier,
-                    onVerified: cb
-                });
-            });
-            modal.hide();
-        }
-        $('#abhaVerifyBiometricFpBtn').on('click', function () { launchBiometricFromVerifyModal('FINGERPRINT'); });
-        $('#abhaVerifyBiometricFaceBtn').on('click', function () { launchBiometricFromVerifyModal('FACE'); });
+        $('#abhaVerifyBiometricFpBtn, #abhaVerifyStep2FpBtn').on('click', function () { openBiometricStep('FINGERPRINT'); });
+        $('#abhaVerifyBiometricFaceBtn, #abhaVerifyStep2FaceBtn').on('click', function () { openBiometricStep('FACE'); });
+        $('#abhaVerifyRecheckRdBtn').on('click', checkVerifyRdDevice);
+        $('#abhaVerifyRdEnvSelect').on('change', updateVerifyEnvBadge);
+        $('#abhaVerifyFpScanBtn').on('click', runVerifyFingerprintCapture);
+        $('#abhaVerifyFpBackBtn').on('click', function () { showStep(lookupResponse ? 2 : 1); });
+        $('#abhaVerifyOtpBackBtn').on('click', function () { stopTimer(); showStep(2); });
+        $('#abhaVerifyFaceBackBtn').on('click', function () { stopVerifyFaceCam(); showStep(lookupResponse ? 2 : 1); });
+        $('#abhaVerifyFaceCaptureBtn').on('click', captureVerifyFacePhoto);
+        $('#abhaVerifyFaceRetakeBtn').on('click', startVerifyFaceWebcam);
+        $('#abhaVerifyFaceSubmitBtn').on('click', submitVerifyFace);
+        $('#abhaVerifyStartOverBtn').on('click', function () { stopVerifyFaceCam(); stopTimer(); showStep(1); });
         $('#abhaVerifyCompareBtn').on('click', function () {
             if (!verifiedProfile) return;
             var profile = verifiedProfile;
@@ -410,7 +727,7 @@ window.AbhaVerifyModal = (function () {
             });
             modal.hide();
         });
-        $('#abhaVerifyModal').on('hidden.bs.modal', stopTimer);
+        $('#abhaVerifyModal').on('hidden.bs.modal', function () { stopTimer(); stopVerifyFaceCam(); });
     });
     return {
         open: function (identifier, initialLookup, callback, requestedLookupType) {
