@@ -689,12 +689,12 @@ class AbdmTaskBoardSyncService
             'ipd_discharge_publish',
         ];
 
-        // Fetch candidate batch wider than $limit to bypass cooling or retrying items without queue starvation
+        // Fetch candidate batch wide enough to bypass cooling, waiting, or backing-off items without queue starvation
         $tasks = $this->db->table('abdm_work_tasks')
             ->whereIn('task_type', $supportedTaskTypes)
             ->whereIn('status', ['pending', 'in_progress'])
             ->orderBy('id', 'ASC')
-            ->limit(max(60, $limit * 3))
+            ->limit(max(200, $limit * 10))
             ->get()
             ->getResultArray();
 
@@ -710,6 +710,53 @@ class AbdmTaskBoardSyncService
             $entityId = (int) ($task['entity_id'] ?? 0);
             $patientId = (int) ($task['patient_id'] ?? 0);
             $abhaId = trim((string) ($task['abha_id'] ?? ''));
+
+            // Retry backoff: skip tasks that failed within the last 10 minutes so they never starve other tasks
+            $taskPayload = ! empty($task['payload_json']) ? json_decode((string) $task['payload_json'], true) : [];
+            if (is_array($taskPayload) && ! empty($taskPayload['last_failed_at'])) {
+                $lastFailedTs = strtotime((string) $taskPayload['last_failed_at']);
+                if ($lastFailedTs > 0 && (time() - $lastFailedTs) < 600) {
+                    $summary['skipped']++;
+                    continue;
+                }
+            }
+
+            // IPD Discharge guard: only auto-link after patient is completely discharged from Billing (ipd_status = 1)
+            if ($taskType === 'ipd_discharge_publish' && $entityId > 0 && $this->db->tableExists('ipd_master')) {
+                $ipdCheck = $this->db->table('ipd_master')
+                    ->select('ipd_status, discharge_date')
+                    ->where('id', $entityId)
+                    ->get(1)
+                    ->getRowArray();
+                $isBillingDischarged = ! empty($ipdCheck) && (int) ($ipdCheck['ipd_status'] ?? 0) === 1;
+                if (! $isBillingDischarged) {
+                    $summary['skipped']++;
+                    $summary['details'][] = [
+                        'task_id'   => $taskId,
+                        'task_type' => $taskType,
+                        'entity_id' => $entityId,
+                        'patient'   => $task['patient_name'] ?? '',
+                        'status'    => 'skipped_not_discharged',
+                    ];
+                    continue;
+                }
+            }
+
+            // ABHA Address guard: ABDM V3 HIP linking requires a valid ABHA Address (contains @).
+            // Skip cleanly instead of burning retries when patient only has a 14-digit ABHA number.
+            $demoCheck = $this->resolvePatientMasterDemographics($patientId, (string) ($task['patient_name'] ?? ''), $abhaId);
+            if ($demoCheck['abha_address'] === '') {
+                $summary['skipped']++;
+                $summary['details'][] = [
+                    'task_id'   => $taskId,
+                    'task_type' => $taskType,
+                    'entity_id' => $entityId,
+                    'patient'   => $task['patient_name'] ?? '',
+                    'status'    => 'skipped_missing_abha_address',
+                    'error'     => 'ABHA Address (@abdm/@sbx) not set in patient profile',
+                ];
+                continue;
+            }
 
             // Check cooling period from the actual clinical event/modification timestamp
             $lastModified = self::resolveTaskClinicalTimestamp($task, $this->db);
@@ -959,7 +1006,43 @@ class AbdmTaskBoardSyncService
                 }
             }
         } elseif ($taskType === 'ipd_discharge_publish') {
-            if ($this->db->tableExists('abdm_sync_record')) {
+            // Dynamically build complete DischargeSummaryRecord FHIR bundle + PDF attachment via AbdmGateway
+            // (matches manual Link Care Context behavior so cron never pushes an empty bundle)
+            if (class_exists('\App\Controllers\AbdmGateway')) {
+                try {
+                    $gw = new \App\Controllers\AbdmGateway();
+                    $ipdPayload = $gw->buildIpdDischargeGatewayPayload(
+                        (int) $entityId,
+                        $patientId,
+                        $abhaAddress !== '' ? $abhaAddress : $abhaNumber,
+                        false
+                    );
+                    if (! empty($ipdPayload['bundle']) && is_array($ipdPayload['bundle'])) {
+                        $pushData['bundle'] = $ipdPayload['bundle'];
+                        $pushData['fhir_bundle'] = $ipdPayload['bundle'];
+                        $pushData['record_data'] = $ipdPayload['bundle'];
+                        $bundleJson = (string) json_encode($ipdPayload['bundle'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+                        if (! empty($ipdPayload['care_context_reference'])) {
+                            $careContextRef = (string) $ipdPayload['care_context_reference'];
+                            $pushData['care_context_reference'] = $careContextRef;
+                            $pushData['queue_id'] = $careContextRef;
+                        }
+                        if (! empty($ipdPayload['care_context_display'])) {
+                            $pushData['care_context_display'] = (string) $ipdPayload['care_context_display'];
+                            $pushData['notes'] = (string) $ipdPayload['care_context_display'];
+                        }
+                        if (! empty($ipdPayload['visit_date'])) {
+                            $pushData['visit_date'] = (string) $ipdPayload['visit_date'];
+                        }
+                        if (! empty($ipdPayload['doctor_name'])) {
+                            $pushData['doctor_name'] = (string) $ipdPayload['doctor_name'];
+                        }
+                    }
+                } catch (\Throwable $ipde) {
+                    log_message('warning', '[processIndividualWorkTask] IPD discharge bundle generation error: ' . $ipde->getMessage());
+                }
+            }
+            if (empty($pushData['bundle']) && $this->db->tableExists('abdm_sync_record')) {
                 $syncRec = $this->db->table('abdm_sync_record')
                     ->where('local_record_id', 'ipd-discharge-' . $entityId)
                     ->orWhere('care_context_reference', $careContextRef)
@@ -1264,8 +1347,8 @@ class AbdmTaskBoardSyncService
         }
 
         $typeLower = strtolower(trim($taskType));
-        if (in_array($typeLower, ['ipd_discharge_publish', 'ipd_discharge', 'dischargesummaryrecord', 'ipd'], true)) {
-            $hours = max(0, (int) ($cfg->autoLinkDelayDischargeHours ?? 0));
+        if (in_array($typeLower, ['ipd_discharge_publish', 'ipd_discharge', 'dischargesummaryrecord', 'ipd', 'ipd_invoice'], true)) {
+            $hours = max(0, (int) ($cfg->autoLinkDelayDischargeHours ?? 24));
             $requiredSeconds = $hours * 3600;
         } else {
             $minutes = max(0, (int) ($cfg->autoLinkDelayMinutes ?? 0));
@@ -1406,39 +1489,66 @@ class AbdmTaskBoardSyncService
                     }
                 }
 
-                // 6. IPD Discharge: ipd_discharge
-                if ($entityType === 'ipd_discharge' || $taskType === 'ipd_discharge_publish') {
-                    if ($dbConn->tableExists('ipd_discharge')) {
+                // 6. IPD Discharge: ipd_master / ipd_discharge
+                // entity_type = 'ipd' means entity_id is ipd_master.id (NOT ipd_discharge.id)
+                if ($entityType === 'ipd' || $entityType === 'ipd_discharge' || $taskType === 'ipd_discharge_publish') {
+                    $candidates = [];
+                    $targetIpdId = (int) $entityId;
+
+                    if ($entityType === 'ipd_discharge' && $dbConn->tableExists('ipd_discharge')) {
                         $dFields = $dbConn->getFieldNames('ipd_discharge') ?? [];
-                        $sel = in_array('ipd_id', $dFields, true) ? 'id, ipd_id' : 'id';
-                        if (in_array('created_datetime', $dFields, true)) {
-                            $sel .= ', created_datetime';
+                        if (in_array('ipd_id', $dFields, true)) {
+                            $dRow = $dbConn->table('ipd_discharge')->select('ipd_id')->where('id', $entityId)->get(1)->getRowArray();
+                            if (! empty($dRow['ipd_id'])) {
+                                $targetIpdId = (int) $dRow['ipd_id'];
+                            }
                         }
-                        $dRow = $dbConn->table('ipd_discharge')->select($sel)->where('id', $entityId)->get(1)->getRowArray();
-                        $targetIpdId = ! empty($dRow['ipd_id']) ? (int) $dRow['ipd_id'] : (int) $entityId;
-                        if ($dbConn->tableExists('ipd_master')) {
-                            $mFields = $dbConn->getFieldNames('ipd_master') ?? [];
-                            $mSel = [];
-                            if (in_array('discharge_date', $mFields, true)) {
-                                $mSel[] = 'discharge_date';
+                    }
+
+                    if ($dbConn->tableExists('ipd_master') && $targetIpdId > 0) {
+                        $mFields = $dbConn->getFieldNames('ipd_master') ?? [];
+                        $mSel = [];
+                        if (in_array('discharge_date', $mFields, true)) {
+                            $mSel[] = 'discharge_date';
+                        }
+                        if (in_array('discharge_time', $mFields, true)) {
+                            $mSel[] = 'discharge_time';
+                        }
+                        if (! empty($mSel)) {
+                            $mRow = $dbConn->table('ipd_master')->select(implode(', ', $mSel))->where('id', $targetIpdId)->get(1)->getRowArray();
+                            $dDate = trim((string) ($mRow['discharge_date'] ?? ''));
+                            if ($dDate !== '' && $dDate !== '0000-00-00' && strtotime($dDate) > 0) {
+                                $dt = $dDate;
+                                $dTime = trim((string) ($mRow['discharge_time'] ?? ''));
+                                if ($dTime !== '') {
+                                    $dt .= ' ' . $dTime;
+                                }
+                                $candidates[] = $dt;
                             }
-                            if (in_array('discharge_time', $mFields, true)) {
-                                $mSel[] = 'discharge_time';
-                            }
-                            if (! empty($mSel)) {
-                                $mRow = $dbConn->table('ipd_master')->select(implode(', ', $mSel))->where('id', $targetIpdId)->get(1)->getRowArray();
-                                if (! empty($mRow['discharge_date']) && strtotime((string) $mRow['discharge_date']) > 0) {
-                                    $dt = (string) $mRow['discharge_date'];
-                                    if (! empty($mRow['discharge_time'])) {
-                                        $dt .= ' ' . $mRow['discharge_time'];
-                                    }
-                                    return $dt;
+                        }
+                    }
+
+                    if ($dbConn->tableExists('ipd_discharge') && $targetIpdId > 0) {
+                        $dFields = $dbConn->getFieldNames('ipd_discharge') ?? [];
+                        $dTimeCols = array_intersect(['updated_at', 'created_datetime'], $dFields);
+                        if (! empty($dTimeCols) && in_array('ipd_id', $dFields, true)) {
+                            $dRow = $dbConn->table('ipd_discharge')->select(implode(', ', $dTimeCols))->where('ipd_id', $targetIpdId)->orderBy('id', 'DESC')->get(1)->getRowArray();
+                            foreach (['updated_at', 'created_datetime'] as $col) {
+                                if (! empty($dRow[$col]) && strtotime((string) $dRow[$col]) > 0) {
+                                    $candidates[] = (string) $dRow[$col];
                                 }
                             }
                         }
-                        if (! empty($dRow['created_datetime']) && strtotime((string) $dRow['created_datetime']) > 0) {
-                            return (string) $dRow['created_datetime'];
-                        }
+                    }
+
+                    // Include task updated_at if refreshed after discharge (e.g. discharge summary or bill updated)
+                    if (! empty($task['updated_at']) && strtotime((string) $task['updated_at']) > 0) {
+                        $candidates[] = (string) $task['updated_at'];
+                    }
+
+                    if (! empty($candidates)) {
+                        usort($candidates, static fn ($a, $b) => strtotime($b) <=> strtotime($a));
+                        return $candidates[0];
                     }
                 }
             } catch (\Throwable) {
@@ -1656,6 +1766,91 @@ class AbdmTaskBoardSyncService
                 );
             }
         }
+
+        // 4. Discharged IPD Patients (completely discharged from Billing: ipd_status = 1)
+        if ($this->db->tableExists('ipd_master')) {
+            $ipdFields = $this->db->getFieldNames('ipd_master') ?? [];
+            $abhaParts = [];
+            foreach (['abha_address', 'abha_id', 'abha_no', 'abha'] as $f) {
+                if (in_array($f, $patientFields, true)) {
+                    $abhaParts[] = 'p.' . $f;
+                }
+            }
+            $abhaSelect = ! empty($abhaParts) ? (', ' . implode(', ', $abhaParts)) : '';
+            $timeSel = in_array('discharge_time', $ipdFields, true) ? ', i.discharge_time' : '';
+
+            $ipdRows = $this->db->table('ipd_master i')
+                ->select('i.id, i.p_id, i.P_name, i.discharge_date' . $timeSel . ', p.p_fname' . $abhaSelect, false)
+                ->join('patient_master p', 'p.id = i.p_id', 'inner')
+                ->where('i.ipd_status', 1)
+                ->where('i.discharge_date >=', date('Y-m-d', strtotime("-{$days} days")))
+                ->orderBy('i.id', 'DESC')
+                ->limit($limit)
+                ->get()
+                ->getResultArray();
+
+            foreach ($ipdRows as $iRow) {
+                $ipdId = (int) ($iRow['id'] ?? 0);
+                $patientId = (int) ($iRow['p_id'] ?? 0);
+                if ($ipdId <= 0 || $patientId <= 0) {
+                    continue;
+                }
+
+                $abhaAddress = '';
+                $abhaNumber = '';
+                foreach (['abha_address', 'abha_id', 'abha_no', 'abha'] as $f) {
+                    $val = trim((string) ($iRow[$f] ?? ''));
+                    if ($val === '') {
+                        continue;
+                    }
+                    if ($abhaAddress === '' && str_contains($val, '@')) {
+                        $abhaAddress = $val;
+                        continue;
+                    }
+                    $digits = preg_replace('/\D/', '', $val);
+                    if ($abhaNumber === '' && strlen($digits) === 14) {
+                        $abhaNumber = $digits;
+                    }
+                }
+                $effectiveAbha = $abhaAddress !== '' ? $abhaAddress : $abhaNumber;
+                if ($effectiveAbha === '') {
+                    continue;
+                }
+
+                $exists = $this->db->table('abdm_work_tasks')
+                    ->select('id')
+                    ->where('task_type', 'ipd_discharge_publish')
+                    ->where('entity_id', (string) $ipdId)
+                    ->get(1)
+                    ->getRowArray();
+                if (! empty($exists)) {
+                    continue;
+                }
+
+                $dDate = trim((string) ($iRow['discharge_date'] ?? ''));
+                $dTime = trim((string) ($iRow['discharge_time'] ?? ''));
+                $clinTs = ($dDate !== '' && $dDate !== '0000-00-00')
+                    ? ($dDate . ($dTime !== '' ? (' ' . $dTime) : ' 00:00:00'))
+                    : date('Y-m-d H:i:s');
+
+                $this->taskService->createOrRefreshTask(
+                    'ipd_discharge_publish',
+                    'ipd_discharge',
+                    'ipd',
+                    (string) $ipdId,
+                    $patientId,
+                    trim((string) ($iRow['p_fname'] ?? $iRow['P_name'] ?? '')),
+                    $effectiveAbha,
+                    'submit',
+                    [
+                        'ipd_id'             => $ipdId,
+                        'discharge_date'     => $clinTs,
+                        'clinical_timestamp' => $clinTs,
+                        'trigger'            => 'cron.backfill.ipd_billing_discharge',
+                    ]
+                );
+            }
+        }
     }
 
     /**
@@ -1728,6 +1923,44 @@ class AbdmTaskBoardSyncService
             }
         }
 
+        // 3. IPD Billing Invoices (from ipd_master where completely discharged from billing: ipd_status = 1 and net_amount > 0)
+        if ($this->db->tableExists('ipd_master')) {
+            $ipdFields = $this->db->getFieldNames('ipd_master') ?? [];
+            $timeCol = in_array('discharge_time', $ipdFields, true) ? ', i.discharge_time' : '';
+            $abhaSelectParts = [];
+            foreach (['abha_address', 'abha_id', 'abha_no', 'abha'] as $f) {
+                if (in_array($f, $patientFields, true)) {
+                    $abhaSelectParts[] = "NULLIF(p.{$f}, '')";
+                }
+            }
+            $ipdAbhaExpr = ! empty($abhaSelectParts)
+                ? ('COALESCE(' . implode(', ', $abhaSelectParts) . ", '') as abha_id")
+                : ('p.' . $abhaCol . ' as abha_id');
+
+            $ipdQuery = $this->db->table('ipd_master i')
+                ->select('i.id as bill_id, i.ipd_code as bill_code, i.p_id as patient_id, COALESCE(NULLIF(p.p_fname, \'\'), i.P_name) as patient_name, i.discharge_date as bill_date' . $timeCol . ', i.net_amount as amount, ' . $ipdAbhaExpr, false)
+                ->join('patient_master p', 'p.id = i.p_id', 'inner')
+                ->where('i.ipd_status', 1)
+                ->where('i.net_amount >', 0)
+                ->where('i.discharge_date >=', date('Y-m-d', strtotime('-30 days')))
+                ->groupStart();
+            foreach (['abha_address', 'abha_id', 'abha_no', 'abha'] as $f) {
+                if (in_array($f, $patientFields, true)) {
+                    $ipdQuery->orWhere("p.{$f} !=", '');
+                }
+            }
+            $ipdQuery->groupEnd();
+
+            $rows = $ipdQuery->orderBy('i.id', 'DESC')
+                ->limit(max(50, $limit * 2))
+                ->get()
+                ->getResultArray();
+
+            foreach ($rows as $r) {
+                $candidates[] = array_merge($r, ['source' => 'ipd_invoice']);
+            }
+        }
+
         if (empty($candidates)) {
             return $summary;
         }
@@ -1778,6 +2011,54 @@ class AbdmTaskBoardSyncService
             $careContextRef = 'INVOICE-' . $sourcePrefix . '-' . $billId . '-' . $billDate;
 
             if (isset($linkedKeys[$source . ':' . $billId]) || isset($linkedKeys[$careContextRef])) {
+                $summary['skipped']++;
+                continue;
+            }
+
+            // IPD Billing Invoice cooling guard: wait 24 hours from discharge / last bill update before auto-linking
+            if ($source === 'ipd_invoice') {
+                $tsCandidates = [];
+                $rawBillDate = trim((string) ($cand['bill_date'] ?? ''));
+                $rawDisTime = trim((string) ($cand['discharge_time'] ?? ''));
+                if ($rawBillDate !== '' && $rawBillDate !== '0000-00-00' && strtotime($rawBillDate) > 0) {
+                    $tsCandidates[] = $rawBillDate . ($rawDisTime !== '' ? (' ' . $rawDisTime) : ' 00:00:00');
+                }
+                if ($this->db->tableExists('health_records')) {
+                    $pendingHr = $this->db->table('health_records')
+                        ->select('updated_at')
+                        ->where('entity_type', 'ipd_invoice')
+                        ->where('entity_id', (string) $billId)
+                        ->orderBy('id', 'DESC')
+                        ->get(1)
+                        ->getRowArray();
+                    if (! empty($pendingHr['updated_at']) && strtotime((string) $pendingHr['updated_at']) > 0) {
+                        $tsCandidates[] = (string) $pendingHr['updated_at'];
+                    }
+                }
+                $lastModified = ! empty($tsCandidates)
+                    ? (function (array $arr): string {
+                        usort($arr, static fn ($a, $b) => strtotime($b) <=> strtotime($a));
+                        return $arr[0];
+                    })($tsCandidates)
+                    : date('Y-m-d H:i:s');
+
+                $invCooling = self::calculateCooling('ipd_invoice', $lastModified);
+                if ($invCooling['is_cooling_active']) {
+                    $summary['cooling'] = ($summary['cooling'] ?? 0) + 1;
+                    $summary['details'][] = [
+                        'source'            => $source,
+                        'bill_id'           => $billId,
+                        'care_context'      => $careContextRef,
+                        'remaining_minutes' => $invCooling['remaining_minutes'],
+                        'auto_link_at'      => $invCooling['auto_link_at'],
+                        'status'            => 'cooling',
+                    ];
+                    continue;
+                }
+            }
+
+            $demoCheckInv = $this->resolvePatientMasterDemographics($patientId, (string) ($cand['patient_name'] ?? ''), (string) ($cand['abha_id'] ?? ''));
+            if ($demoCheckInv['abha_address'] === '') {
                 $summary['skipped']++;
                 continue;
             }

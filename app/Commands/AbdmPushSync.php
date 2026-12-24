@@ -111,6 +111,36 @@ class AbdmPushSync extends BaseCommand
         $failed = 0;
 
         foreach ($rows as $row) {
+            $hiTypeRow = (string) ($row['hi_type'] ?? '');
+            $entityTypeRow = strtolower(trim((string) ($row['entity_type'] ?? '')));
+            $entityIdRow = (int) ($row['entity_id'] ?? 0);
+
+            // Respect 24-hour cooling period and billing discharge status for IPD Discharge & IPD Billing Invoice records
+            $isIpdRecord = ($hiTypeRow === 'DischargeSummaryRecord' || $entityTypeRow === 'ipd' || $entityTypeRow === 'ipd_discharge' || $entityTypeRow === 'ipd_invoice');
+            if ($isIpdRecord) {
+                if ($entityIdRow > 0 && $db->tableExists('ipd_master')) {
+                    $ipdRow = $db->table('ipd_master')->select('ipd_status, discharge_date, discharge_time')->where('id', $entityIdRow)->get(1)->getRowArray();
+                    if (empty($ipdRow) || (int) ($ipdRow['ipd_status'] ?? 0) !== 1) {
+                        continue;
+                    }
+                    $tsCandidates = [];
+                    $dDate = trim((string) ($ipdRow['discharge_date'] ?? ''));
+                    if ($dDate !== '' && $dDate !== '0000-00-00' && strtotime($dDate) > 0) {
+                        $dTime = trim((string) ($ipdRow['discharge_time'] ?? ''));
+                        $tsCandidates[] = $dDate . ($dTime !== '' ? (' ' . $dTime) : ' 00:00:00');
+                    }
+                    if (! empty($row['updated_at']) && strtotime((string) $row['updated_at']) > 0) {
+                        $tsCandidates[] = (string) $row['updated_at'];
+                    }
+                    $lastMod = ! empty($tsCandidates) ? max($tsCandidates) : (string) ($row['updated_at'] ?? $row['created_at'] ?? date('Y-m-d H:i:s'));
+                    $coolingKey = $entityTypeRow === 'ipd_invoice' ? 'ipd_invoice' : 'ipd_discharge_publish';
+                    $cooling = AbdmTaskBoardSyncService::calculateCooling($coolingKey, $lastMod);
+                    if (! empty($cooling['is_cooling_active'])) {
+                        continue;
+                    }
+                }
+            }
+
             $bundle = $this->resolveFhirBundle($row);
             if ($bundle === null) {
                 $db->table('health_records')->where('id', (int) $row['id'])->update(['push_status' => 'local_only']);
@@ -121,6 +151,10 @@ class AbdmPushSync extends BaseCommand
             $patientId = (int) ($row['patient_id'] ?? 0);
             $patient = $this->loadPatientDemographics($db, $patientId);
             $abhaId = trim((string) ($row['abha_id'] ?? ''));
+            $resolvedAbhaAddr = str_contains($abhaId, '@') ? $abhaId : $patient['abha_address'];
+            if ($resolvedAbhaAddr === '') {
+                continue;
+            }
             $hiType = (string) ($row['hi_type'] ?? '');
             $ccRef = (string) ($row['care_context_reference'] ?? '');
             if ($hiType === '') {

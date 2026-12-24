@@ -3511,7 +3511,7 @@ class AbdmGateway extends BaseController
     /**
      * @return array<string,mixed>|null
      */
-    private function buildIpdDischargeGatewayPayload(int $ipdId, int $patientId, string $preferredAbhaId = '', bool $isNewRecord = false): ?array
+    public function buildIpdDischargeGatewayPayload(int $ipdId, int $patientId, string $preferredAbhaId = '', bool $isNewRecord = false): ?array
     {
         $ipdRow = ($this->db && $this->db->tableExists('ipd_master'))
             ? ($this->db->table('ipd_master')->where('id', $ipdId)->get(1)->getRowArray() ?? [])
@@ -10254,6 +10254,11 @@ class AbdmGateway extends BaseController
             $session = \Config\Services::session();
             $now     = Time::now('Asia/Kolkata')->toDateTimeString();
 
+            $pushStatus = trim((string) ($data['push_status'] ?? 'queued'));
+            if ($pushStatus === '') {
+                $pushStatus = 'queued';
+            }
+
             $insert = [
                 'patient_id'          => (int) ($data['patient_id'] ?? 0) > 0 ? (int) $data['patient_id'] : null,
                 'abha_id'             => trim((string) ($data['abha_id'] ?? '')) ?: null,
@@ -10262,8 +10267,8 @@ class AbdmGateway extends BaseController
                 'entity_id'           => (string) ($data['entity_id'] ?? ''),
                 'record_data'         => $rawBundle !== '' ? $rawBundle : null,
                 'fhir_bundle_enc'     => $encPayload !== '' ? $encPayload : null,
-                'push_status'         => 'queued',
-                'push_at'             => $now,
+                'push_status'         => $pushStatus,
+                'push_at'             => in_array($pushStatus, ['pending', 'local_only'], true) ? null : $now,
                 'consent_handle'      => trim((string) ($data['consent_handle'] ?? '')) ?: null,
                 'created_by_user_id'  => (int) ($session->get('user_id') ?? 0) > 0 ? (int) $session->get('user_id') : null,
                 'created_by_name'     => trim((string) ($session->get('full_name') ?? $session->get('name') ?? '')) ?: null,
@@ -10304,6 +10309,156 @@ class AbdmGateway extends BaseController
             return $insertId;
         } catch (\Throwable) {
             return 0;
+        }
+    }
+
+    /**
+     * Stage IPD Discharge Summary and/or IPD Billing Invoice FHIR records locally
+     * (push_status = 'pending') and create/refresh the ABDM Work Task so staff can
+     * manually link immediately while cron waits for the 24-hour cooling period.
+     *
+     * @return array{ok: int, discharge_hr_id: int, invoice_hr_id: int, task_id: int}
+     */
+    public function stageIpdFhirRecords(
+        int $ipdId,
+        string $trigger = 'billing_discharge',
+        bool $includeDischarge = true,
+        bool $includeInvoice = true
+    ): array {
+        $result = ['ok' => 0, 'discharge_hr_id' => 0, 'invoice_hr_id' => 0, 'task_id' => 0];
+        if ($ipdId <= 0 || ! $this->db->tableExists('ipd_master')) {
+            return $result;
+        }
+
+        try {
+            $ipdRow = $this->db->table('ipd_master')->where('id', $ipdId)->get(1)->getRowArray();
+            if (empty($ipdRow)) {
+                return $result;
+            }
+
+            $patientId = (int) ($ipdRow['p_id'] ?? $ipdRow['patient_id'] ?? 0);
+            if ($patientId <= 0) {
+                return $result;
+            }
+
+            $abhaIdentity = $this->resolvePatientAbhaIdentity($patientId);
+            $abhaAddress = $abhaIdentity['abha_address'];
+            $abhaNumber = $abhaIdentity['abha_id'];
+            $effectiveAbha = $abhaAddress !== '' ? $abhaAddress : $abhaNumber;
+
+            if ($effectiveAbha === '') {
+                return $result;
+            }
+
+            $patientRow = $this->loadPatientRow($patientId);
+            $patientName = trim((string) ($patientRow['p_fname'] ?? $ipdRow['P_name'] ?? ''));
+            $now = Time::now('Asia/Kolkata')->toDateTimeString();
+
+            // 1. Stage IPD Discharge Summary FHIR + Work Task
+            if ($includeDischarge) {
+                $dischargeDate = trim((string) ($ipdRow['discharge_date'] ?? ''));
+                $dischargeTime = trim((string) ($ipdRow['discharge_time'] ?? ''));
+                $clinicalTs = $now;
+                if ($dischargeDate !== '' && $dischargeDate !== '0000-00-00' && strtotime($dischargeDate) > 0) {
+                    $clinicalTs = $dischargeDate . ($dischargeTime !== '' ? (' ' . $dischargeTime) : ' 00:00:00');
+                }
+
+                if ($this->db->tableExists('abdm_work_tasks')) {
+                    $taskService = new \App\Libraries\AbdmWorkTaskService();
+                    $taskId = $taskService->createOrRefreshTask(
+                        'ipd_discharge_publish',
+                        'ipd_discharge',
+                        'ipd',
+                        (string) $ipdId,
+                        $patientId,
+                        $patientName,
+                        $effectiveAbha,
+                        'submit',
+                        [
+                            'ipd_id'             => $ipdId,
+                            'discharge_date'     => $clinicalTs,
+                            'clinical_timestamp' => $clinicalTs,
+                            'trigger'            => $trigger,
+                        ]
+                    );
+                    $result['task_id'] = (int) $taskId;
+                }
+
+                $fhirPayload = $this->buildIpdDischargeGatewayPayload($ipdId, $patientId, $effectiveAbha, false);
+                if ($fhirPayload !== null && ! empty($fhirPayload['bundle'])) {
+                    $ccRef = (string) ($fhirPayload['care_context_reference'] ?? ('DISCHARGE-' . $ipdId . '-' . date('Ymd')));
+                    $existingHr = $this->db->tableExists('health_records')
+                        ? $this->db->table('health_records')
+                            ->select('id, push_status')
+                            ->where('care_context_reference', $ccRef)
+                            ->orderBy('id', 'DESC')
+                            ->get(1)
+                            ->getRowArray()
+                        : null;
+                    $existingStatus = strtolower(trim((string) ($existingHr['push_status'] ?? '')));
+                    $nextStatus = in_array($existingStatus, ['linked', 'pushed', 'queued'], true) ? $existingStatus : 'pending';
+
+                    $bundleJson = (string) json_encode($fhirPayload['bundle'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+                    $result['discharge_hr_id'] = $this->storeHealthRecord([
+                        'patient_id'             => $patientId,
+                        'abha_id'                => $effectiveAbha,
+                        'hi_type'                => 'DischargeSummaryRecord',
+                        'entity_type'            => 'ipd',
+                        'entity_id'              => (string) $ipdId,
+                        'fhir_bundle'            => $bundleJson,
+                        'care_context_reference' => $ccRef,
+                        'attachment_path'        => trim((string) ($fhirPayload['attachment_path'] ?? '')),
+                        'push_status'            => $nextStatus,
+                    ]);
+                }
+            }
+
+            // 2. Stage IPD Billing Invoice FHIR Record
+            if ($includeInvoice && (float) ($ipdRow['net_amount'] ?? 0) > 0) {
+                $invPayload = $this->buildInvoiceSourceRecordPayload('ipd_invoice', $ipdId, $patientId, $effectiveAbha);
+                if ($invPayload !== null && ! empty($invPayload['bundle'])) {
+                    $invDateRaw = (string) ($ipdRow['discharge_date'] ?? $ipdRow['register_date'] ?? date('Y-m-d'));
+                    $invDate = ($invDateRaw !== '' && $invDateRaw !== '0000-00-00' && strtotime($invDateRaw) > 0)
+                        ? date('Y-m-d', strtotime($invDateRaw))
+                        : date('Y-m-d');
+                    $invCcRef = (string) ($invPayload['care_context_reference'] ?? ('INVOICE-IPD-' . $ipdId . '-' . $invDate));
+
+                    $existingInvHr = $this->db->tableExists('health_records')
+                        ? $this->db->table('health_records')
+                            ->select('id, push_status')
+                            ->groupStart()
+                                ->where('care_context_reference', $invCcRef)
+                                ->orGroupStart()
+                                    ->where('entity_type', 'ipd_invoice')
+                                    ->where('entity_id', (string) $ipdId)
+                                ->groupEnd()
+                            ->groupEnd()
+                            ->orderBy('id', 'DESC')
+                            ->get(1)
+                            ->getRowArray()
+                        : null;
+                    $existingInvStatus = strtolower(trim((string) ($existingInvHr['push_status'] ?? '')));
+                    $nextInvStatus = in_array($existingInvStatus, ['linked', 'pushed', 'queued'], true) ? $existingInvStatus : 'pending';
+
+                    $invBundleJson = (string) json_encode($invPayload['bundle'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+                    $result['invoice_hr_id'] = $this->storeHealthRecord([
+                        'patient_id'             => $patientId,
+                        'abha_id'                => $effectiveAbha,
+                        'hi_type'                => 'InvoiceRecord',
+                        'entity_type'            => 'ipd_invoice',
+                        'entity_id'              => (string) $ipdId,
+                        'fhir_bundle'            => $invBundleJson,
+                        'care_context_reference' => $invCcRef,
+                        'push_status'            => $nextInvStatus,
+                    ]);
+                }
+            }
+
+            $result['ok'] = 1;
+            return $result;
+        } catch (\Throwable $e) {
+            log_message('warning', '[AbdmGateway::stageIpdFhirRecords] IPD #' . $ipdId . ' (' . $trigger . '): ' . $e->getMessage());
+            return $result;
         }
     }
 

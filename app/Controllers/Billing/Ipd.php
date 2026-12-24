@@ -1083,6 +1083,7 @@ class Ipd extends BaseController
 
         $this->ipdEditModel->updateIpd($update, $ipdId);
         $this->ipdEditModel->calculateIPD($ipdId);
+        $this->stageIpdAbdmFhirRecords($ipdId, 'billing.ipd.discount_update', false, true);
 
         return $this->buildDischargeProcessResponse($ipdId, 'Discount updated.');
     }
@@ -1130,6 +1131,7 @@ class Ipd extends BaseController
 
         $this->ipdEditModel->updateIpd($update, $ipdId);
         $this->ipdEditModel->calculateIPD($ipdId);
+        $this->stageIpdAbdmFhirRecords($ipdId, 'billing.ipd.charge_update', false, true);
 
         return $this->buildDischargeProcessResponse($ipdId, 'Additional charge updated.');
     }
@@ -1222,6 +1224,10 @@ class Ipd extends BaseController
             } catch (\Throwable $e) {
                 log_message('warning', '[updateDischargeStatus] ABDM discharge sync trigger failed: ' . $e->getMessage());
             }
+
+            // Stage both IPD Discharge Summary & IPD Billing Invoice FHIR records immediately
+            // (ready for manual link right away; cron auto-links after 24h cooling period)
+            $this->stageIpdAbdmFhirRecords($ipdId, 'billing.ipd.discharge', true, true);
 
             // Phase 2: Notify assigned doctor(s) + Admin when IPD discharge is finalized
             try {
@@ -1361,6 +1367,9 @@ class Ipd extends BaseController
                 (new \App\Libraries\BridgeNotifyService())->closeRecordGrants('ipd', (string) $ipdId, 'finalized', null, $actorId);
             } catch (\Throwable $e) {
             }
+
+            // Stage both IPD Discharge Summary & IPD Billing Invoice FHIR records immediately
+            $this->stageIpdAbdmFhirRecords($ipdId, 'billing.ipd.toggle_discharge', true, true);
         }
 
         $statusText = $newStatus === 0 ? 'Active (Bills unlocked)' : 'Discharged (Bills locked)';
@@ -1640,6 +1649,10 @@ class Ipd extends BaseController
         ];
 
         $insertId = $this->ipdEditModel->insertIpdItem($insertData);
+        if ($insertId > 0) {
+            $this->recalculateIpdBillingSafely($ipdId, 'add_ipd_charge');
+            $this->stageIpdAbdmFhirRecords($ipdId, 'billing.ipd.add_charge', false, true);
+        }
 
         return $this->response->setJSON([
             'ok' => $insertId > 0,
@@ -1787,6 +1800,10 @@ class Ipd extends BaseController
         ];
 
         $insertId = $this->ipdEditModel->insertIpdItem($insertData);
+        if ($insertId > 0) {
+            $this->recalculateIpdBillingSafely($ipdId, 'add_ipd_charge');
+            $this->stageIpdAbdmFhirRecords($ipdId, 'billing.ipd.add_charge', false, true);
+        }
 
         return $this->response->setJSON([
             'ok' => $insertId > 0,
@@ -1904,6 +1921,10 @@ class Ipd extends BaseController
         ];
 
         $insertId = $this->ipdEditModel->insertIpdItem($insertData);
+        if ($insertId > 0) {
+            $this->recalculateIpdBillingSafely($ipdId, 'add_ipd_charge');
+            $this->stageIpdAbdmFhirRecords($ipdId, 'billing.ipd.add_charge', false, true);
+        }
 
         return $this->response->setJSON([
             'ok' => $insertId > 0,
@@ -2727,6 +2748,7 @@ class Ipd extends BaseController
             ]);
 
             $this->ipdEditModel->calculateIPD($ipdId);
+            $this->stageIpdAbdmFhirRecords($ipdId, 'billing.ipd.payment_cash', false, true);
 
             return $this->response->setJSON([
                 'update' => 1,
@@ -2758,6 +2780,7 @@ class Ipd extends BaseController
             ]);
 
             $this->ipdEditModel->calculateIPD($ipdId);
+            $this->stageIpdAbdmFhirRecords($ipdId, 'billing.ipd.payment_card', false, true);
 
             return $this->response->setJSON([
                 'update' => 1,
@@ -2829,6 +2852,7 @@ class Ipd extends BaseController
             ]);
 
             $this->ipdEditModel->calculateIPD($ipdId);
+            $this->stageIpdAbdmFhirRecords($ipdId, 'billing.ipd.deduct_payment', false, true);
 
             return $this->response->setJSON([
                 'update' => 1,
@@ -2870,6 +2894,7 @@ class Ipd extends BaseController
 
         $this->ipdEditModel->updateIpd($payData, $ipdId);
         $this->ipdEditModel->calculateIPD($ipdId);
+        $this->stageIpdAbdmFhirRecords($ipdId, 'billing.ipd.tpa_payment', false, true);
 
         return $this->response->setJSON([
             'update' => 1,
@@ -3416,6 +3441,29 @@ class Ipd extends BaseController
         } catch (\Throwable $e) {
             // Do not break UI render if recalculation fails; log for diagnostics.
             log_message('error', 'IPD calculateIPD failed for IPD #' . $ipdId . ' [' . $context . ']: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Stage IPD Discharge Summary and/or IPD Billing Invoice FHIR records locally
+     * so they are immediately available for manual ABDM linking, while cron
+     * auto-submits them after the 24-hour cooling window.
+     */
+    private function stageIpdAbdmFhirRecords(
+        int $ipdId,
+        string $trigger,
+        bool $includeDischarge = false,
+        bool $includeInvoice = true
+    ): void {
+        if ($ipdId <= 0) {
+            return;
+        }
+        try {
+            $gw = new \App\Controllers\AbdmGateway();
+            $gw->initController($this->request, $this->response, service('logger'));
+            $gw->stageIpdFhirRecords($ipdId, $trigger, $includeDischarge, $includeInvoice);
+        } catch (\Throwable $e) {
+            log_message('warning', '[Billing\\Ipd::stageIpdAbdmFhirRecords] IPD #' . $ipdId . ' (' . $trigger . '): ' . $e->getMessage());
         }
     }
 

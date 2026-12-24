@@ -411,6 +411,11 @@
                                             <button type="button" class="btn btn-outline-secondary btn-sm clickable-abha-filter" data-filter-abha="<?= esc($effectiveAbha) ?>" title="Filter board by this ABHA"><i class="bi bi-funnel"></i></button>
                                         <?php endif; ?>
                                     </div>
+                                    <?php if ($effectiveAbha !== '' && ! str_contains($effectiveAbha, '@')): ?>
+                                        <div class="small text-warning mt-1" style="font-size:10px;" title="Patient profile only has a 14-digit ABHA number. Add/verify ABHA Address (@abdm) for automated cron linking.">
+                                            <i class="bi bi-exclamation-triangle me-1"></i>ABHA Address (@abdm) missing
+                                        </div>
+                                    <?php endif; ?>
                                 <?php endif; ?>
                             </td>
                             <td>
@@ -431,9 +436,12 @@
                                     <span class="badge bg-info status-pill">BRIDGE SUBMITTED</span>
                                     <?php if ($bridgeCareContext !== ''): ?><div class="small mt-1"><code><?= esc($bridgeCareContext) ?></code></div><?php endif; ?>
                                 <?php elseif (! empty($t['cooling_active'])): ?>
-                                    <span class="badge bg-warning text-dark status-pill" title="<?= esc((string) ($t['cooling_tooltip'] ?? '')) ?>"><i class="bi bi-clock-history"></i> <?= esc((string) ($t['cooling_label'] ?? 'COOLING')) ?></span>
+                                    <span class="badge bg-primary status-pill" title="Manual Link Care Context is ready immediately."><i class="bi bi-lightning-charge"></i> READY TO LINK</span>
+                                    <div class="mt-1">
+                                        <span class="badge bg-warning text-dark" style="font-size:10px;" title="<?= esc((string) ($t['cooling_tooltip'] ?? '')) ?>"><i class="bi bi-clock-history"></i> Auto: <?= esc((string) ($t['cooling_label'] ?? 'COOLING')) ?></span>
+                                    </div>
                                     <?php if (! empty($t['auto_link_at']) && $t['auto_link_at'] !== 'disabled'): ?>
-                                        <div class="small text-muted" style="font-size:10px;">Auto-link: <?= esc(substr((string) $t['auto_link_at'], 11, 5)) ?></div>
+                                        <div class="small text-muted" style="font-size:10px;">Auto-send: <?= esc(date('d M H:i', strtotime((string) $t['auto_link_at']))) ?></div>
                                     <?php endif; ?>
                                 <?php elseif (! empty($t['ready_for_autolink'])): ?>
                                     <span class="badge bg-primary status-pill" title="<?= esc((string) ($t['cooling_tooltip'] ?? '')) ?>"><i class="bi bi-lightning-charge"></i> READY TO LINK</span>

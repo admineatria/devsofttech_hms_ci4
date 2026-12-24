@@ -156,7 +156,7 @@ class AbdmConnector extends BaseConfig
     /** Default cooling period for OPD, Lab, Radiology, and all other HI types (in minutes). 0 = immediate 1-minute cron linking. */
     public int $autoLinkDelayMinutes = 1;
 
-    /** Cooling period for IPD Discharge Summary (in hours). 0 = immediate 1-minute cron linking. */
-    public int $autoLinkDelayDischargeHours = 0;
+    /** Cooling period for IPD Discharge Summary & IPD Billing Invoice (in hours). 24 = auto-link via cron after 24 hours; manual link always works immediately. */
+    public int $autoLinkDelayDischargeHours = 24;
 }
 

@@ -1,13 +1,13 @@
 {
-  "version": "26.12.23.02",
-  "released_at": "2026-12-23 13:37:00",
-  "summary": "Offline-First Async Mobile Notifications (Zero-Lag Form Submits) & Billing Charges Query Optimization",
+  "version": "26.12.24.01",
+  "released_at": "2026-12-24 16:04:00",
+  "summary": "ABDM Cron Fix: 24h IPD Discharge & IPD Billing Auto-Linking, Instant FHIR Staging & ABHA Address Guard",
   "highlights": [
-    "Eliminated 5-second form submit delays across Billing, IPD, Finance, Pharmacy, NABH, and User Management by moving BridgeNotifyService alerts to an offline-first local DB outbox (hmis_notify_outbox) — zero outbound cURL during HTTP form requests",
-    "Added IPv4-forced DNS resolution (CURL_IPRESOLVE_V4) and shorter connect/request timeouts in BridgeNotifyService to prevent CentOS 7 IPv6 DNS timeouts",
-    "Added `php spark notify:flush` CLI command with exponential backoff & offline short-circuiting, and auto-hooked it into existing `bridge:sync` and `abdm:push-sync` cron jobs",
-    "Optimized Billing Charges item add/update/delete by removing duplicate recalculateInvoice() calls and batching lab_request lookups to eliminate N+1 queries"
+    "IPD Discharge Summary & IPD Billing Invoice FHIR records are now staged immediately upon IPD Billing Discharge (ipd_status = 1) and refreshed automatically on every IPD bill/payment/charge update — ready for immediate manual Link Care Context on the ABDM Task Board",
+    "Enforced a 24-hour cooling window (Config\\AbdmConnector::$autoLinkDelayDischargeHours = 24) in both abdm:taskboard-sync and abdm:push-sync so cron auto-links IPD Discharge & IPD Billing records only 24 hours after billing discharge or the last bill edit",
+    "Fixed IPD Discharge cron linking to dynamically build the complete DischargeSummaryRecord FHIR bundle + PDF attachment via AbdmGateway::buildIpdDischargeGatewayPayload() (matching manual link), added billing-discharge backfill, fixed ipd_discharge.ipd_id timestamp resolution, and prevented queue starvation",
+    "Added ABHA Address (@abdm/@sbx) guard in cron and warning indicator on the ABDM Task Board when a patient only has a 14-digit ABHA number without an ABHA address"
   ],
-  "run_migrations": true,
+  "run_migrations": false,
   "clear_cache": true
 }
