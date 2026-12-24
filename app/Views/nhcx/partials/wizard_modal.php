@@ -347,13 +347,22 @@ $nhcxCsrfHash            = csrf_hash();
                                 </div>
 
                                 <!-- Biometric Capture / Face Panel -->
+                                <?= view('partials/abdm_rd_service_js') ?>
                                 <div id="nhcxBioCapturePanel" class="d-none border rounded p-2 mb-2 bg-light">
                                     <div id="nhcxBioRdPane">
                                         <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
-                                            <span class="fw-semibold text-dark" id="nhcxBioPromptTxt">Fingerprint: place finger on RD device</span>
-                                            <button type="button" class="btn btn-sm btn-outline-primary" id="nhcxBtnBioCaptureRd"><i class="bi bi-usb-symbol me-1"></i>Capture from RD Device (11100–11120)</button>
+                                            <div class="d-flex align-items-center gap-2 flex-wrap">
+                                                <span class="fw-semibold text-dark" id="nhcxBioPromptTxt">Fingerprint: place finger on RD device</span>
+                                                <span class="badge bg-secondary" id="nhcxBioRdBadge">Checking RD...</span>
+                                            </div>
+                                            <button type="button" class="btn btn-sm btn-outline-primary" id="nhcxBtnBioCaptureRd"><i class="bi bi-fingerprint me-1"></i>Capture from RD Device (11100–11120)</button>
                                         </div>
-                                        <textarea class="form-control form-control-sm font-monospace mb-2" id="nhcxBioPidXml" rows="2" placeholder="PID block XML from RD service (auto-filled on Capture, or paste when device is on another desk)..."></textarea>
+                                        <div class="d-flex flex-wrap align-items-center gap-3 mb-2">
+                                            <div id="nhcxBioGaugeWrap" class="text-center flex-shrink-0"></div>
+                                            <div class="flex-grow-1">
+                                                <textarea class="form-control form-control-sm font-monospace" id="nhcxBioPidXml" rows="3" placeholder="PID block XML from RD service (auto-filled on Capture, or paste when device is on another desk)..."></textarea>
+                                            </div>
+                                        </div>
                                     </div>
                                     <div id="nhcxBioFacePane" class="d-none">
                                         <div class="row g-2 align-items-center mb-2">
@@ -5379,30 +5388,91 @@ $nhcxCsrfHash            = csrf_hash();
             });
         }
 
+        var nhcxBioGauge = null;
+        function ensureNhcxBioGauge() {
+            if (!nhcxBioGauge && window.AbdmRdService && typeof window.AbdmRdService.createGauge === 'function') {
+                nhcxBioGauge = window.AbdmRdService.createGauge(document.getElementById('nhcxBioGaugeWrap'));
+            }
+            return nhcxBioGauge;
+        }
+        function updateNhcxRdBadge() {
+            var badge = document.getElementById('nhcxBioRdBadge');
+            if (!badge || !window.AbdmRdService) return;
+            badge.className = 'badge bg-secondary';
+            badge.textContent = 'Discovering RD...';
+            window.AbdmRdService.discover().then(function (res) {
+                if (res && res.ready) {
+                    badge.className = 'badge bg-success';
+                    badge.textContent = res.label || 'MFS110 READY';
+                } else {
+                    badge.className = 'badge bg-warning text-dark';
+                    badge.textContent = (res && res.label) ? res.label : 'RD NOT DETECTED';
+                }
+            }).catch(function () {
+                badge.className = 'badge bg-warning text-dark';
+                badge.textContent = 'RD NOT DETECTED';
+            });
+        }
+
         var btnCaptureRd = document.getElementById('nhcxBtnBioCaptureRd');
         if (btnCaptureRd) {
             btnCaptureRd.addEventListener('click', async function () {
                 var pidBox = document.getElementById('nhcxBioPidXml');
-                setBioFeedback('Scanning local RD Service (ports 11100–11120)...', 'info');
-                var pidOpts = '<PidOptions ver="1.0"><Opts fCount="' + (bioState.method === 'iris' ? '0' : '1') + '" iCount="' + (bioState.method === 'iris' ? '1' : '0') + '" fType="2" format="0" pidVer="2.0" timeout="15000" env="P" /></PidOptions>';
-                for (var port = 11100; port <= 11120; port++) {
+                var gauge = ensureNhcxBioGauge();
+                btnCaptureRd.disabled = true;
+                if (gauge) gauge.startScanning('Place finger on scanner...');
+                setBioFeedback('Discovering local RD Service (ports 11100–11120)...', 'info');
+
+                try {
+                    var gw = { rd_service_env: 'P', biometric_config: { f_type: '2', wadh_ekyc_fp: 'RZ+k4w9ySTzOibQdDHPzCFqrKScZ74b3EibKYy1WyGw=' } };
                     try {
-                        var resp = await fetch('http://127.0.0.1:' + port + '/rd/capture', {
-                            method: 'CAPTURE',
-                            headers: { 'Content-Type': 'text/xml; charset=utf-8' },
-                            body: pidOpts
+                        var stResp = await fetch('<?= base_url('abdm/m1/gateway-status') ?>', {
+                            method: 'GET',
+                            cache: 'no-store',
+                            headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                            credentials: 'same-origin'
                         });
-                        if (resp && resp.ok) {
-                            var xml = await resp.text();
-                            if (xml && xml.indexOf('<PidData') !== -1) {
-                                if (pidBox) pidBox.value = xml;
-                                setBioFeedback('PID block captured from RD service on port ' + port + '. Click Verify.', 'success');
-                                return;
-                            }
+                        if (stResp && stResp.ok) {
+                            var stData = await stResp.json();
+                            if (stData && stData.ok == 1) gw = stData;
                         }
-                    } catch (_e) {}
+                    } catch (_gwErr) {}
+
+                    var isIris = (bioState.method === 'iris');
+                    var parsed = await window.AbdmRdService.capture({
+                        env: gw.rd_service_env || 'P',
+                        fCount: isIris ? '0' : '1',
+                        iCount: isIris ? '1' : '0',
+                        fType: (gw.biometric_config && gw.biometric_config.f_type) || '2',
+                        wadh: (gw.biometric_config && gw.biometric_config.wadh_ekyc_fp) || 'RZ+k4w9ySTzOibQdDHPzCFqrKScZ74b3EibKYy1WyGw=',
+                        timeout: 20000,
+                        onStatus: function (msg) { setBioFeedback(msg, 'info'); }
+                    });
+
+                    var dev = window.AbdmRdService.getActiveDevice();
+                    var badge = document.getElementById('nhcxBioRdBadge');
+                    if (badge && dev) {
+                        badge.className = 'badge bg-success';
+                        badge.textContent = (dev.mi || 'MFS110') + ' READY (:' + dev.port + ')';
+                    }
+                    if (pidBox) pidBox.value = parsed.pidXml || '';
+                    var scoreText = parsed.qScore ? ('Quality: ' + parsed.qScore + '%') : 'Captured';
+                    if (gauge) gauge.setScore(parsed.qScore || 85, scoreText + ' — Ready to Verify');
+                    setBioFeedback('PID block captured' + (dev ? (' on port ' + dev.port) : '') + (parsed.qScore ? (' (Quality: ' + parsed.qScore + '%)') : '') + '. Click Verify & Save User Token.', 'success');
+                } catch (err) {
+                    if (gauge) gauge.setError('Capture Failed');
+                    setBioFeedback((err && err.message) ? err.message : 'No RD service answered on this machine (ports 11100 to 11120); paste the PID block from the device or use Consent Fallback.', 'warning');
+                } finally {
+                    btnCaptureRd.disabled = false;
                 }
-                setBioFeedback('No RD service answered on this machine (ports 11100 to 11120); paste the PID block from the device or use Consent Fallback.', 'warning');
+            });
+        }
+
+        if (btnStart) {
+            btnStart.addEventListener('click', function () {
+                ensureNhcxBioGauge();
+                if (nhcxBioGauge) nhcxBioGauge.reset('Ready');
+                updateNhcxRdBadge();
             });
         }
 

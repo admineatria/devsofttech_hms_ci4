@@ -105,7 +105,7 @@
                             </div>
                         </div>
                         <div class="border rounded-3 p-4 text-center bg-light mb-3">
-                            <i class="bi bi-fingerprint text-primary d-block mb-2" style="font-size:3.2rem"></i>
+                            <div id="abhaVerifyFpGauge" class="mb-2"></div>
                             <h5 class="mb-1" id="abhaVerifyFpTitle">Ready to Capture Fingerprint</h5>
                             <div class="text-muted small mb-2" id="abhaVerifyFpAbhaLabel"></div>
                             <div class="text-muted small" id="abhaVerifyFpSub">Click <strong>Scan Fingerprint</strong> and place the patient's finger on the Mantra MFS110 L1 scanner.</div>
@@ -327,8 +327,18 @@ window.AbhaVerifyModal = (function () {
         }
     }
 
+    var vBioFpGauge = null;
+    function getVerifyFpGauge() {
+        if (!vBioFpGauge && window.AbdmRdService && typeof window.AbdmRdService.createGauge === 'function') {
+            vBioFpGauge = window.AbdmRdService.createGauge(document.getElementById('abhaVerifyFpGauge'));
+        }
+        return vBioFpGauge;
+    }
+
     function runVerifyFingerprintCapture() {
         var $btn = $('#abhaVerifyFpScanBtn').prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-1"></span>Scanning...');
+        var gauge = getVerifyFpGauge();
+        if (gauge) gauge.startScanning('Place finger on scanner...');
         alertBox('', '');
         $('#abhaVerifyFpTitle').text('Place finger on scanner...');
         fetchVerifyGatewayStatus().then(function () {
@@ -347,6 +357,7 @@ window.AbhaVerifyModal = (function () {
                     $('#abhaVerifyRdBadge').removeClass('bg-secondary bg-warning text-dark').addClass('bg-success text-white')
                         .html('<i class="bi bi-check-circle-fill me-1"></i>' + escapeHtml((dev.mi || 'MFS110') + ' READY (:' + dev.port + ')'));
                 }
+                if (gauge) gauge.setScore(parsed.qScore || 85, (parsed.qScore ? ('Quality: ' + parsed.qScore + '%') : 'Captured') + ' — Verifying with ABDM...');
                 $('#abhaVerifyFpTitle').text('Fingerprint captured' + (parsed.qScore ? ' (Score: ' + parsed.qScore + '%)' : '') + ' — Verifying...');
                 $('#abhaVerifyFpSub').text('Verifying with ABDM Gateway and fetching full ABHA profile...');
                 return postVerifyBiometric({
@@ -355,11 +366,13 @@ window.AbhaVerifyModal = (function () {
                     pid_xml: parsed.pidXml,
                     device_info: (dev && dev.mi) ? ('Mantra ' + dev.mi + ' L1') : 'Mantra MFS110 L1'
                 }).then(function (data) {
+                    if (gauge) gauge.setSuccess(parsed.qScore || 100, 'Verified!');
                     if (parsed.qScore) data._qScore = parsed.qScore;
                     renderProfile(data);
                 });
             });
         }).catch(function (err) {
+            if (gauge) gauge.setError('Capture Failed');
             $('#abhaVerifyFpTitle').text('Fingerprint Capture Failed');
             $('#abhaVerifyFpSub').text('Click Scan Fingerprint to retry.');
             alertBox('danger', escapeHtml(err && err.message ? err.message : 'Fingerprint verification failed.'));

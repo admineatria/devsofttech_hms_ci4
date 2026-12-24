@@ -148,9 +148,7 @@
                 <section id="abhaBioStep2" class="d-none">
                     <!-- Fingerprint Capture Panel -->
                     <div id="abhaBioFpPanel" class="abha-bio-scanner-box d-none mb-3">
-                        <div class="mb-2">
-                            <i class="bi bi-fingerprint text-primary" style="font-size: 3.2rem;" id="abhaBioFpIcon"></i>
-                        </div>
+                        <div id="abhaBioFpGauge" class="mb-2"></div>
                         <h5 class="mb-1" id="abhaBioFpTitle">Place finger on scanner...</h5>
                         <p class="text-muted small mb-3" id="abhaBioFpSubtitle">
                             Discovering Mantra MFS110 L1 RD Service (ports 11100–11120)...
@@ -486,6 +484,14 @@ window.AbhaBiometricModal = (function () {
         });
     }
 
+    var abhaBioGauge = null;
+    function getAbhaBioGauge() {
+        if (!abhaBioGauge && window.AbdmRdService && typeof window.AbdmRdService.createGauge === 'function') {
+            abhaBioGauge = window.AbdmRdService.createGauge(document.getElementById('abhaBioFpGauge'));
+        }
+        return abhaBioGauge;
+    }
+
     function captureFingerprintAndVerify() {
         var abhaDigits = $('#abhaBioNumberInput').val().replace(/\D/g, '');
         if (abhaDigits.length !== 14) {
@@ -500,6 +506,8 @@ window.AbhaBiometricModal = (function () {
         showBioStep(2);
 
         $('#abhaBioFpPanel').removeClass('d-none');
+        var gauge = getAbhaBioGauge();
+        if (gauge) gauge.startScanning('Place finger on scanner...');
         $('#abhaBioFpTitle').text('Place finger on scanner...');
         $('#abhaBioFpSubtitle').text('Discovering Mantra MFS110 L1 RD Service (ports 11100–11120)...');
         setStatusBadge('info', '<span class="spinner-border spinner-border-sm me-1"></span>Place finger on scanner...');
@@ -529,6 +537,7 @@ window.AbhaBiometricModal = (function () {
                     setDeviceBadge(true, (dev.mi || 'MFS110') + ' READY (:' + dev.port + ')');
                 }
                 var qScore = parsed.qScore;
+                if (gauge) gauge.setScore(qScore || 85, (qScore ? ('Quality: ' + qScore + '%') : 'Captured') + ' — Verifying with ABDM...');
                 $('#abhaBioFpTitle').text('Fingerprint captured' + (qScore ? ' (Quality: ' + qScore + '%)' : '') + ' — Verifying with ABDM...');
                 $('#abhaBioFpSubtitle').text('Sending encrypted biometric PID XML to HIMS ABDM Bridge Gateway...');
                 setStatusBadge('info', '<span class="spinner-border spinner-border-sm me-1"></span>Verifying fingerprint with ABDM...');
@@ -539,10 +548,14 @@ window.AbhaBiometricModal = (function () {
                     pid_xml: parsed.pidXml,
                     device_info: (dev && dev.mi) ? ('Mantra ' + dev.mi + ' L1') : 'Mantra MFS110 L1',
                     patient_id: currentPatientId || 0
-                }, qScore);
+                }, qScore).then(function (res) {
+                    if (gauge) gauge.setSuccess(qScore || 100, 'Verified!');
+                    return res;
+                });
             });
         })
             .catch(function (err) {
+                if (gauge) gauge.setError('Capture Failed');
                 $('#abhaBioFpTitle').text('Fingerprint Capture Failed');
                 $('#abhaBioFpSubtitle').text('Click Scan Again to retry, or click Back to change ABHA number.');
                 setStatusBadge('danger', '<i class="bi bi-x-circle me-1"></i>Fingerprint Capture Failed');

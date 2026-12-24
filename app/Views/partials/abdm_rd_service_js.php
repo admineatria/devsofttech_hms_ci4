@@ -201,12 +201,14 @@ window.AbdmRdService = (function () {
     function buildPidOptions(opts) {
         var o = opts || {};
         var envAttr = (o.env === 'PP' || o.env === 'S') ? o.env : 'P';
+        var fCount  = (o.fCount !== undefined && o.fCount !== null) ? String(o.fCount) : '1';
+        var iCount  = (o.iCount !== undefined && o.iCount !== null) ? String(o.iCount) : '0';
         var fType   = (o.fType === '0' || o.fType === '1' || o.fType === '2') ? o.fType : '2';
         var timeout = String(o.timeout || 20000);
         var wadh    = String(o.wadh || '');
         var wadhAttr = wadh ? (' wadh="' + wadh + '"') : '';
         return '<PidOptions ver="1.0">' +
-            '<Opts fCount="1" fType="' + fType + '" iCount="0" iType="0" pCount="0" pType="0" format="0" pidVer="2.0" timeout="' + timeout + '" posh="UNKNOWN" env="' + envAttr + '"' + wadhAttr + ' />' +
+            '<Opts fCount="' + fCount + '" fType="' + fType + '" iCount="' + iCount + '" iType="0" pCount="0" pType="0" format="0" pidVer="2.0" timeout="' + timeout + '" posh="UNKNOWN" env="' + envAttr + '"' + wadhAttr + ' />' +
             '</PidOptions>';
     }
 
@@ -261,6 +263,8 @@ window.AbdmRdService = (function () {
             var captureUrl = dev.baseUrl + dev.capturePath;
             var pidOptionsXml = buildPidOptions({
                 env: rdEnv,
+                fCount: opts.fCount,
+                iCount: opts.iCount,
                 fType: opts.fType || '2',
                 wadh: opts.wadh || '',
                 timeout: opts.timeout || 20000
@@ -310,11 +314,117 @@ window.AbdmRdService = (function () {
         });
     }
 
+    function getLastCspViolation() { return lastCspViolation; }
+
+    /**
+     * PMJAY-style Animated Circular Fingerprint Quality Ring Gauge.
+     * Usage:
+     *   var gauge = window.AbdmRdService.createGauge(containerEl);
+     *   gauge.startScanning('Place finger on scanner...');
+     *   gauge.setScore(84, 'Quality: 84% — Verifying with ABDM...');
+     *   gauge.setError('Capture Failed');
+     */
+    function createGauge(containerEl) {
+        if (!containerEl) {
+            return {
+                startScanning: function () {},
+                setScore: function () {},
+                setSuccess: function () {},
+                setError: function () {},
+                reset: function () {}
+            };
+        }
+
+        var R = 44;
+        var C = 2 * Math.PI * R; // ~276.46
+        var animTimer = null;
+        var curPct = 0;
+
+        containerEl.innerHTML =
+            '<div class="abdm-fp-gauge d-inline-flex flex-column align-items-center">' +
+                '<div style="position:relative;width:112px;height:112px;">' +
+                    '<svg viewBox="0 0 112 112" width="112" height="112" style="transform:rotate(-90deg);">' +
+                        '<circle cx="56" cy="56" r="' + R + '" fill="none" stroke="#e2e8f0" stroke-width="8"></circle>' +
+                        '<circle class="abdm-fp-ring" cx="56" cy="56" r="' + R + '" fill="none" stroke="#0d6efd" stroke-width="8" stroke-linecap="round" ' +
+                            'stroke-dasharray="' + C.toFixed(2) + '" stroke-dashoffset="' + C.toFixed(2) + '" ' +
+                            'style="transition:stroke-dashoffset 0.35s ease, stroke 0.25s ease;"></circle>' +
+                    '</svg>' +
+                    '<div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;">' +
+                        '<i class="bi bi-fingerprint abdm-fp-icon text-primary" style="font-size:1.75rem;line-height:1;"></i>' +
+                        '<span class="abdm-fp-pct fw-bold" style="font-size:0.95rem;color:#0f172a;margin-top:2px;">0%</span>' +
+                    '</div>' +
+                '</div>' +
+                '<div class="abdm-fp-label small text-muted mt-1 fw-semibold">Ready</div>' +
+            '</div>';
+
+        var ringEl  = containerEl.querySelector('.abdm-fp-ring');
+        var pctEl   = containerEl.querySelector('.abdm-fp-pct');
+        var iconEl  = containerEl.querySelector('.abdm-fp-icon');
+        var labelEl = containerEl.querySelector('.abdm-fp-label');
+
+        function stopAnim() {
+            if (animTimer) {
+                window.clearInterval(animTimer);
+                animTimer = null;
+            }
+        }
+
+        function setVisual(pct, strokeColor, iconClass, labelText) {
+            var clamped = Math.max(0, Math.min(100, Math.round(Number(pct) || 0)));
+            curPct = clamped;
+            if (ringEl) {
+                ringEl.style.stroke = strokeColor || '#0d6efd';
+                ringEl.style.strokeDashoffset = (C * (1 - clamped / 100)).toFixed(2);
+            }
+            if (pctEl) pctEl.textContent = clamped + '%';
+            if (iconEl && iconClass) iconEl.className = 'abdm-fp-icon ' + iconClass;
+            if (labelEl && labelText !== undefined) labelEl.textContent = labelText;
+        }
+
+        return {
+            startScanning: function (label) {
+                stopAnim();
+                setVisual(12, '#0d6efd', 'bi bi-fingerprint text-primary', label || 'Place finger on scanner...');
+                var step = 0;
+                var targets = [24, 38, 52, 64, 72, 78];
+                animTimer = window.setInterval(function () {
+                    if (step < targets.length) {
+                        setVisual(targets[step], '#0d6efd', 'bi bi-fingerprint text-primary', label || 'Capturing fingerprint...');
+                        step++;
+                    }
+                }, 420);
+            },
+            setScore: function (score, label) {
+                stopAnim();
+                var n = parseInt(score, 10);
+                if (isNaN(n) || n <= 0) n = 85;
+                var color = n >= 60 ? '#198754' : '#f59e0b';
+                var icon  = n >= 60 ? 'bi bi-fingerprint text-success' : 'bi bi-fingerprint text-warning';
+                setVisual(n, color, icon, label || ('Quality: ' + n + '%'));
+            },
+            setSuccess: function (score, label) {
+                stopAnim();
+                var n = parseInt(score, 10);
+                if (isNaN(n) || n <= 0) n = 100;
+                setVisual(n, '#198754', 'bi bi-check-circle-fill text-success', label || ('Verified (' + n + '%)'));
+            },
+            setError: function (label) {
+                stopAnim();
+                setVisual(curPct > 0 ? curPct : 100, '#dc3545', 'bi bi-x-circle-fill text-danger', label || 'Capture Failed');
+            },
+            reset: function (label) {
+                stopAnim();
+                setVisual(0, '#0d6efd', 'bi bi-fingerprint text-primary', label || 'Ready');
+            }
+        };
+    }
+
     return {
         discover: discover,
         capture: capture,
+        createGauge: createGauge,
         getActiveDevice: function () { return activeDevice; },
-        getLastCspViolation: function () { return lastCspViolation; }
+        getLastCspViolation: getLastCspViolation
     };
 })();
 }

@@ -209,6 +209,7 @@ if (function_exists('auth') && auth()->loggedIn()) {
 
                         <!-- Mode 2: Fingerprint (MFS110 L1) Action -->
                         <div id="abhaCreateFpActionWrap" class="d-none">
+                            <div id="abhaCreateFpGaugeWrap" class="text-center mb-2 d-none"></div>
                             <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
                                 <div class="small text-muted" id="abhaCreateFpHint">
                                     <i class="bi bi-info-circle me-1"></i>Capture Aadhaar fingerprint using Mantra MFS110 L1 RD Service (<code>127.0.0.1:11100</code>).
@@ -1021,12 +1022,24 @@ window.AbhaCreateModal = (function () {
         });
     }
 
+    var createFpGauge = null;
+    function getCreateFpGauge() {
+        var wrap = document.getElementById('abhaCreateFpGaugeWrap');
+        if (wrap) wrap.classList.remove('d-none');
+        if (!createFpGauge && window.AbdmRdService && typeof window.AbdmRdService.createGauge === 'function') {
+            createFpGauge = window.AbdmRdService.createGauge(wrap);
+        }
+        return createFpGauge;
+    }
+
     function runCreateFingerprintEnrol() {
         var valid = validateCreateStep1Inputs();
         if (!valid) return;
 
         var $btn = $('#abhaCreateScanFpBtn');
         var origHtml = '<i class="bi bi-fingerprint me-1"></i>Scan Finger &amp; Create ABHA';
+        var gauge = getCreateFpGauge();
+        if (gauge) gauge.startScanning('Place finger on scanner...');
         $btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-1"></span>Place finger on scanner...');
         alertBox('info', '<span class="spinner-border spinner-border-sm me-2"></span>Discovering Mantra MFS110 L1 RD Service (ports 11100–11120)...');
 
@@ -1051,6 +1064,7 @@ window.AbhaCreateModal = (function () {
                 }
                 var dev = window.AbdmRdService.getActiveDevice();
                 var qScore = parsed.qScore;
+                if (gauge) gauge.setScore(qScore || 85, (qScore ? ('Quality: ' + qScore + '%') : 'Captured') + ' — Creating ABHA...');
                 alertBox('info', '<span class="spinner-border spinner-border-sm me-2"></span>Fingerprint captured' + (qScore ? ' (Score: ' + qScore + '%)' : '') + ' — Creating ABHA via ABDM...');
                 submitCreateBiometric({
                     aadhaar: valid.aadhaar,
@@ -1064,6 +1078,7 @@ window.AbhaCreateModal = (function () {
             });
         })
             .catch(function (err) {
+                if (gauge) gauge.setError('Capture Failed');
                 $btn.prop('disabled', false).html(origHtml);
                 alertBox('danger', escapeHtml(err && err.message ? err.message : 'Unable to capture fingerprint from Mantra MFS110 L1.'));
             });
