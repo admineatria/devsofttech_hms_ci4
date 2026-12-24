@@ -2322,6 +2322,24 @@ class NhcxWorkspace extends BaseController
     }
 
     /**
+     * A18: Poll Face Auth PID capture status (every 3s until complete === true)
+     * Route: POST nhcx/api/case/(:segment)/biometric/capture
+     */
+    public function biometricCapture(string $id): ResponseInterface
+    {
+        $denied = $this->authorizeAccess(true);
+        if ($denied !== null) {
+            return $denied;
+        }
+        $encodedId = $this->encodeCaseId($id);
+        if ($encodedId === null) {
+            return $this->jsonError(400, 'Invalid case ID.');
+        }
+
+        return $this->proxyJsonRequest('POST', '/api/v3/nhcx/case/' . $encodedId . '/biometric/capture', $this->readRequestPayload());
+    }
+
+    /**
      * A18: Verify biometric PID block / Face auth and obtain 30-min user token
      * Route: POST nhcx/api/case/(:segment)/biometric/verify
      */

@@ -739,7 +739,7 @@ window.AbhaBiometricModal = (function () {
 
     function renderVerifiedProfile(data, qScore) {
         verifiedProfile = data;
-        var p = data.abha_profile || data;
+        var p = data.abha_profile || data.ABHAProfile || data;
         var mode = String(data.auth_mode || '').toUpperCase();
         var badgeLabel = mode === 'FACE'
             ? 'Verified via Live Face Capture'
@@ -753,22 +753,30 @@ window.AbhaBiometricModal = (function () {
         $('#abhaBioVerifiedBadge').html('<i class="bi bi-patch-check-fill me-1"></i>' + escapeHtml(badgeLabel));
 
         $('#abhaBioProfileName').text(p.name || data.name || '-');
-        $('#abhaBioProfileAddress').text(p.abha_address || data.abha_address || '-');
-        $('#abhaBioProfileNumber').text(formatAbha(p.abha_number || data.abha_number) || '-');
-        $('#abhaBioProfileAbhaAddr').text(p.abha_address || data.abha_address || '-');
+        $('#abhaBioProfileAddress').text(p.abha_address || p.preferredAbhaAddress || data.abha_address || '-');
+        $('#abhaBioProfileNumber').text(formatAbha(p.abha_number || p.ABHANumber || data.abha_number) || '-');
+        $('#abhaBioProfileAbhaAddr').text(p.abha_address || p.preferredAbhaAddress || data.abha_address || '-');
         var rawGender = String(p.gender || data.gender || '').trim().toUpperCase();
         var displayGender = (rawGender === 'M' || rawGender === '1' || rawGender === 'MALE') ? 'Male'
             : ((rawGender === 'F' || rawGender === '2' || rawGender === 'FEMALE') ? 'Female'
             : ((rawGender === 'O' || rawGender === '3' || rawGender === 'OTHER') ? 'Other' : (p.gender || data.gender || '-')));
         $('#abhaBioProfileGender').text(displayGender);
-        $('#abhaBioProfileDob').text(p.dob || data.dob || '-');
-        $('#abhaBioProfileMobile').text(p.mobile || data.mobile || '-');
+        var dobDisp = p.dob || data.dob || '';
+        if (!dobDisp && (p.yearOfBirth || data.yearOfBirth)) {
+            dobDisp = ('0' + (p.dayOfBirth || data.dayOfBirth || '01')).slice(-2) + '-' + ('0' + (p.monthOfBirth || data.monthOfBirth || '01')).slice(-2) + '-' + (p.yearOfBirth || data.yearOfBirth);
+        }
+        $('#abhaBioProfileDob').text(dobDisp || '-');
+        $('#abhaBioProfileMobile').text(p.mobile || p.mobileNumber || data.mobile || '-');
 
-        var fullAddr = [p.address || data.address, p.district || data.district, p.state || data.state, p.zip || data.zip]
-            .filter(Boolean).join(', ');
+        var fullAddr = [
+            p.address || data.address,
+            p.district || p.districtName || data.district,
+            p.state || p.stateName || data.state,
+            p.zip || p.pinCode || data.zip
+        ].filter(Boolean).join(', ');
         $('#abhaBioProfileFullAddr').text(fullAddr || '-');
 
-        var photo = p.photo || data.photo || '';
+        var photo = p.photo || p.profilePhoto || data.photo || '';
         if (photo) {
             var photoSrc = String(photo).indexOf('data:') === 0 ? photo : ('data:image/jpeg;base64,' + photo);
             $('#abhaBioProfilePhoto').attr('src', photoSrc).removeClass('d-none');

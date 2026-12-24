@@ -1517,18 +1517,20 @@
 
             function applyAbhaProfileToNewPersonForm(profile) {
                 if (!profile) return;
-                var p = profile.abha_profile || profile;
-                var abhaDigits = String(p.abha_number || profile.abha_number || '').replace(/\D/g, '');
+                var p = profile.abha_profile || profile.ABHAProfile || profile;
+                var abhaDigits = String(p.abha_number || p.ABHANumber || profile.abha_number || '').replace(/\D/g, '');
                 if (abhaDigits.length === 14) {
                     $('#input_abha_id').val(abhaDigits).removeClass('is-invalid').addClass('is-valid');
                 }
-                if (p.abha_address || profile.abha_address) {
-                    $('#input_abha_address').val(p.abha_address || profile.abha_address);
+                var abhaAddr = p.abha_address || p.preferredAbhaAddress || profile.abha_address || '';
+                if (abhaAddr) {
+                    $('#input_abha_address').val(abhaAddr);
                 }
-                if (p.name || profile.name) {
-                    $('#input_name').val(p.name || profile.name);
+                var fullName = p.name || profile.name || '';
+                if (fullName) {
+                    $('#input_name').val(fullName);
                 }
-                var mobDigits = String(p.mobile || profile.mobile || '').replace(/\D/g, '').slice(-10);
+                var mobDigits = String(p.mobile || p.mobileNumber || profile.mobile || '').replace(/\D/g, '').slice(-10);
                 if (mobDigits.length === 10) {
                     $('#input_mphone1').val(mobDigits);
                 }
@@ -1539,6 +1541,12 @@
                     $('#options_gender2').prop('checked', true);
                 }
                 var dobRaw = String(p.dob || profile.dob || '').trim();
+                if (!dobRaw && (p.yearOfBirth || profile.yearOfBirth)) {
+                    var yb = p.yearOfBirth || profile.yearOfBirth;
+                    var mb = p.monthOfBirth || profile.monthOfBirth || '01';
+                    var db = p.dayOfBirth || profile.dayOfBirth || '01';
+                    dobRaw = ('0' + db).slice(-2) + '-' + ('0' + mb).slice(-2) + '-' + yb;
+                }
                 if (dobRaw) {
                     var dobIso = '';
                     var mIso = dobRaw.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
@@ -1555,14 +1563,37 @@
                         $('#datepicker_dob').val(dobIso);
                     }
                 }
-                if (p.address || profile.address) {
-                    $('input[name="input_address"]').val(p.address || profile.address);
+                var addrVal = p.address || profile.address || '';
+                if (addrVal) {
+                    $('input[name="input_address"]').val(addrVal);
                 }
-                if (p.district || profile.district) {
-                    $('#input_district').val(p.district || profile.district);
+                var distVal = p.district || p.districtName || profile.district || '';
+                if (distVal) {
+                    $('#input_district').val(distVal);
+                    if (!$('#input_city').val()) {
+                        $('#input_city').val(distVal);
+                    }
                 }
-                if (p.zip || profile.zip) {
-                    $('#input_zip').val(p.zip || profile.zip);
+                var stateVal = String(p.state || p.stateName || profile.state || '').trim();
+                if (stateVal) {
+                    var $stSel = $('#input_state');
+                    if ($stSel.length) {
+                        var stLower = stateVal.toLowerCase();
+                        $stSel.find('option').each(function() {
+                            if (String($(this).val() || '').trim().toLowerCase() === stLower) {
+                                $stSel.val($(this).val());
+                                return false;
+                            }
+                        });
+                    }
+                }
+                var zipVal = p.zip || p.pinCode || p.pincode || profile.zip || '';
+                if (zipVal) {
+                    $('#input_zip').val(zipVal);
+                }
+                var emailVal = p.email || profile.email || '';
+                if (emailVal && $('#input_email').length) {
+                    $('#input_email').val(emailVal);
                 }
                 var badgeText = profile.verified_label || (String(profile.auth_mode || '').toUpperCase() === 'FACE' ? 'Verified via Live Face Capture' : 'Verified via Mantra MFS110 L1');
                 $('#new_person_abha_bio_badge')

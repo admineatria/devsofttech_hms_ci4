@@ -258,6 +258,7 @@ $nhcxEligCsrfHash         = csrf_hash();
                                 <div class="col-md-3">
                                     <label class="form-label small fw-semibold mb-1" for="nhcxEligManualPayerId">Payer ID</label>
                                     <input type="text" class="form-control form-control-sm" id="nhcxEligManualPayerId" placeholder="e.g. payer@hcx">
+                                    <div id="nhcxEligManualPayerNetwork" class="text-success fw-semibold mt-1 d-none" style="font-size:11.5px;"></div>
                                 </div>
                                 <div class="col-md-3">
                                     <button type="button" class="btn btn-sm btn-outline-primary w-100" id="nhcxEligBtnDiscovery">
@@ -380,8 +381,46 @@ $nhcxEligCsrfHash         = csrf_hash();
         latestSnapshot: null,
         pollTimer: null,
         pollAttempts: 0,
-        searchDebounce: null
+        searchDebounce: null,
+        payersById: {},
+        payersLoaded: false
     };
+
+    var PAYERS_URL = '<?= esc(base_url('nhcx/api/payers'), 'js') ?>';
+
+    async function loadNhcxPayersForNetworkBadge() {
+        if (state.payersLoaded) return;
+        try {
+            var res = await apiRequest(PAYERS_URL, { method: 'GET' });
+            var list = Array.isArray(res.payers) ? res.payers : (Array.isArray(res.data) ? res.data : (Array.isArray(res) ? res : []));
+            var map = {};
+            for (var i = 0; i < list.length; i++) {
+                var item = list[i] || {};
+                var pid = String(item.payer_id || item.participant_code || '').trim().toLowerCase();
+                if (pid) map[pid] = item;
+            }
+            state.payersById = map;
+            state.payersLoaded = true;
+            updateManualPayerNetworkLine();
+            if (state.policies && state.policies.length) renderPolicies();
+        } catch (_e) {}
+    }
+
+    function updateManualPayerNetworkLine() {
+        var inp = document.getElementById('nhcxEligManualPayerId');
+        var box = document.getElementById('nhcxEligManualPayerNetwork');
+        if (!inp || !box) return;
+        var key = String(inp.value || '').trim().toLowerCase();
+        var payer = key ? state.payersById[key] : null;
+        if (payer && payer.on_network === true) {
+            var pName = payer.payer_name || payer.short_name || payer.payer_id || key;
+            box.innerHTML = '<i class="bi bi-check-circle-fill me-1"></i>In network: this hospital has fetched an insurance plan from ' + esc(pName) + '.';
+            box.classList.remove('d-none');
+        } else {
+            box.innerHTML = '';
+            box.classList.add('d-none');
+        }
+    }
 
     var modalEl = document.getElementById('nhcxEligibilityModal');
     var modalInstance = null;
@@ -716,6 +755,17 @@ $nhcxEligCsrfHash         = csrf_hash();
         }
     }
 
+    if (modalEl) {
+        modalEl.addEventListener('shown.bs.modal', function () {
+            loadNhcxPayersForNetworkBadge();
+        });
+    }
+    var manualPayerInp = document.getElementById('nhcxEligManualPayerId');
+    if (manualPayerInp) {
+        manualPayerInp.addEventListener('input', updateManualPayerNetworkLine);
+        manualPayerInp.addEventListener('change', updateManualPayerNetworkLine);
+    }
+
     // ---- Section 2: Find Policies ----
     function renderPolicies() {
         var listEl = document.getElementById('nhcxEligPolicyList');
@@ -738,12 +788,19 @@ $nhcxEligCsrfHash         = csrf_hash();
         for (var i = 0; i < state.policies.length; i++) {
             var pol = state.policies[i] || {};
             var isSel = i === state.selectedPolicyIdx;
+            var payerKey = String(pol.payer_id || '').trim().toLowerCase();
+            var payerInfo = payerKey ? state.payersById[payerKey] : null;
+            var isOnNetwork = (pol.on_network === true) || !!(payerInfo && payerInfo.on_network === true);
+            var resolvedPayerName = pol.payer_name || (payerInfo && (payerInfo.payer_name || payerInfo.short_name)) || pol.payer_id || 'Unknown Payer';
+            var inNetworkHtml = isOnNetwork
+                ? '<div class="text-success fw-semibold mt-1" style="font-size:11.5px;"><i class="bi bi-check-circle-fill me-1"></i>In network: this hospital has fetched an insurance plan from ' + esc(resolvedPayerName) + '.</div>'
+                : '';
             html += '<div class="col-md-6">'
                 + '<div class="nhcx-policy-card' + (isSel ? ' selected' : '') + '" data-pol-idx="' + i + '">'
                 + '<div class="d-flex justify-content-between align-items-start gap-2 mb-1">'
                 + '<div class="form-check mb-0">'
                 + '<input class="form-check-input" type="radio" name="nhcxEligPolRadio" ' + (isSel ? 'checked' : '') + '>'
-                + '<label class="form-check-label fw-bold text-dark small">' + esc(pol.payer_name || pol.payer_id || 'Unknown Payer') + '</label>'
+                + '<label class="form-check-label fw-bold text-dark small">' + esc(resolvedPayerName) + '</label>'
                 + '</div>'
                 + '<span class="badge bg-primary-subtle text-primary-emphasis border">' + esc(pol.policy_code || '-') + '</span>'
                 + '</div>'
@@ -752,6 +809,7 @@ $nhcxEligCsrfHash         = csrf_hash();
                 + '<div><strong>Member ID:</strong> ' + esc(pol.member_id || '-') + ' &bull; <strong>Beneficiary:</strong> ' + esc(pol.name || '-') + '</div>'
                 + '<div><strong>Processor ID:</strong> ' + esc(pol.processing_id || '-') + ' &bull; <strong>Payer ID:</strong> ' + esc(pol.payer_id || '-') + '</div>'
                 + '<div><strong>ABHA:</strong> ' + esc(pol.abha_number || '-') + ' &bull; <strong>Mobile:</strong> ' + esc(pol.mobile_number || '-') + '</div>'
+                + inNetworkHtml
                 + '</div>'
                 + '</div>'
                 + '</div>';

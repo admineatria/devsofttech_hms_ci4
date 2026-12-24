@@ -5355,10 +5355,73 @@ $nhcxCsrfHash            = csrf_hash();
             });
         }
 
+        var bioFacePollTimer = null;
+        function stopBioFacePolling() {
+            if (bioFacePollTimer) {
+                window.clearInterval(bioFacePollTimer);
+                bioFacePollTimer = null;
+            }
+        }
+        function applyBioStatusPayload(data) {
+            if (!data || data.status === 'error') return;
+            var chip = document.getElementById('nhcxBioStatusChip');
+            var refBtn = document.getElementById('nhcxBtnBioRefreshToken');
+            var cur = data.current || data.data || data;
+            var isLive = !!(data.token_live || data.verified || (cur && (cur.token_live || cur.verified)));
+            var methodLbl = (cur && cur.method) || data.method || bioState.method || '';
+            var expLbl = (cur && cur.expires_at) ? (' · exp ' + cur.expires_at) : '';
+            if (isLive) {
+                if (chip) {
+                    chip.className = 'badge bg-success';
+                    chip.textContent = 'Verified, token live' + (methodLbl ? (' (' + methodLbl + ')') : '') + expLbl;
+                }
+                if (refBtn) refBtn.classList.toggle('d-none', !(cur && cur.refreshable));
+            } else if (cur && cur.lapsed) {
+                if (chip) {
+                    chip.className = 'badge bg-warning text-dark';
+                    chip.textContent = 'Verified, token lapsed — re-authenticate';
+                }
+                if (refBtn) refBtn.classList.add('d-none');
+            }
+        }
+        function startBioFacePolling(attemptId) {
+            stopBioFacePolling();
+            if (!attemptId || !state.caseId) return;
+            var polls = 0;
+            bioFacePollTimer = window.setInterval(async function () {
+                polls++;
+                if (polls > 40) {
+                    stopBioFacePolling();
+                    setBioFeedback('Face QR capture timed out. Click Authenticate Beneficiary to generate a new QR.', 'warning');
+                    return;
+                }
+                try {
+                    var res = await apiRequest(CASE_API_BASE + '/' + encodeURIComponent(state.caseId) + '/biometric/capture', {
+                        method: 'POST',
+                        json: { attempt_id: attemptId }
+                    });
+                    var st = String(res.capture_status || (res.data && res.data.capture_status) || '').toUpperCase();
+                    var isComplete = (res.complete === true || (res.data && res.data.complete === true) || st === 'COMPLETE');
+                    if (isComplete) {
+                        stopBioFacePolling();
+                        setBioFeedback('Face PID captured in ABHA App! Submitting verification...', 'success');
+                        var aad = (document.getElementById('nhcxBioFaceAadhaar').value || '').replace(/\D+/g, '');
+                        var verifyBtn = document.getElementById('nhcxBtnBioVerify');
+                        if (aad.length === 12 && verifyBtn) {
+                            verifyBtn.click();
+                        } else {
+                            setBioFeedback('Face PID captured! Enter 12-digit Aadhaar & mobile above, then click Verify & Save User Token.', 'success');
+                        }
+                    }
+                } catch (_pollErr) {}
+            }, 3000);
+        }
+
         var btnStart = document.getElementById('nhcxBtnBioStart');
         if (btnStart) {
             btnStart.addEventListener('click', async function () {
                 if (!state.caseId) return;
+                stopBioFacePolling();
                 var panel = document.getElementById('nhcxBioCapturePanel');
                 if (panel) panel.classList.remove('d-none');
                 var isFace = (bioState.method === 'face');
@@ -5375,6 +5438,7 @@ $nhcxCsrfHash            = csrf_hash();
                         }
                     });
                     bioState.attemptId = res.attempt_id || res.txn_id || (res.data && res.data.attempt_id) || null;
+                    bioState.wadh = res.wadh || (res.data && res.data.wadh) || 'RZ+k4w9ySTzOibQdDHPzCFqrKScZ74b3EibKYy1WyGw=';
                     if (isFace && (res.qr_url || res.qr_data)) {
                         var qrBox = document.getElementById('nhcxBioFaceQrBox');
                         if (qrBox) {
@@ -5382,8 +5446,13 @@ $nhcxCsrfHash            = csrf_hash();
                                 ? '<img src="' + esc(res.qr_url) + '" alt="ABHA Face QR" style="max-width:140px;" class="border rounded p-1 bg-white">'
                                 : '<code class="small">' + esc(res.qr_data) + '</code>';
                         }
+                        if (bioState.attemptId) {
+                            startBioFacePolling(bioState.attemptId);
+                            setBioFeedback('Scan QR in ABHA App — polling capture status every 3s...', 'info');
+                            return;
+                        }
                     }
-                    setBioFeedback(res.message || 'Ready for capture. Complete biometric scan and click Verify.', 'success');
+                    setBioFeedback(res.message || 'Ready for capture. Click Scan & Verify (MFS110).', 'success');
                 } catch (err) {
                     setBioFeedback((err && err.message) ? err.message : 'Biometric init endpoint not ready on Bridge yet — you can use Consent Fallback below.', 'warning');
                 }
@@ -5441,12 +5510,13 @@ $nhcxCsrfHash            = csrf_hash();
                     } catch (_gwErr) {}
 
                     var isIris = (bioState.method === 'iris');
+                    var wadhVal = bioState.wadh || (gw.biometric_config && gw.biometric_config.wadh_ekyc_fp) || 'RZ+k4w9ySTzOibQdDHPzCFqrKScZ74b3EibKYy1WyGw=';
                     var parsed = await window.AbdmRdService.capture({
                         env: gw.rd_service_env || 'P',
                         fCount: isIris ? '0' : '1',
                         iCount: isIris ? '1' : '0',
                         fType: (gw.biometric_config && gw.biometric_config.f_type) || '2',
-                        wadh: (gw.biometric_config && gw.biometric_config.wadh_ekyc_fp) || 'RZ+k4w9ySTzOibQdDHPzCFqrKScZ74b3EibKYy1WyGw=',
+                        wadh: wadhVal,
                         timeout: 20000,
                         onStatus: function (msg) { setBioFeedback(msg, 'info'); }
                     });
@@ -5503,9 +5573,13 @@ $nhcxCsrfHash            = csrf_hash();
                         method: 'POST',
                         json: body
                     });
+                    stopBioFacePolling();
+                    if (nhcxBioGauge) nhcxBioGauge.setSuccess(100, 'Verified!');
+                    applyBioStatusPayload(res);
                     setBioFeedback(res.message || 'Beneficiary verified! 30-minute user token saved.', 'success');
                     initPmjayBiometricCard();
                 } catch (err) {
+                    if (nhcxBioGauge) nhcxBioGauge.setError('Verification Failed');
                     setBioFeedback((err && err.message) ? err.message : 'Biometric verification failed.', 'danger');
                 } finally {
                     btnVerify.disabled = false;
@@ -5516,6 +5590,7 @@ $nhcxCsrfHash            = csrf_hash();
         var btnCancel = document.getElementById('nhcxBtnBioCancel');
         if (btnCancel) {
             btnCancel.addEventListener('click', function () {
+                stopBioFacePolling();
                 document.getElementById('nhcxBioCapturePanel').classList.add('d-none');
                 setBioFeedback('');
             });

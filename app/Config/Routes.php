@@ -998,6 +998,7 @@ $routes->post('nhcx/api/case/(:segment)/claim/release', 'NhcxWorkspace::claimRel
 $routes->post('nhcx/api/case/(:segment)/claim/status', 'NhcxWorkspace::claimStatus/$1');
 $routes->get('nhcx/api/case/(:segment)/biometric/status', 'NhcxWorkspace::biometricStatus/$1');
 $routes->post('nhcx/api/case/(:segment)/biometric/init', 'NhcxWorkspace::biometricInit/$1');
+$routes->post('nhcx/api/case/(:segment)/biometric/capture', 'NhcxWorkspace::biometricCapture/$1');
 $routes->post('nhcx/api/case/(:segment)/biometric/verify', 'NhcxWorkspace::biometricVerify/$1');
 $routes->post('nhcx/api/case/(:segment)/biometric/refresh', 'NhcxWorkspace::biometricRefresh/$1');
 $routes->post('AbdmTaskBoard/performAction', 'AbdmTaskBoard::performAction', ['filter' => $abdmPermFilter]);

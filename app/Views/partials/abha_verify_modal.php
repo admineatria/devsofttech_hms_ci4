@@ -627,26 +627,40 @@ window.AbhaVerifyModal = (function () {
         return '';
     }
     function renderProfile(profile) {
-        verifiedProfile = profile;
-        var dob = extractDob(profile);
-        if (dob) { verifiedProfile.dob = dob; };
-        $('#abhaVerifyProfileName').text(profile.name || '-');
-        $('#abhaVerifyProfileAddress').text(profile.abha_address || '-');
-        $('#abhaVerifyProfileNumber').text(formatAbha(profile.abha_number) || '-');
-        $('#abhaVerifyProfileId').text(profile.abha_address || '-');
-        $('#abhaVerifyProfileDob').text(dob || profile.dob || '-');
-        var rawG = String(profile.gender || '').trim().toUpperCase();
+        var nested = (profile && (profile.abha_profile || profile.ABHAProfile)) || {};
+        var merged = $.extend({}, nested, profile || {});
+        if (!merged.name && nested.name) merged.name = nested.name;
+        if (!merged.abha_number && (nested.abha_number || nested.ABHANumber)) merged.abha_number = nested.abha_number || nested.ABHANumber;
+        if (!merged.abha_address && (nested.abha_address || nested.preferredAbhaAddress)) merged.abha_address = nested.abha_address || nested.preferredAbhaAddress;
+        if (!merged.gender && nested.gender) merged.gender = nested.gender;
+        if (!merged.mobile && (nested.mobile || nested.mobileNumber)) merged.mobile = nested.mobile || nested.mobileNumber;
+        if (!merged.address && nested.address) merged.address = nested.address;
+        if (!merged.district && (nested.district || nested.districtName)) merged.district = nested.district || nested.districtName;
+        if (!merged.state && (nested.state || nested.stateName)) merged.state = nested.state || nested.stateName;
+        if (!merged.zip && (nested.zip || nested.pinCode)) merged.zip = nested.zip || nested.pinCode;
+        if (!merged.email && nested.email) merged.email = nested.email;
+        if (!merged.photo && (nested.photo || nested.profilePhoto)) merged.photo = nested.photo || nested.profilePhoto;
+
+        verifiedProfile = merged;
+        var dob = extractDob(merged) || extractDob(nested);
+        if (dob) { verifiedProfile.dob = dob; }
+        $('#abhaVerifyProfileName').text(merged.name || '-');
+        $('#abhaVerifyProfileAddress').text(merged.abha_address || '-');
+        $('#abhaVerifyProfileNumber').text(formatAbha(merged.abha_number) || '-');
+        $('#abhaVerifyProfileId').text(merged.abha_address || '-');
+        $('#abhaVerifyProfileDob').text(dob || merged.dob || '-');
+        var rawG = String(merged.gender || '').trim().toUpperCase();
         var dispG = (rawG === 'M' || rawG === '1' || rawG === 'MALE') ? 'Male'
             : ((rawG === 'F' || rawG === '2' || rawG === 'FEMALE') ? 'Female'
-            : ((rawG === 'O' || rawG === '3' || rawG === 'OTHER') ? 'Other' : (profile.gender || '-')));
+            : ((rawG === 'O' || rawG === '3' || rawG === 'OTHER') ? 'Other' : (merged.gender || '-')));
         $('#abhaVerifyProfileGender').text(dispG);
-        var mBadge = profile.verified_label
-            ? (profile.verified_label + (profile._qScore ? ' (Score: ' + profile._qScore + '%)' : ''))
+        var mBadge = merged.verified_label
+            ? (merged.verified_label + (merged._qScore ? ' (Score: ' + merged._qScore + '%)' : ''))
             : 'ABHA Verified';
         $('#abhaVerifyMethodBadge').html('<i class="bi bi-patch-check-fill me-1"></i>' + escapeHtml(mBadge));
-        $('#abhaVerifyProfileMobile').text(profile.mobile || '-');
-        $('#abhaVerifyProfileFullAddress').text([profile.address, profile.district, profile.state, profile.zip].filter(Boolean).join(', ') || '-');
-        var photo = profilePhoto(profile.photo);
+        $('#abhaVerifyProfileMobile').text(merged.mobile || '-');
+        $('#abhaVerifyProfileFullAddress').text([merged.address, merged.district, merged.state, merged.zip].filter(Boolean).join(', ') || '-');
+        var photo = profilePhoto(merged.photo);
         $('#abhaVerifyPhoto').toggleClass('d-none', !photo).attr('src', photo || '');
         var card = profile.card_base64 || '';
         if (card) {
