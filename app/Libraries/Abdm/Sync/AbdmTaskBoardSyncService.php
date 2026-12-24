@@ -1458,10 +1458,15 @@ class AbdmTaskBoardSyncService
                         }
                     }
                     if ($dbConn->tableExists('patient_doc')) {
-                        $pRow = $dbConn->table('patient_doc')->select('created_at, date_issue')->where('id', $entityId)->get(1)->getRowArray();
-                        $date = ! empty($pRow['created_at']) ? $pRow['created_at'] : ($pRow['date_issue'] ?? null);
-                        if (! empty($date) && strtotime((string) $date) > 0) {
-                            return (string) $date;
+                        $pdFields = $dbConn->getFieldNames('patient_doc') ?? [];
+                        $pdDateCols = array_values(array_intersect(['created_at', 'date_issue', 'insert_date'], $pdFields));
+                        if (! empty($pdDateCols)) {
+                            $pRow = $dbConn->table('patient_doc')->select(implode(', ', $pdDateCols))->where('id', $entityId)->get(1)->getRowArray();
+                            foreach ($pdDateCols as $col) {
+                                if (! empty($pRow[$col]) && strtotime((string) $pRow[$col]) > 0) {
+                                    return (string) $pRow[$col];
+                                }
+                            }
                         }
                     }
                 }
@@ -1647,12 +1652,28 @@ class AbdmTaskBoardSyncService
 
         // 2. Health Documents: patient_doc
         if ($this->db->tableExists('patient_doc')) {
-            $docRows = $this->db->table('patient_doc pd')
-                ->select('pd.id, pd.p_id, pd.date_issue, pd.created_at, p.p_fname, p.' . $abhaCol . ' as abha_id', false)
+            $pdFields = $this->db->getFieldNames('patient_doc') ?? [];
+            $pdDateCol = $this->resolveFirstExistingColumn($pdFields, ['created_at', 'date_issue', 'insert_date']);
+            $pdSelectCols = ['pd.id', 'pd.p_id', 'p.p_fname', 'p.' . $abhaCol . ' as abha_id'];
+            if (in_array('date_issue', $pdFields, true)) {
+                $pdSelectCols[] = 'pd.date_issue';
+            }
+            if (in_array('created_at', $pdFields, true)) {
+                $pdSelectCols[] = 'pd.created_at';
+            }
+            if (in_array('insert_date', $pdFields, true)) {
+                $pdSelectCols[] = 'pd.insert_date';
+            }
+
+            $pdQuery = $this->db->table('patient_doc pd')
+                ->select(implode(', ', $pdSelectCols), false)
                 ->join('patient_master p', 'p.id = pd.p_id', 'inner')
-                ->where('p.' . $abhaCol . ' !=', '')
-                ->where('pd.created_at >=', $sinceDate)
-                ->orderBy('pd.id', 'DESC')
+                ->where('p.' . $abhaCol . ' !=', '');
+            if ($pdDateCol !== null) {
+                $pdQuery->where('pd.' . $pdDateCol . ' >=', $pdDateCol === 'date_issue' ? date('Y-m-d', strtotime("-{$days} days")) : $sinceDate);
+            }
+
+            $docRows = $pdQuery->orderBy('pd.id', 'DESC')
                 ->limit($limit)
                 ->get()
                 ->getResultArray();
@@ -1661,7 +1682,7 @@ class AbdmTaskBoardSyncService
                 $docId = (int) ($dRow['id'] ?? 0);
                 $patientId = (int) ($dRow['p_id'] ?? 0);
                 $abhaId = trim((string) ($dRow['abha_id'] ?? ''));
-                if ($docId <= 0 || $patientId <= 0 || preg_match('/^\d{14}$/', $abhaId) !== 1) {
+                if ($docId <= 0 || $patientId <= 0 || (preg_match('/^\d{14}$/', $abhaId) !== 1 && ! str_contains($abhaId, '@'))) {
                     continue;
                 }
 
@@ -1676,6 +1697,10 @@ class AbdmTaskBoardSyncService
                     continue;
                 }
 
+                $pdTs = ! empty($dRow['created_at'])
+                    ? (string) $dRow['created_at']
+                    : (! empty($dRow['date_issue']) ? (string) $dRow['date_issue'] : (string) ($dRow['insert_date'] ?? ''));
+
                 $this->taskService->createOrRefreshTask(
                     'health_document_publish',
                     'patient_doc',
@@ -1687,7 +1712,7 @@ class AbdmTaskBoardSyncService
                     'submit',
                     [
                         'patient_doc_id'     => $docId,
-                        'clinical_timestamp' => (string) (! empty($dRow['created_at']) ? $dRow['created_at'] : ($dRow['date_issue'] ?? '')),
+                        'clinical_timestamp' => $pdTs,
                         'trigger'            => 'cron.backfill',
                     ]
                 );
