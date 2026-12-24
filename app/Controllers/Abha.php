@@ -4636,13 +4636,27 @@ class Abha extends BaseController
             }
         }
 
+        // Merge ALL profile bags returned by the Bridge (ABHAProfile, accounts[0],
+        // gateway_abha_profile, gateway_patient, abha_profile) so no demographic
+        // field (gender, dob, mobile, address, district, state, zip) is ever missed.
+        $profileSources = [
+            is_array($payload['gateway_patient'] ?? null) ? $payload['gateway_patient'] : [],
+            is_array($payload['gateway_abha_profile'] ?? null) ? $payload['gateway_abha_profile'] : [],
+            is_array($payload['data']['accounts'][0] ?? null) ? $payload['data']['accounts'][0] : [],
+            is_array($payload['accounts'][0] ?? null) ? $payload['accounts'][0] : [],
+            $this->pickGatewayAbhaProfile($payload),
+            is_array($result['ABHAProfile'] ?? null) ? $result['ABHAProfile'] : [],
+            is_array($result['data']['ABHAProfile'] ?? null) ? $result['data']['ABHAProfile'] : [],
+            is_array($result['data']['abha_profile'] ?? null) ? $result['data']['abha_profile'] : [],
+            is_array($result['abha_profile'] ?? null) ? $result['abha_profile'] : [],
+        ];
         $profile = [];
-        if (is_array($result['abha_profile'] ?? null)) {
-            $profile = $result['abha_profile'];
-        } elseif (is_array($result['data']['abha_profile'] ?? null)) {
-            $profile = $result['data']['abha_profile'];
-        } else {
-            $profile = $this->pickGatewayAbhaProfile($payload);
+        foreach ($profileSources as $src) {
+            foreach ($src as $k => $v) {
+                if ($v !== null && $v !== '' && (! is_array($v) || $v !== [])) {
+                    $profile[$k] = $v;
+                }
+            }
         }
 
         $firstNonEmpty = static function (array $values): string {
@@ -4678,17 +4692,23 @@ class Abha extends BaseController
         ]);
 
         $name   = $this->extractAbhaProfileName($profile, $payload);
-        $mobile = $firstNonEmpty([
-            $profile['mobile'] ?? null,
-            $profile['mobileNumber'] ?? null,
-            $profile['mobile_number'] ?? null,
-            $payload['mobile'] ?? null,
-            $payload['mobileNumber'] ?? null,
-        ]);
-        $gender = $firstNonEmpty([
-            $profile['gender'] ?? null,
-            $payload['gender'] ?? null,
-        ]);
+        $mobile = $this->extractAbhaProfileMobile($profile, $payload);
+        if ($mobile === '') {
+            $mobile = $firstNonEmpty([
+                $profile['mobile'] ?? null,
+                $profile['mobileNumber'] ?? null,
+                $profile['mobile_number'] ?? null,
+                $payload['mobile'] ?? null,
+                $payload['mobileNumber'] ?? null,
+            ]);
+        }
+        $gender = $this->extractAbhaProfileGender($profile, $payload);
+        if ($gender === '') {
+            $gender = $firstNonEmpty([
+                $profile['gender'] ?? null,
+                $payload['gender'] ?? null,
+            ]);
+        }
         $dob = $this->extractAbhaProfileDob($profile, $payload);
         if ($dob === '') {
             $dob = $firstNonEmpty([
@@ -4699,25 +4719,30 @@ class Abha extends BaseController
             ]);
         }
 
+        $addrParts = $this->extractAbhaProfileAddress($profile, $payload);
         $address = $firstNonEmpty([
+            $addrParts['address'] ?? null,
             $profile['address'] ?? null,
             $profile['addressLine'] ?? null,
             $profile['address_line'] ?? null,
             $payload['address'] ?? null,
         ]);
         $district = $firstNonEmpty([
+            $addrParts['district'] ?? null,
             $profile['districtName'] ?? null,
             $profile['district_name'] ?? null,
             $profile['district'] ?? null,
             $payload['district'] ?? null,
         ]);
         $state = $firstNonEmpty([
+            $addrParts['state'] ?? null,
             $profile['stateName'] ?? null,
             $profile['state_name'] ?? null,
             $profile['state'] ?? null,
             $payload['state'] ?? null,
         ]);
         $zip = $firstNonEmpty([
+            $addrParts['zip'] ?? null,
             $profile['pinCode'] ?? null,
             $profile['pincode'] ?? null,
             $profile['pin_code'] ?? null,

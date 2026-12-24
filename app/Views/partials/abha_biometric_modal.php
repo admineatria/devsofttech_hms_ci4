@@ -677,7 +677,11 @@ window.AbhaBiometricModal = (function () {
         $('#abhaBioProfileAddress').text(p.abha_address || data.abha_address || '-');
         $('#abhaBioProfileNumber').text(formatAbha(p.abha_number || data.abha_number) || '-');
         $('#abhaBioProfileAbhaAddr').text(p.abha_address || data.abha_address || '-');
-        $('#abhaBioProfileGender').text(p.gender || data.gender || '-');
+        var rawGender = String(p.gender || data.gender || '').trim().toUpperCase();
+        var displayGender = (rawGender === 'M' || rawGender === '1' || rawGender === 'MALE') ? 'Male'
+            : ((rawGender === 'F' || rawGender === '2' || rawGender === 'FEMALE') ? 'Female'
+            : ((rawGender === 'O' || rawGender === '3' || rawGender === 'OTHER') ? 'Other' : (p.gender || data.gender || '-')));
+        $('#abhaBioProfileGender').text(displayGender);
         $('#abhaBioProfileDob').text(p.dob || data.dob || '-');
         $('#abhaBioProfileMobile').text(p.mobile || data.mobile || '-');
 
