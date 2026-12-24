@@ -2284,6 +2284,80 @@ class NhcxWorkspace extends BaseController
     }
 
     /**
+     * A18: Get current PMJAY biometric authentication status for a case & stage
+     * Route: GET nhcx/api/case/(:segment)/biometric/status
+     */
+    public function biometricStatus(string $id): ResponseInterface
+    {
+        $denied = $this->authorizeAccess(true);
+        if ($denied !== null) {
+            return $denied;
+        }
+        $encodedId = $this->encodeCaseId($id);
+        if ($encodedId === null) {
+            return $this->jsonError(400, 'Invalid case ID.');
+        }
+        $stage = strtolower(trim((string) ($this->request->getGet('stage') ?? 'preauth')));
+        $qs    = in_array($stage, ['preauth', 'discharge'], true) ? ('?stage=' . $stage) : '';
+
+        return $this->proxyJsonRequest('GET', '/api/v3/nhcx/case/' . $encodedId . '/biometric/status' . $qs);
+    }
+
+    /**
+     * A18: Initiate Fingerprint / Iris / Face biometric authentication
+     * Route: POST nhcx/api/case/(:segment)/biometric/init
+     */
+    public function biometricInit(string $id): ResponseInterface
+    {
+        $denied = $this->authorizeAccess(true);
+        if ($denied !== null) {
+            return $denied;
+        }
+        $encodedId = $this->encodeCaseId($id);
+        if ($encodedId === null) {
+            return $this->jsonError(400, 'Invalid case ID.');
+        }
+
+        return $this->proxyJsonRequest('POST', '/api/v3/nhcx/case/' . $encodedId . '/biometric/init', $this->readRequestPayload());
+    }
+
+    /**
+     * A18: Verify biometric PID block / Face auth and obtain 30-min user token
+     * Route: POST nhcx/api/case/(:segment)/biometric/verify
+     */
+    public function biometricVerify(string $id): ResponseInterface
+    {
+        $denied = $this->authorizeAccess(true);
+        if ($denied !== null) {
+            return $denied;
+        }
+        $encodedId = $this->encodeCaseId($id);
+        if ($encodedId === null) {
+            return $this->jsonError(400, 'Invalid case ID.');
+        }
+
+        return $this->proxyJsonRequest('POST', '/api/v3/nhcx/case/' . $encodedId . '/biometric/verify', $this->readRequestPayload());
+    }
+
+    /**
+     * A18: Refresh active biometric user token
+     * Route: POST nhcx/api/case/(:segment)/biometric/refresh
+     */
+    public function biometricRefresh(string $id): ResponseInterface
+    {
+        $denied = $this->authorizeAccess(true);
+        if ($denied !== null) {
+            return $denied;
+        }
+        $encodedId = $this->encodeCaseId($id);
+        if ($encodedId === null) {
+            return $this->jsonError(400, 'Invalid case ID.');
+        }
+
+        return $this->proxyJsonRequest('POST', '/api/v3/nhcx/case/' . $encodedId . '/biometric/refresh', $this->readRequestPayload());
+    }
+
+    /**
      * Route: POST nhcx/api/case/(:segment)/kyc/search
      * Proxies: POST /api/v3/nhcx/case/{id}/kyc/search
      */
@@ -3390,8 +3464,12 @@ class NhcxWorkspace extends BaseController
 
         // Admission mandatory fields
         $admDate = trim((string) ($p['admission_date'] ?? ''));
+        $todayIst = (new \DateTimeImmutable('now', new \DateTimeZone('Asia/Kolkata')))->format('Y-m-d');
+        $hasExistingPreauth = trim((string) ($p['preauth_ref'] ?? $p['payer_ref'] ?? '')) !== '';
         if (! preg_match('/^\d{4}-\d{2}-\d{2}$/', $admDate)) {
             $add('admission_date', 'Admission Date', 'admission', 'Valid admission date (YYYY-MM-DD) is required');
+        } elseif ($mode === 'preauth' && ! $hasExistingPreauth && $admDate < $todayIst) {
+            $add('admission_date', 'Admission Date', 'admission', 'The admission date cannot be before today; a pre-authorisation is not raised back-dated.');
         }
         if (trim((string) ($p['admission_type'] ?? '')) === '') {
             $add('admission_type', 'Admission Type', 'admission', 'Select Planned, Emergency, Day Care, or Maternity');

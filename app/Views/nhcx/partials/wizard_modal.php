@@ -321,6 +321,75 @@ $nhcxCsrfHash            = csrf_hash();
 
                     <!-- ===================== STEP 1 ===================== -->
                     <div class="nhcx-step-pane" id="nhcxStepPane1">
+                        <!-- S18. PMJAY Beneficiary Verification / Proof of Presence Card (shown when PMJAY / gov payer) -->
+                        <div class="card nhcx-section-card border-primary-subtle d-none" id="nhcxPmjayBiometricCard">
+                            <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2 bg-primary-subtle bg-opacity-25">
+                                <div class="d-flex flex-wrap align-items-center gap-2">
+                                    <span><i class="bi bi-fingerprint text-primary me-1"></i><strong id="nhcxBioCardTitle">Beneficiary Verification (PMJAY)</strong></span>
+                                    <span class="badge bg-primary-subtle text-primary-emphasis border border-primary-subtle" id="nhcxBioStageBadge">Preauth Stage</span>
+                                    <span class="badge bg-warning text-dark" id="nhcxBioStatusChip">Not verified: Consent Questionnaire stands in</span>
+                                </div>
+                                <div class="d-flex align-items-center gap-1">
+                                    <button type="button" class="btn btn-xs btn-outline-primary py-0 px-2 d-none" id="nhcxBtnBioRefreshToken" style="font-size:11.5px;"><i class="bi bi-arrow-clockwise me-1"></i>Refresh Token</button>
+                                </div>
+                            </div>
+                            <div class="card-body py-2 px-3 small">
+                                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                                    <div class="btn-group btn-group-sm" role="group" id="nhcxBioMethodGroup">
+                                        <button type="button" class="btn btn-primary nhcx-bio-method active" data-bio-method="fingerprint"><i class="bi bi-fingerprint me-1"></i>Fingerprint</button>
+                                        <button type="button" class="btn btn-outline-primary nhcx-bio-method" data-bio-method="iris"><i class="bi bi-eye me-1"></i>Iris</button>
+                                        <button type="button" class="btn btn-outline-primary nhcx-bio-method" data-bio-method="face"><i class="bi bi-person-bounding-box me-1"></i>Face</button>
+                                    </div>
+                                    <div class="d-flex flex-wrap gap-2">
+                                        <button type="button" class="btn btn-sm btn-primary" id="nhcxBtnBioStart"><i class="bi bi-shield-check me-1"></i>Authenticate Beneficiary</button>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary" id="nhcxBtnBioConsentToggle"><i class="bi bi-file-earmark-check me-1"></i>Upload Consent Fallback (<span id="nhcxBioConsentCodeLbl">100024</span>)</button>
+                                    </div>
+                                </div>
+
+                                <!-- Biometric Capture / Face Panel -->
+                                <div id="nhcxBioCapturePanel" class="d-none border rounded p-2 mb-2 bg-light">
+                                    <div id="nhcxBioRdPane">
+                                        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                                            <span class="fw-semibold text-dark" id="nhcxBioPromptTxt">Fingerprint: place finger on RD device</span>
+                                            <button type="button" class="btn btn-sm btn-outline-primary" id="nhcxBtnBioCaptureRd"><i class="bi bi-usb-symbol me-1"></i>Capture from RD Device (11100–11120)</button>
+                                        </div>
+                                        <textarea class="form-control form-control-sm font-monospace mb-2" id="nhcxBioPidXml" rows="2" placeholder="PID block XML from RD service (auto-filled on Capture, or paste when device is on another desk)..."></textarea>
+                                    </div>
+                                    <div id="nhcxBioFacePane" class="d-none">
+                                        <div class="row g-2 align-items-center mb-2">
+                                            <div class="col-md-7">
+                                                <div class="fw-semibold text-dark mb-1">Face Auth via ABHA App</div>
+                                                <div class="text-muted mb-2" id="nhcxBioFaceHint">Scan QR code in ABHA app, then enter 12-digit Aadhaar &amp; linked mobile to verify.</div>
+                                                <div class="row g-2">
+                                                    <div class="col-6"><input type="text" maxlength="12" class="form-control form-control-sm" id="nhcxBioFaceAadhaar" placeholder="12-digit Aadhaar"></div>
+                                                    <div class="col-6"><input type="text" maxlength="10" class="form-control form-control-sm" id="nhcxBioFaceMobile" placeholder="Aadhaar-linked Mobile"></div>
+                                                </div>
+                                            </div>
+                                            <div class="col-md-5 text-center" id="nhcxBioFaceQrBox">
+                                                <div class="border rounded bg-white p-2 text-muted small">QR appears on Authenticate</div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div class="d-flex justify-content-end gap-2">
+                                        <button type="button" class="btn btn-sm btn-outline-secondary" id="nhcxBtnBioCancel">Cancel</button>
+                                        <button type="button" class="btn btn-sm btn-success" id="nhcxBtnBioVerify"><i class="bi bi-check2-circle me-1"></i>Verify &amp; Save User Token</button>
+                                    </div>
+                                </div>
+
+                                <!-- Consent Fallback Upload Panel (100024 for Preauth, 100466 for Discharge) -->
+                                <div id="nhcxBioConsentPanel" class="d-none border border-warning-subtle rounded p-2 mb-2 bg-warning-subtle bg-opacity-10">
+                                    <div class="fw-semibold text-dark mb-1" id="nhcxBioConsentTitle">Aadhaar Exemption / Authentication Consent (Questionnaire 100024)</div>
+                                    <div class="text-muted mb-2">When biometric capture is not possible, upload the signed consent declaration (PDF/JPG/PNG, max 2 MB) to satisfy PMJAY PAYR-1256 / PAYR-1363.</div>
+                                    <div class="row g-2 align-items-center">
+                                        <div class="col-md-8"><input type="file" class="form-control form-control-sm" id="nhcxBioConsentFile" accept=".pdf,.jpg,.jpeg,.png"></div>
+                                        <div class="col-md-4"><button type="button" class="btn btn-sm btn-warning text-dark w-100 fw-semibold" id="nhcxBtnBioConsentUpload"><i class="bi bi-upload me-1"></i>Upload Signed Consent</button></div>
+                                    </div>
+                                </div>
+
+                                <div id="nhcxBioFeedback" class="alert d-none py-1 px-2 small mb-0"></div>
+                            </div>
+                        </div>
+
                         <!-- 1. Policy Information Card (Full Width) -->
                         <div class="card nhcx-section-card">
                             <div class="card-header d-flex justify-content-between align-items-center">
@@ -945,13 +1014,20 @@ $nhcxCsrfHash            = csrf_hash();
                                         <i class="bi bi-journal-medical me-1"></i>Admission Details [100020]
                                     </h6>
                                     <div class="row g-2">
-                                        <div class="col-md-6">
-                                            <label class="form-label small fw-semibold mb-1" for="nhcxQProvDiag">Provisional Diagnosis (ICD-10)</label>
+                                        <div class="col-md-4">
+                                            <label class="form-label small fw-semibold mb-1" for="nhcxQProvDiag">Diagnosis (ICD-10)</label>
                                             <div class="nhcx-ac-wrap">
                                                 <input type="text" class="form-control form-control-sm" id="nhcxQProvDiag" autocomplete="off" placeholder="Search ICD-10 / disease name...">
                                                 <div id="nhcxDiagAcResults" class="nhcx-ac-list d-none"></div>
                                             </div>
                                             <div id="nhcxDiagCodeSubtitle" class="small text-muted mt-1 d-none" style="font-size:11.5px;"></div>
+                                        </div>
+                                        <div class="col-md-2">
+                                            <label class="form-label small fw-semibold mb-1" for="nhcxDiagType">Diagnosis Type</label>
+                                            <select class="form-select form-select-sm" id="nhcxDiagType" title="SNOMED CT: Provisional (148006) or Final (89100005)">
+                                                <option value="provisional">Provisional (148006)</option>
+                                                <option value="final">Final (89100005)</option>
+                                            </select>
                                         </div>
                                         <div class="col-md-3">
                                             <label class="form-label small fw-semibold mb-1" for="nhcxQProposedLine">Proposed Line of Treatment</label>
@@ -1664,11 +1740,28 @@ $nhcxCsrfHash            = csrf_hash();
             return;
         }
 
+        // PMJAY Multi-Procedure Factor (1.0 costliest, 0.5 second, 0.25 remaining)
+        var isPmjayMulti = (state.schemeCode === 'PMJAY' && state.procedures.length > 1);
+        var factorByIdx = {};
+        if (isPmjayMulti) {
+            var ranked = state.procedures.map(function (item, idx) {
+                return { idx: idx, amt: parseFloat(item.amount) || 0 };
+            }).sort(function (a, b) { return b.amt - a.amt; });
+            for (var r = 0; r < ranked.length; r++) {
+                factorByIdx[ranked[r].idx] = (r === 0) ? 1.0 : (r === 1 ? 0.5 : 0.25);
+            }
+        }
+
         var html = '';
         for (var i = 0; i < state.procedures.length; i++) {
             var p = state.procedures[i];
+            var fac = isPmjayMulti ? (factorByIdx[i] || 0.25) : 1.0;
+            p.factor = fac;
             var isLockedProc = (state.mode === 'claim' && state.preauthLocked && Boolean(p._fromPreauth));
             var roAttr = isLockedProc ? ' readonly style="background-color:#f8fafc;color:#475569;"' : '';
+            var facPill = isPmjayMulti
+                ? '<div class="text-end mt-1"><span class="badge bg-info-subtle text-info-emphasis border border-info-subtle" style="font-size:10px;" title="PMJAY Multi-Procedure Factor">' + Math.round(fac * 100) + '% (×' + fac + ') = ₹' + ((parseFloat(p.amount) || 0) * fac).toLocaleString('en-IN', { maximumFractionDigits: 2 }) + '</span></div>'
+                : '';
             var actCell = isLockedProc
                 ? '<span class="badge bg-secondary-subtle text-secondary-emphasis border" title="Submitted in Pre-Auth (click Unlock above to edit)"><i class="bi bi-lock-fill me-1"></i>Pre-Auth</span>'
                 : '<button type="button" class="btn btn-sm btn-outline-danger py-0 px-1 nhcx-btn-rm-proc" title="Remove"><i class="bi bi-trash"></i></button>';
@@ -1677,7 +1770,7 @@ $nhcxCsrfHash            = csrf_hash();
                 + '<td><input type="text" class="form-control form-control-sm nhcx-proc-field" data-field="procedure" value="' + esc(p.procedure || '') + '" placeholder="Procedure name"' + roAttr + '></td>'
                 + '<td><input type="text" class="form-control form-control-sm nhcx-proc-field" data-field="speciality" value="' + esc(p.speciality || '') + '" placeholder="Speciality"' + roAttr + '></td>'
                 + '<td><input type="number" min="1" step="1" class="form-control form-control-sm nhcx-proc-field" data-field="days" value="' + esc(p.days !== undefined && p.days !== '' ? p.days : 1) + '"' + roAttr + '></td>'
-                + '<td><input type="number" min="0" step="0.01" class="form-control form-control-sm text-end nhcx-proc-field" data-field="amount" value="' + esc(p.amount !== undefined && p.amount !== '' ? p.amount : 0) + '"' + roAttr + '></td>'
+                + '<td><input type="number" min="0" step="0.01" class="form-control form-control-sm text-end nhcx-proc-field" data-field="amount" value="' + esc(p.amount !== undefined && p.amount !== '' ? p.amount : 0) + '"' + roAttr + '>' + facPill + '</td>'
                 + '<td class="text-center text-nowrap">' + actCell + '</td>'
                 + '</tr>';
         }
@@ -3192,6 +3285,24 @@ $nhcxCsrfHash            = csrf_hash();
         if (!document.getElementById('nhcxQBmi').value) recalcBmi();
 
         document.getElementById('nhcxQProvDiag').value = pick(ad, ['provisional_diagnosis'], '');
+        var diagTypeEl = document.getElementById('nhcxDiagType');
+        if (diagTypeEl) {
+            var savedDiagType = String(pickFrom(sources, ['diagnosis_type', 'clinical_flags.diagnosis_type', 'claim.diagnosis_type'], '')).toLowerCase();
+            diagTypeEl.value = (savedDiagType === 'final' || savedDiagType === 'provisional') ? savedDiagType : (state.mode === 'claim' ? 'final' : 'provisional');
+        }
+        // v1.9.2 No Back-Dated New Pre-Auth: set min=today when starting a fresh pre-auth
+        var admDateEl = document.getElementById('nhcxAdmissionDate');
+        if (admDateEl) {
+            var nowL = new Date();
+            var todayL = nowL.getFullYear() + '-' + String(nowL.getMonth() + 1).padStart(2, '0') + '-' + String(nowL.getDate()).padStart(2, '0');
+            var hasExistingPreRef = String(pickFrom(sources, ['payer_ref', 'preauth_ref', 'claim.preauth_ref'], '')).trim() !== '';
+            if (state.mode === 'preauth' && !hasExistingPreRef) {
+                admDateEl.setAttribute('min', todayL);
+            } else {
+                admDateEl.removeAttribute('min');
+            }
+        }
+        initPmjayBiometricCard();
         updateDiagCodeSubtitle();
         updateWizardNextStrip(snap);
         setSelectValueCaseInsensitive(document.getElementById('nhcxQProposedLine'), pick(ad, ['proposed_treatment'], ''));
@@ -3789,11 +3900,15 @@ $nhcxCsrfHash            = csrf_hash();
                     procedure: String(p.procedure || '').trim(),
                     speciality: String(p.speciality || '').trim(),
                     days: parseInt(p.days, 10) || 1,
-                    amount: parseFloat(p.amount) || 0
+                    amount: parseFloat(p.amount) || 0,
+                    factor: (p.factor !== undefined && p.factor !== null) ? Number(p.factor) : 1.0
                 };
             }),
             questionnaire: collectQuestionnaire(),
             provisional_diagnosis: (document.getElementById('nhcxQProvDiag') ? document.getElementById('nhcxQProvDiag').value.trim() : ''),
+            diagnosis_type: (document.getElementById('nhcxDiagType') ? document.getElementById('nhcxDiagType').value : 'provisional'),
+            diagnosis_type_code: (document.getElementById('nhcxDiagType') && document.getElementById('nhcxDiagType').value === 'final') ? '89100005' : '148006',
+            preauth_ref: String((state.snapshot && (state.snapshot.payer_ref || state.snapshot.preauth_ref || (state.snapshot.claim && state.snapshot.claim.preauth_ref))) || '').trim(),
             icd10_code: (function () {
                 var v = document.getElementById('nhcxQProvDiag') ? document.getElementById('nhcxQProvDiag').value.trim() : '';
                 var m = v.match(/\[([A-Z][0-9A-Z\.]{1,8})\]/i);
@@ -3926,7 +4041,14 @@ $nhcxCsrfHash            = csrf_hash();
 
         var admDate = (document.getElementById('nhcxAdmissionDate').value || '').trim();
         var admType = (document.getElementById('nhcxAdmissionType').value || '').trim();
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(admDate)) add('admission_date', 'Admission Date', 'Required');
+        var nowLAdm = new Date();
+        var todayLAdm = nowLAdm.getFullYear() + '-' + String(nowLAdm.getMonth() + 1).padStart(2, '0') + '-' + String(nowLAdm.getDate()).padStart(2, '0');
+        var hasExistingPre = Boolean(state.snapshot && (state.snapshot.payer_ref || state.snapshot.preauth_ref || (state.snapshot.claim && state.snapshot.claim.preauth_ref)));
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(admDate)) {
+            add('admission_date', 'Admission Date', 'Required');
+        } else if (state.mode === 'preauth' && !hasExistingPre && admDate < todayLAdm) {
+            add('admission_date', 'Admission Date', 'Cannot be before today (no back-dated Pre-Auth)');
+        }
         if (!admType) add('admission_type', 'Admission Type', 'Required');
 
         // Care Team (PAYR-1083)
@@ -5137,6 +5259,239 @@ $nhcxCsrfHash            = csrf_hash();
     if (btnCheckAuthReq) {
         btnCheckAuthReq.addEventListener('click', handleCheckAuthRequirements);
     }
+
+    // S18: PMJAY Beneficiary Verification / Proof of Presence + Consent Fallback (100024 / 100466)
+    var bioState = { method: 'fingerprint', attemptId: null };
+
+    function setBioFeedback(msg, tone) {
+        var el = document.getElementById('nhcxBioFeedback');
+        if (!el) return;
+        if (!msg) { el.className = 'alert d-none py-1 px-2 small mb-0'; el.textContent = ''; return; }
+        el.className = 'alert alert-' + (tone || 'info') + ' py-1 px-2 small mb-0';
+        el.textContent = msg;
+    }
+
+    function initPmjayBiometricCard() {
+        var card = document.getElementById('nhcxPmjayBiometricCard');
+        if (!card) return;
+        var isPmjay = (state.schemeCode === 'PMJAY');
+        card.classList.toggle('d-none', !isPmjay);
+        if (!isPmjay) return;
+
+        var stage = (state.mode === 'claim') ? 'discharge' : 'preauth';
+        var consentCode = (stage === 'discharge') ? '100466' : '100024';
+        var stageBadge = document.getElementById('nhcxBioStageBadge');
+        var titleEl = document.getElementById('nhcxBioCardTitle');
+        var consentLbl = document.getElementById('nhcxBioConsentCodeLbl');
+        var consentTitle = document.getElementById('nhcxBioConsentTitle');
+        if (stageBadge) stageBadge.textContent = (stage === 'discharge') ? 'Discharge Stage' : 'Preauth Stage';
+        if (titleEl) titleEl.textContent = (stage === 'discharge') ? 'Discharge Verification (PMJAY)' : 'Beneficiary Verification (PMJAY)';
+        if (consentLbl) consentLbl.textContent = consentCode;
+        if (consentTitle) consentTitle.textContent = (stage === 'discharge')
+            ? 'Discharge Authentication Consent (Questionnaire 100466)'
+            : 'Pre-Auth Authentication Consent (Questionnaire 100024)';
+
+        document.getElementById('nhcxBioCapturePanel').classList.add('d-none');
+        document.getElementById('nhcxBioConsentPanel').classList.add('d-none');
+        setBioFeedback('');
+
+        // Check live biometric token status from Bridge (non-fatal if Bridge A18 not yet deployed)
+        if (!state.caseId) return;
+        fetch(CASE_API_BASE + '/' + encodeURIComponent(state.caseId) + '/biometric/status?stage=' + stage, {
+            headers: { 'Accept': 'application/json' },
+            credentials: 'same-origin'
+        })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (data) {
+            if (!data || data.status === 'error') return;
+            var chip = document.getElementById('nhcxBioStatusChip');
+            var refBtn = document.getElementById('nhcxBtnBioRefreshToken');
+            var cur = data.current || data.data || data;
+            if (cur && (cur.token_live || cur.verified)) {
+                if (chip) {
+                    chip.className = 'badge bg-success';
+                    chip.textContent = 'Verified, token live' + (cur.method ? (' (' + cur.method + ')') : '');
+                }
+                if (refBtn) refBtn.classList.toggle('d-none', !cur.refreshable);
+            } else if (cur && cur.lapsed) {
+                if (chip) {
+                    chip.className = 'badge bg-warning text-dark';
+                    chip.textContent = 'Verified, token lapsed — re-authenticate';
+                }
+                if (refBtn) refBtn.classList.add('d-none');
+            }
+        }).catch(function () {});
+    }
+
+    (function bindPmjayBiometricUi() {
+        var methodGroup = document.getElementById('nhcxBioMethodGroup');
+        if (methodGroup) {
+            methodGroup.addEventListener('click', function (e) {
+                var b = e.target.closest('.nhcx-bio-method');
+                if (!b) return;
+                bioState.method = b.getAttribute('data-bio-method') || 'fingerprint';
+                methodGroup.querySelectorAll('.nhcx-bio-method').forEach(function (btn) {
+                    var act = btn === b;
+                    btn.classList.toggle('btn-primary', act);
+                    btn.classList.toggle('btn-outline-primary', !act);
+                    btn.classList.toggle('active', act);
+                });
+                var isFace = (bioState.method === 'face');
+                document.getElementById('nhcxBioRdPane').classList.toggle('d-none', isFace);
+                document.getElementById('nhcxBioFacePane').classList.toggle('d-none', !isFace);
+                var pt = document.getElementById('nhcxBioPromptTxt');
+                if (pt) pt.textContent = bioState.method === 'iris' ? 'Iris: hold eye to RD device' : 'Fingerprint: place finger on RD device';
+            });
+        }
+
+        var btnStart = document.getElementById('nhcxBtnBioStart');
+        if (btnStart) {
+            btnStart.addEventListener('click', async function () {
+                if (!state.caseId) return;
+                var panel = document.getElementById('nhcxBioCapturePanel');
+                if (panel) panel.classList.remove('d-none');
+                var isFace = (bioState.method === 'face');
+                document.getElementById('nhcxBioRdPane').classList.toggle('d-none', isFace);
+                document.getElementById('nhcxBioFacePane').classList.toggle('d-none', !isFace);
+                setBioFeedback('Initiating ' + bioState.method + ' authentication...', 'info');
+                try {
+                    var res = await apiRequest(CASE_API_BASE + '/' + encodeURIComponent(state.caseId) + '/biometric/init', {
+                        method: 'POST',
+                        json: {
+                            stage: (state.mode === 'claim') ? 'discharge' : 'preauth',
+                            method: bioState.method,
+                            abha_number: (document.getElementById('nhcxAbhaNumber').value || '').trim()
+                        }
+                    });
+                    bioState.attemptId = res.attempt_id || res.txn_id || (res.data && res.data.attempt_id) || null;
+                    if (isFace && (res.qr_url || res.qr_data)) {
+                        var qrBox = document.getElementById('nhcxBioFaceQrBox');
+                        if (qrBox) {
+                            qrBox.innerHTML = res.qr_url
+                                ? '<img src="' + esc(res.qr_url) + '" alt="ABHA Face QR" style="max-width:140px;" class="border rounded p-1 bg-white">'
+                                : '<code class="small">' + esc(res.qr_data) + '</code>';
+                        }
+                    }
+                    setBioFeedback(res.message || 'Ready for capture. Complete biometric scan and click Verify.', 'success');
+                } catch (err) {
+                    setBioFeedback((err && err.message) ? err.message : 'Biometric init endpoint not ready on Bridge yet — you can use Consent Fallback below.', 'warning');
+                }
+            });
+        }
+
+        var btnCaptureRd = document.getElementById('nhcxBtnBioCaptureRd');
+        if (btnCaptureRd) {
+            btnCaptureRd.addEventListener('click', async function () {
+                var pidBox = document.getElementById('nhcxBioPidXml');
+                setBioFeedback('Scanning local RD Service (ports 11100–11120)...', 'info');
+                var pidOpts = '<PidOptions ver="1.0"><Opts fCount="' + (bioState.method === 'iris' ? '0' : '1') + '" iCount="' + (bioState.method === 'iris' ? '1' : '0') + '" fType="2" format="0" pidVer="2.0" timeout="15000" env="P" /></PidOptions>';
+                for (var port = 11100; port <= 11120; port++) {
+                    try {
+                        var resp = await fetch('http://127.0.0.1:' + port + '/rd/capture', {
+                            method: 'CAPTURE',
+                            headers: { 'Content-Type': 'text/xml; charset=utf-8' },
+                            body: pidOpts
+                        });
+                        if (resp && resp.ok) {
+                            var xml = await resp.text();
+                            if (xml && xml.indexOf('<PidData') !== -1) {
+                                if (pidBox) pidBox.value = xml;
+                                setBioFeedback('PID block captured from RD service on port ' + port + '. Click Verify.', 'success');
+                                return;
+                            }
+                        }
+                    } catch (_e) {}
+                }
+                setBioFeedback('No RD service answered on this machine (ports 11100 to 11120); paste the PID block from the device or use Consent Fallback.', 'warning');
+            });
+        }
+
+        var btnVerify = document.getElementById('nhcxBtnBioVerify');
+        if (btnVerify) {
+            btnVerify.addEventListener('click', async function () {
+                if (!state.caseId) return;
+                var stage = (state.mode === 'claim') ? 'discharge' : 'preauth';
+                var body = { stage: stage, method: bioState.method, attempt_id: bioState.attemptId };
+                if (bioState.method === 'face') {
+                    var aad = (document.getElementById('nhcxBioFaceAadhaar').value || '').replace(/\D+/g, '');
+                    var mob = (document.getElementById('nhcxBioFaceMobile').value || '').replace(/\D+/g, '');
+                    if (aad.length !== 12) { setBioFeedback('An Aadhaar number has 12 digits.', 'danger'); return; }
+                    body.aadhaar_number = aad;
+                    body.mobile = mob;
+                } else {
+                    var pid = (document.getElementById('nhcxBioPidXml').value || '').trim();
+                    if (!pid) { setBioFeedback('Capture the ' + bioState.method + ' on the device and send its PID block.', 'warning'); return; }
+                    body.pid_block = pid;
+                }
+                btnVerify.disabled = true;
+                try {
+                    var res = await apiRequest(CASE_API_BASE + '/' + encodeURIComponent(state.caseId) + '/biometric/verify', {
+                        method: 'POST',
+                        json: body
+                    });
+                    setBioFeedback(res.message || 'Beneficiary verified! 30-minute user token saved.', 'success');
+                    initPmjayBiometricCard();
+                } catch (err) {
+                    setBioFeedback((err && err.message) ? err.message : 'Biometric verification failed.', 'danger');
+                } finally {
+                    btnVerify.disabled = false;
+                }
+            });
+        }
+
+        var btnCancel = document.getElementById('nhcxBtnBioCancel');
+        if (btnCancel) {
+            btnCancel.addEventListener('click', function () {
+                document.getElementById('nhcxBioCapturePanel').classList.add('d-none');
+                setBioFeedback('');
+            });
+        }
+
+        var btnConsentToggle = document.getElementById('nhcxBtnBioConsentToggle');
+        if (btnConsentToggle) {
+            btnConsentToggle.addEventListener('click', function () {
+                document.getElementById('nhcxBioConsentPanel').classList.toggle('d-none');
+            });
+        }
+
+        var btnConsentUp = document.getElementById('nhcxBtnBioConsentUpload');
+        if (btnConsentUp) {
+            btnConsentUp.addEventListener('click', async function () {
+                var fileEl = document.getElementById('nhcxBioConsentFile');
+                if (!fileEl || !fileEl.files || !fileEl.files[0]) {
+                    setBioFeedback('Please select the signed consent file (PDF/JPG/PNG, max 2 MB).', 'warning');
+                    return;
+                }
+                var f = fileEl.files[0];
+                if (f.size > 2097152) { setBioFeedback('Consent file exceeds 2 MB limit.', 'danger'); return; }
+                var stage = (state.mode === 'claim') ? 'claim' : 'preauth';
+                var qCode = (stage === 'claim') ? '100466' : '100024';
+                var fd = new FormData();
+                fd.append('file', f);
+                fd.append('doc_code', 'CONSENT_FORM');
+                fd.append('doc_title', 'PMJAY Authentication Consent (' + qCode + ')');
+                fd.append('doc_label', 'PMJAY Authentication Consent (' + qCode + ')');
+                fd.append('stage', stage);
+                btnConsentUp.disabled = true;
+                try {
+                    var res = await apiRequest(CASE_API_BASE + '/' + encodeURIComponent(state.caseId) + '/documents/upload', {
+                        method: 'POST',
+                        body: fd
+                    });
+                    if (Array.isArray(res.documents)) { state.documents = res.documents; renderDocumentsTable(); }
+                    else if (res.document) { state.documents.push(res.document); renderDocumentsTable(); }
+                    var chip = document.getElementById('nhcxBioStatusChip');
+                    if (chip) { chip.className = 'badge bg-success'; chip.textContent = 'Signed Consent (' + qCode + ') Attached'; }
+                    setBioFeedback('Signed PMJAY Consent (' + qCode + ') uploaded and attached to case.', 'success');
+                    fileEl.value = '';
+                } catch (err) {
+                    setBioFeedback((err && err.message) ? err.message : 'Unable to upload consent file.', 'danger');
+                } finally {
+                    btnConsentUp.disabled = false;
+                }
+            });
+        }
+    })();
 
     // ---- Public Entrypoint ----
     window.openNhcxWizard = async function (caseId, mode, rowFallback) {
