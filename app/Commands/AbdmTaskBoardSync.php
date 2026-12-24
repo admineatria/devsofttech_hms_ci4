@@ -21,17 +21,19 @@ class AbdmTaskBoardSync extends BaseCommand
 
     public function run(array $params)
     {
-        $limit = (int) (CLI::getOption('limit') ?? 20);
+        @ini_set('memory_limit', '512M');
+
+        $limit = (int) ($this->getCliOptionValue($params, 'limit') ?? 20);
         if ($limit <= 0) {
             $limit = 20;
         }
 
-        $type = strtolower(trim((string) (CLI::getOption('type') ?? 'all')));
+        $type = strtolower(trim((string) ($this->getCliOptionValue($params, 'type') ?? 'all')));
         if (! in_array($type, ['all', 'opd', 'tasks'], true)) {
             $type = 'all';
         }
 
-        $dryRun = CLI::getOption('dry-run') !== null;
+        $dryRun = CLI::getOption('dry-run') !== null || in_array('--dry-run', $params, true);
 
         CLI::write('========================================================', 'cyan');
         CLI::write(' ABDM Work Task Board - Automated Care Context Sync' . ($dryRun ? ' (DRY RUN)' : ''), 'yellow');
@@ -100,5 +102,26 @@ class AbdmTaskBoardSync extends BaseCommand
 
         CLI::newLine();
         CLI::write('ABDM Task Board sync run completed.', 'cyan');
+    }
+
+    private function getCliOptionValue(array $params, string $name): ?string
+    {
+        $val = CLI::getOption($name);
+        if ($val !== null && $val !== true && $val !== '') {
+            return (string) $val;
+        }
+        $keyPrefix = $name . '=';
+        foreach (CLI::getOptions() as $optKey => $optVal) {
+            if (is_string($optKey) && str_starts_with($optKey, $keyPrefix)) {
+                return substr($optKey, strlen($keyPrefix));
+            }
+        }
+        $prefix = '--' . $name . '=';
+        foreach ($params as $p) {
+            if (is_string($p) && str_starts_with($p, $prefix)) {
+                return substr($p, strlen($prefix));
+            }
+        }
+        return null;
     }
 }

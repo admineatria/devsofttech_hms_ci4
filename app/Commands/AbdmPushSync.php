@@ -24,17 +24,19 @@ class AbdmPushSync extends BaseCommand
 
     public function run(array $params)
     {
-        $limit = (int) (CLI::getOption('limit') ?? 20);
+        @ini_set('memory_limit', '512M');
+
+        $limit = (int) ($this->getCliOptionValue($params, 'limit') ?? 20);
         if ($limit <= 0) {
             $limit = 20;
         }
 
-        $worker = trim((string) (CLI::getOption('worker') ?? 'spark-abdm-push-sync'));
+        $worker = trim((string) ($this->getCliOptionValue($params, 'worker') ?? 'spark-abdm-push-sync'));
         if ($worker === '') {
             $worker = 'spark-abdm-push-sync';
         }
 
-        $taskboardOnly = CLI::getOption('taskboard-only') !== null;
+        $taskboardOnly = CLI::getOption('taskboard-only') !== null || in_array('--taskboard-only', $params, true);
 
         if (! $taskboardOnly) {
             $service = new AbdmSyncWorkerService();
@@ -83,6 +85,7 @@ class AbdmPushSync extends BaseCommand
         }
 
         $rows = $db->table('health_records')
+            ->select('id, patient_id, abha_id, hi_type, entity_type, entity_id, care_context_reference, push_status, created_at, updated_at')
             ->whereNotIn('push_status', ['pushed', 'linked', 'local_only', 'failed'])
             ->where('care_context_reference !=', '')
             ->where('abha_id !=', '')
@@ -141,7 +144,14 @@ class AbdmPushSync extends BaseCommand
                 }
             }
 
-            $bundle = $this->resolveFhirBundle($row);
+            // Lazy-load heavy bundle payload one row at a time to prevent CLI memory exhaustion
+            $payloadRow = $db->table('health_records')
+                ->select('record_data, fhir_bundle_enc')
+                ->where('id', (int) $row['id'])
+                ->get(1)
+                ->getRowArray() ?? [];
+            $bundle = $this->resolveFhirBundle($payloadRow);
+            unset($payloadRow);
             if ($bundle === null) {
                 $db->table('health_records')->where('id', (int) $row['id'])->update(['push_status' => 'local_only']);
                 CLI::write('  Record #' . $row['id'] . ' (' . ($row['hi_type'] ?? '') . ') - marked local_only (no valid FHIR bundle)', 'yellow');
@@ -276,5 +286,26 @@ class AbdmPushSync extends BaseCommand
         }
 
         return $out;
+    }
+
+    private function getCliOptionValue(array $params, string $name): ?string
+    {
+        $val = CLI::getOption($name);
+        if ($val !== null && $val !== true && $val !== '') {
+            return (string) $val;
+        }
+        $keyPrefix = $name . '=';
+        foreach (CLI::getOptions() as $optKey => $optVal) {
+            if (is_string($optKey) && str_starts_with($optKey, $keyPrefix)) {
+                return substr($optKey, strlen($keyPrefix));
+            }
+        }
+        $prefix = '--' . $name . '=';
+        foreach ($params as $p) {
+            if (is_string($p) && str_starts_with($p, $prefix)) {
+                return substr($p, strlen($prefix));
+            }
+        }
+        return null;
     }
 }

@@ -120,11 +120,11 @@ class AbdmTaskBoardSyncService
 
         $opdIds = array_values(array_unique(array_map(static fn ($r) => (int) ($r['opd_id'] ?? 0), $validRows)));
 
-        // 2. Fetch latest FHIR documents for these OPD records (both OPConsultRecord and PrescriptionRecord)
+        // 2. Fetch latest FHIR document metadata (lazy-load bundle_json per record to avoid OOM)
         $docsByOpd = [];
         if (! empty($opdIds) && $this->db->tableExists('opd_fhir_documents')) {
             $docRows = $this->db->table('opd_fhir_documents')
-                ->select('id, opd_id, opd_session_id, bundle_type, bundle_json, generated_at, updated_at, created_at')
+                ->select('id, opd_id, opd_session_id, bundle_type, generated_at, updated_at, created_at')
                 ->whereIn('opd_id', $opdIds)
                 ->whereIn('bundle_type', ['OPConsultRecord', 'MedicationRequestBundle', 'PrescriptionRecord'])
                 ->orderBy('id', 'DESC')
@@ -439,7 +439,19 @@ class AbdmTaskBoardSyncService
             return ['ok' => 0, 'error' => 'No valid ABHA found for patient #' . $patientId];
         }
 
-        $bundleJson = (string) ($docRow['bundle_json'] ?? '{}');
+        $bundleJson = (string) ($docRow['bundle_json'] ?? '');
+        if ($bundleJson === '' && ! empty($docRow['id']) && $this->db->tableExists('opd_fhir_documents')) {
+            $fullDoc = $this->db->table('opd_fhir_documents')
+                ->select('bundle_json')
+                ->where('id', (int) $docRow['id'])
+                ->get(1)
+                ->getRowArray();
+            $bundleJson = (string) ($fullDoc['bundle_json'] ?? '{}');
+            unset($fullDoc);
+        }
+        if ($bundleJson === '') {
+            $bundleJson = '{}';
+        }
         $bundle = json_decode($bundleJson, true);
         if (! is_array($bundle)) {
             $bundle = ['raw' => $bundleJson];
@@ -1194,6 +1206,10 @@ class AbdmTaskBoardSyncService
 
         try {
             $result = $this->connector->pushRecord($pushData);
+            unset($pushData['bundle'], $pushData['fhir_bundle'], $pushData['record_data']);
+            if (function_exists('gc_collect_cycles')) {
+                gc_collect_cycles();
+            }
             $ok = (int) ($result['ok'] ?? 0);
             $httpCode = (int) ($result['http_code'] ?? 0);
             $statusVal = strtolower((string) ($result['status'] ?? ''));

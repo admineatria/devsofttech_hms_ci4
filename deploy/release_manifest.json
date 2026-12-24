@@ -1,7 +1,7 @@
 {
-  "version": "26.12.24.01",
-  "released_at": "2026-12-24 16:04:00",
-  "summary": "ABDM Cron Fix: 24h IPD Discharge & IPD Billing Auto-Linking, Instant FHIR Staging & ABHA Address Guard",
+  "version": "26.12.24.02",
+  "released_at": "2026-12-24 16:18:00",
+  "summary": "ABDM Cron Memory Optimization (512M CLI + Lazy FHIR Bundle Loading) & CLI Option Parsing Fix",
   "highlights": [
     "IPD Discharge Summary & IPD Billing Invoice FHIR records are now staged immediately upon IPD Billing Discharge (ipd_status = 1) and refreshed automatically on every IPD bill/payment/charge update — ready for immediate manual Link Care Context on the ABDM Task Board",
     "Enforced a 24-hour cooling window (Config\\AbdmConnector::$autoLinkDelayDischargeHours = 24) in both abdm:taskboard-sync and abdm:push-sync so cron auto-links IPD Discharge & IPD Billing records only 24 hours after billing discharge or the last bill edit",
