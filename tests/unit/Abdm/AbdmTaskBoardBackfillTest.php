@@ -249,5 +249,94 @@ final class AbdmTaskBoardBackfillTest extends CIUnitTestCase
             $db->table('patient_master')->where('id', $testPatientId)->delete();
         }
     }
+
+    public function testBackfillHealthDocumentTasksHandlesLegacyPatientDocWithoutCreatedAt(): void
+    {
+        $db = \Config\Database::connect();
+        $db->query("DROP TABLE IF EXISTS " . $db->prefixTable('patient_doc'));
+        $db->query("DROP TABLE IF EXISTS " . $db->prefixTable('abdm_work_tasks'));
+        $db->query("CREATE TABLE IF NOT EXISTS " . $db->prefixTable('patient_master') . " (
+            id INTEGER PRIMARY KEY,
+            p_code TEXT,
+            p_fname TEXT,
+            dob TEXT,
+            age TEXT,
+            gender INTEGER,
+            abha_id TEXT,
+            abha_address TEXT,
+            abha_no TEXT,
+            mphone1 TEXT
+        )");
+        $db->query("CREATE TABLE " . $db->prefixTable('patient_doc') . " (
+            id INTEGER PRIMARY KEY,
+            p_id INTEGER,
+            date_issue TEXT
+        )");
+        $db->query("CREATE TABLE " . $db->prefixTable('abdm_work_tasks') . " (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            task_code TEXT,
+            task_type TEXT,
+            source_module TEXT,
+            entity_type TEXT,
+            entity_id TEXT,
+            patient_id INTEGER,
+            patient_name TEXT,
+            abha_id TEXT,
+            action_mode TEXT,
+            payload_json TEXT,
+            status TEXT,
+            priority TEXT,
+            last_action_result TEXT,
+            created_at TEXT,
+            updated_at TEXT,
+            completed_at TEXT
+        )");
+        $db->resetDataCache();
+
+        $testPatientId = 998878;
+        $db->table('patient_master')->where('id', $testPatientId)->delete();
+        $db->table('patient_master')->insert([
+            'id'           => $testPatientId,
+            'p_code'       => 'P-TEST-998878',
+            'p_fname'      => 'Legacy Doc Patient',
+            'abha_id'      => '91747451787145',
+            'abha_address' => 'legacydoc@abdm',
+        ]);
+        $db->table('patient_doc')->insert([
+            'id'         => 501,
+            'p_id'       => $testPatientId,
+            'date_issue' => date('Y-m-d'),
+        ]);
+
+        try {
+            $controller = (new ReflectionClass(AbdmTaskBoard::class))->newInstanceWithoutConstructor();
+            $dbProp = new ReflectionProperty(AbdmTaskBoard::class, 'db');
+            $dbProp->setAccessible(true);
+            $dbProp->setValue($controller, $db);
+
+            $taskServiceProp = new ReflectionProperty(AbdmTaskBoard::class, 'taskService');
+            $taskServiceProp->setAccessible(true);
+            $taskServiceProp->setValue($controller, new \App\Libraries\AbdmWorkTaskService());
+
+            $method = new ReflectionMethod(AbdmTaskBoard::class, 'backfillHealthDocumentTasks');
+            $method->setAccessible(true);
+            $method->invoke($controller);
+
+            $task = $db->table('abdm_work_tasks')
+                ->where('task_type', 'health_document_publish')
+                ->where('entity_type', 'doctor_document')
+                ->where('entity_id', '501')
+                ->get(1)
+                ->getRowArray();
+
+            $this->assertNotEmpty($task, 'Expected health_document_publish task to be created for legacy patient_doc without created_at');
+            $this->assertSame($testPatientId, (int) $task['patient_id']);
+        } finally {
+            $db->table('patient_master')->where('id', $testPatientId)->delete();
+            $db->query("DROP TABLE IF EXISTS " . $db->prefixTable('patient_doc'));
+            $db->query("DROP TABLE IF EXISTS " . $db->prefixTable('abdm_work_tasks'));
+            $db->resetDataCache();
+        }
+    }
 }
 

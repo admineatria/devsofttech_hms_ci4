@@ -1,10 +1,10 @@
 {
-  "version": "26.12.25.04",
-  "released_at": "2026-12-25 13:12:00",
-  "summary": "OPD Invoice PDF Payment Breakdown (Cash/Bank Split, Payment IDs & Transaction Ref)",
+  "version": "26.12.25.05",
+  "released_at": "2026-12-25 19:37:00",
+  "summary": "Fix ABDM Task Board HTTP 500 DatabaseException on legacy client schemas",
   "highlights": [
-    "Added a Payment / Transaction Details table to OPD Invoice PDF and HTML print views showing every Payment ID, Date & Time, Payment Mode (including Bank/UPI source), Transaction/Ref ID, Type, and Amount",
-    "Displayed Payment Breakdown summary (e.g. Cash Rs. 500.00 | Bank/Online Rs. 400.00), Total Paid, Balance Due (for partial payments), and all Payment IDs in the invoice header"
+    "Guarded optional patient_doc.created_at and file_upload_data columns in ABDM Task Board health document backfill to prevent HTTP 500 DatabaseException on upgraded legacy HMS databases",
+    "Added dynamic column checks across ABDM Task Board queries (invoices, wellness, OPD consults, health_records, record_links) and isolated backfill errors with logging"
   ],
   "run_migrations": false,
   "clear_cache": true

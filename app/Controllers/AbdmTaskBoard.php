@@ -18,11 +18,11 @@ class AbdmTaskBoard extends BaseController
 
     public function index()
     {
-        $this->backfillPatientAbhaTasks();
-        $this->backfillLabRadiologyTasks();
-        $this->backfillImmunizationTasks();
-        $this->backfillHealthDocumentTasks();
-        $this->backfillWellnessTasks();
+        $this->runSafeBackfill('patient_abha', fn () => $this->backfillPatientAbhaTasks());
+        $this->runSafeBackfill('lab_radiology', fn () => $this->backfillLabRadiologyTasks());
+        $this->runSafeBackfill('immunization', fn () => $this->backfillImmunizationTasks());
+        $this->runSafeBackfill('health_document', fn () => $this->backfillHealthDocumentTasks());
+        $this->runSafeBackfill('wellness', fn () => $this->backfillWellnessTasks());
 
         $taskStatus = strtolower(trim((string) ($this->request->getGet('task_status') ?? 'all')));
         if (! in_array($taskStatus, ['all', 'open', 'completed', 'failed'], true)) {
@@ -63,11 +63,11 @@ class AbdmTaskBoard extends BaseController
 
     public function list()
     {
-        $this->backfillPatientAbhaTasks();
-        $this->backfillLabRadiologyTasks();
-        $this->backfillImmunizationTasks();
-        $this->backfillHealthDocumentTasks();
-        $this->backfillWellnessTasks();
+        $this->runSafeBackfill('patient_abha', fn () => $this->backfillPatientAbhaTasks());
+        $this->runSafeBackfill('lab_radiology', fn () => $this->backfillLabRadiologyTasks());
+        $this->runSafeBackfill('immunization', fn () => $this->backfillImmunizationTasks());
+        $this->runSafeBackfill('health_document', fn () => $this->backfillHealthDocumentTasks());
+        $this->runSafeBackfill('wellness', fn () => $this->backfillWellnessTasks());
 
         $taskStatus = strtolower(trim((string) ($this->request->getGet('task_status') ?? 'all')));
         if (! in_array($taskStatus, ['all', 'open', 'completed', 'failed'], true)) {
@@ -207,6 +207,11 @@ class AbdmTaskBoard extends BaseController
         // 2. Lookup health_records by entity_id with strict entity_type / patient_id scoping
         $latestHr = [];
         if ($db->tableExists('health_records')) {
+            $hrFields = $db->getFieldNames('health_records') ?? [];
+            $hrCols = array_values(array_intersect(
+                ['id', 'patient_id', 'entity_type', 'hi_type', 'entity_id', 'push_status', 'care_context_reference', 'linked_at', 'abdm_txn_id'],
+                $hrFields
+            ));
             $entityIds = [];
             foreach ($tasks as $task) {
                 $entityId = trim((string) ($task['entity_id'] ?? ''));
@@ -216,9 +221,9 @@ class AbdmTaskBoard extends BaseController
             }
             $entityIds = array_values(array_filter(array_unique($entityIds)));
 
-            if ($entityIds !== []) {
+            if ($entityIds !== [] && in_array('entity_id', $hrCols, true)) {
                 $rows = $db->table('health_records')
-                    ->select('id, patient_id, entity_type, hi_type, entity_id, push_status, care_context_reference, linked_at, abdm_txn_id')
+                    ->select(implode(', ', $hrCols))
                     ->whereIn('entity_id', $entityIds)
                     ->orderBy('id', 'DESC')
                     ->get()
@@ -936,6 +941,18 @@ class AbdmTaskBoard extends BaseController
         return $out;
     }
 
+    private function runSafeBackfill(string $label, callable $fn): void
+    {
+        try {
+            $fn();
+        } catch (\Throwable $e) {
+            log_message('error', 'AbdmTaskBoard backfill [{label}] skipped due to error: {msg}', [
+                'label' => $label,
+                'msg'   => $e->getMessage(),
+            ]);
+        }
+    }
+
     private function resolveExistingColumn(array $fields, array $candidates): ?string
     {
         foreach ($candidates as $candidate) {
@@ -953,72 +970,130 @@ class AbdmTaskBoard extends BaseController
     private function getInvoiceRows(): array
     {
         $rows = [];
+        $hasPatientMaster = $this->db->tableExists('patient_master');
+        $pFields = $hasPatientMaster ? ($this->db->getFieldNames('patient_master') ?? []) : [];
+        $pCodeExpr = ($hasPatientMaster && in_array('p_code', $pFields, true)) ? "COALESCE(p.p_code, '')" : "''";
+        $pNameExpr = ($hasPatientMaster && in_array('p_fname', $pFields, true)) ? 'p.p_fname' : "''";
+        $pAbhaAddrCol = $hasPatientMaster ? $this->resolveExistingColumn($pFields, ['abha_address']) : null;
+        $pAbhaIdCol = $hasPatientMaster ? $this->resolveExistingColumn($pFields, ['abha_id', 'abha_no', 'abha']) : null;
+        $pAbhaAddrExpr = $pAbhaAddrCol !== null ? "COALESCE(p.{$pAbhaAddrCol}, '')" : "''";
+        $pAbhaIdExpr = $pAbhaIdCol !== null ? "COALESCE(p.{$pAbhaIdCol}, '')" : "''";
+        $pAbhaCombinedExpr = ($pAbhaAddrCol !== null && $pAbhaIdCol !== null)
+            ? "COALESCE(NULLIF(p.{$pAbhaAddrCol}, ''), NULLIF(p.{$pAbhaIdCol}, ''), '')"
+            : ($pAbhaAddrCol !== null ? "COALESCE(p.{$pAbhaAddrCol}, '')" : ($pAbhaIdCol !== null ? "COALESCE(p.{$pAbhaIdCol}, '')" : "''"));
 
         if ($this->db->tableExists('opd_master')) {
-            $builder = $this->db->table('opd_master o')
-                ->select("o.opd_id AS bill_id, o.opd_code AS bill_code, o.p_id AS patient_id, COALESCE(NULLIF(o.P_name, ''), p.p_fname, '') AS patient_name, o.apointment_date AS bill_date, o.opd_fee_amount AS amount, COALESCE(p.p_code, '') AS p_code, COALESCE(p.abha_address, '') AS patient_abha_address, COALESCE(p.abha_id, '') AS patient_abha_number, COALESCE(NULLIF(p.abha_address, ''), NULLIF(p.abha_id, ''), '') AS abha_id", false);
-            if ($this->db->tableExists('patient_master')) {
-                $builder->join('patient_master p', 'p.id = o.p_id', 'left');
-            }
-            foreach ($builder
-                ->orderBy('o.opd_id', 'DESC')
-                ->limit(100)
-                ->get()
-                ->getResultArray() as $row) {
-                $rows[] = array_merge($row, ['source' => 'OPD', 'source_key' => 'opd_invoice']);
+            $oFields = $this->db->getFieldNames('opd_master') ?? [];
+            $oIdCol = $this->resolveExistingColumn($oFields, ['opd_id']);
+            $oPidCol = $this->resolveExistingColumn($oFields, ['p_id', 'patient_id']);
+            if ($oIdCol !== null && $oPidCol !== null) {
+                $oCodeExpr = in_array('opd_code', $oFields, true) ? 'o.opd_code' : "''";
+                $oNameCol = $this->resolveExistingColumn($oFields, ['P_name', 'p_name', 'patient_name']);
+                $oNameExpr = $oNameCol !== null ? "COALESCE(NULLIF(o.{$oNameCol}, ''), {$pNameExpr}, '')" : "COALESCE({$pNameExpr}, '')";
+                $oDateCol = $this->resolveExistingColumn($oFields, ['apointment_date', 'appointment_date', 'created_at', 'entry_date']);
+                $oDateExpr = $oDateCol !== null ? "o.{$oDateCol}" : "''";
+                $oAmtCol = $this->resolveExistingColumn($oFields, ['opd_fee_amount', 'net_amount', 'total_amount']);
+                $oAmtExpr = $oAmtCol !== null ? "o.{$oAmtCol}" : '0';
+
+                $builder = $this->db->table('opd_master o')
+                    ->select("o.{$oIdCol} AS bill_id, {$oCodeExpr} AS bill_code, o.{$oPidCol} AS patient_id, {$oNameExpr} AS patient_name, {$oDateExpr} AS bill_date, {$oAmtExpr} AS amount, {$pCodeExpr} AS p_code, {$pAbhaAddrExpr} AS patient_abha_address, {$pAbhaIdExpr} AS patient_abha_number, {$pAbhaCombinedExpr} AS abha_id", false);
+                if ($hasPatientMaster) {
+                    $builder->join('patient_master p', "p.id = o.{$oPidCol}", 'left');
+                }
+                foreach ($builder
+                    ->orderBy('o.' . $oIdCol, 'DESC')
+                    ->limit(100)
+                    ->get()
+                    ->getResultArray() as $row) {
+                    $rows[] = array_merge($row, ['source' => 'OPD', 'source_key' => 'opd_invoice']);
+                }
             }
         }
 
         if ($this->db->tableExists('invoice_master')) {
-            $builder = $this->db->table('invoice_master i')
-                ->select("i.id AS bill_id, i.invoice_code AS bill_code, i.attach_id AS patient_id, COALESCE(NULLIF(i.inv_name, ''), p.p_fname, '') AS patient_name, i.inv_date AS bill_date, i.net_amount AS amount, COALESCE(p.p_code, '') AS p_code, COALESCE(p.abha_address, '') AS patient_abha_address, COALESCE(p.abha_id, '') AS patient_abha_number, COALESCE(NULLIF(p.abha_address, ''), NULLIF(p.abha_id, ''), '') AS abha_id", false);
-            if ($this->db->tableExists('patient_master')) {
-                $builder->join('patient_master p', 'p.id = i.attach_id AND i.attach_type = 0', 'left');
-            }
-            foreach ($builder
-                ->orderBy('i.id', 'DESC')
-                ->limit(100)
-                ->get()
-                ->getResultArray() as $row) {
-                $rows[] = array_merge($row, ['source' => 'Charges', 'source_key' => 'charges_invoice']);
+            $invFields = $this->db->getFieldNames('invoice_master') ?? [];
+            $iPidCol = $this->resolveExistingColumn($invFields, ['attach_id', 'p_id', 'patient_id']);
+            if (in_array('id', $invFields, true) && $iPidCol !== null) {
+                $iCodeExpr = in_array('invoice_code', $invFields, true) ? 'i.invoice_code' : "''";
+                $iNameCol = $this->resolveExistingColumn($invFields, ['inv_name', 'p_name', 'patient_name']);
+                $iNameExpr = $iNameCol !== null ? "COALESCE(NULLIF(i.{$iNameCol}, ''), {$pNameExpr}, '')" : "COALESCE({$pNameExpr}, '')";
+                $iDateCol = $this->resolveExistingColumn($invFields, ['inv_date', 'insert_datetime', 'created_at']);
+                $iDateExpr = $iDateCol !== null ? "i.{$iDateCol}" : "''";
+                $iAmtCol = $this->resolveExistingColumn($invFields, ['net_amount', 'total_amount']);
+                $iAmtExpr = $iAmtCol !== null ? "i.{$iAmtCol}" : '0';
+
+                $builder = $this->db->table('invoice_master i')
+                    ->select("i.id AS bill_id, {$iCodeExpr} AS bill_code, i.{$iPidCol} AS patient_id, {$iNameExpr} AS patient_name, {$iDateExpr} AS bill_date, {$iAmtExpr} AS amount, {$pCodeExpr} AS p_code, {$pAbhaAddrExpr} AS patient_abha_address, {$pAbhaIdExpr} AS patient_abha_number, {$pAbhaCombinedExpr} AS abha_id", false);
+                if ($hasPatientMaster) {
+                    $joinCond = in_array('attach_type', $invFields, true)
+                        ? "p.id = i.{$iPidCol} AND i.attach_type = 0"
+                        : "p.id = i.{$iPidCol}";
+                    $builder->join('patient_master p', $joinCond, 'left');
+                }
+                foreach ($builder
+                    ->orderBy('i.id', 'DESC')
+                    ->limit(100)
+                    ->get()
+                    ->getResultArray() as $row) {
+                    $rows[] = array_merge($row, ['source' => 'Charges', 'source_key' => 'charges_invoice']);
+                }
             }
         }
 
         if ($this->db->tableExists('ipd_master')) {
-            $builder = $this->db->table('ipd_master i')
-                ->select("i.id AS bill_id, i.ipd_code AS bill_code, i.p_id AS patient_id, COALESCE(NULLIF(NULLIF(TRIM(i.P_name), ''), '0'), NULLIF(TRIM(p.p_fname), ''), '') AS patient_name, COALESCE(i.discharge_date, i.register_date) AS bill_date, i.net_amount AS amount, COALESCE(p.p_code, '') AS p_code, COALESCE(p.abha_address, '') AS patient_abha_address, COALESCE(p.abha_id, '') AS patient_abha_number, COALESCE(NULLIF(p.abha_address, ''), NULLIF(p.abha_id, ''), '') AS abha_id", false);
-            if ($this->db->tableExists('patient_master')) {
-                $builder->join('patient_master p', 'p.id = i.p_id', 'left');
-            }
-            foreach ($builder
-                ->orderBy('i.id', 'DESC')
-                ->limit(100)
-                ->get()
-                ->getResultArray() as $row) {
-                $rows[] = array_merge($row, ['source' => 'IPD Billing', 'source_key' => 'ipd_invoice']);
+            $ipdFields = $this->db->getFieldNames('ipd_master') ?? [];
+            $ipdPidCol = $this->resolveExistingColumn($ipdFields, ['p_id', 'patient_id']);
+            if (in_array('id', $ipdFields, true) && $ipdPidCol !== null) {
+                $ipdCodeExpr = in_array('ipd_code', $ipdFields, true) ? 'i.ipd_code' : "''";
+                $ipdNameCol = $this->resolveExistingColumn($ipdFields, ['P_name', 'p_name', 'patient_name']);
+                $ipdNameExpr = $ipdNameCol !== null
+                    ? "COALESCE(NULLIF(NULLIF(TRIM(i.{$ipdNameCol}), ''), '0'), NULLIF(TRIM({$pNameExpr}), ''), '')"
+                    : "COALESCE(NULLIF(TRIM({$pNameExpr}), ''), '')";
+                $hasDisDate = in_array('discharge_date', $ipdFields, true);
+                $hasRegDate = in_array('register_date', $ipdFields, true);
+                $ipdDateExpr = ($hasDisDate && $hasRegDate)
+                    ? 'COALESCE(i.discharge_date, i.register_date)'
+                    : ($hasDisDate ? 'i.discharge_date' : ($hasRegDate ? 'i.register_date' : "''"));
+                $ipdAmtCol = $this->resolveExistingColumn($ipdFields, ['net_amount', 'gross_amount', 'charge_amount']);
+                $ipdAmtExpr = $ipdAmtCol !== null ? "i.{$ipdAmtCol}" : '0';
+
+                $builder = $this->db->table('ipd_master i')
+                    ->select("i.id AS bill_id, {$ipdCodeExpr} AS bill_code, i.{$ipdPidCol} AS patient_id, {$ipdNameExpr} AS patient_name, {$ipdDateExpr} AS bill_date, {$ipdAmtExpr} AS amount, {$pCodeExpr} AS p_code, {$pAbhaAddrExpr} AS patient_abha_address, {$pAbhaIdExpr} AS patient_abha_number, {$pAbhaCombinedExpr} AS abha_id", false);
+                if ($hasPatientMaster) {
+                    $builder->join('patient_master p', "p.id = i.{$ipdPidCol}", 'left');
+                }
+                foreach ($builder
+                    ->orderBy('i.id', 'DESC')
+                    ->limit(100)
+                    ->get()
+                    ->getResultArray() as $row) {
+                    $rows[] = array_merge($row, ['source' => 'IPD Billing', 'source_key' => 'ipd_invoice']);
+                }
             }
         }
 
         $healthRecords = [];
         if ($this->db->tableExists('health_records')) {
             $hrFields = $this->db->getFieldNames('health_records') ?? [];
-            $select = ['id', 'entity_type', 'entity_id', 'push_status', 'abdm_txn_id', 'care_context_reference', 'push_at', 'linked_at'];
-            if (in_array('bridge_record_id', $hrFields, true)) {
-                $select[] = 'bridge_record_id';
-            }
+            $select = array_values(array_intersect(
+                ['id', 'entity_type', 'entity_id', 'push_status', 'abdm_txn_id', 'care_context_reference', 'push_at', 'linked_at', 'bridge_record_id'],
+                $hrFields
+            ));
 
-            $hrRows = $this->db->table('health_records')
-                ->select(implode(',', $select))
-                ->where('hi_type', 'InvoiceRecord')
-                ->whereIn('entity_type', ['invoice', 'charges_invoice', 'opd_invoice', 'ipd_invoice'])
-                ->orderBy('id', 'DESC')
-                ->get()
-                ->getResultArray();
+            if ($select !== [] && in_array('hi_type', $hrFields, true) && in_array('entity_type', $hrFields, true)) {
+                $hrRows = $this->db->table('health_records')
+                    ->select(implode(',', $select))
+                    ->where('hi_type', 'InvoiceRecord')
+                    ->whereIn('entity_type', ['invoice', 'charges_invoice', 'opd_invoice', 'ipd_invoice'])
+                    ->orderBy('id', 'DESC')
+                    ->get()
+                    ->getResultArray();
 
-            foreach ($hrRows as $hr) {
-                $key = (string) ($hr['entity_type'] ?? '') . ':' . (string) ($hr['entity_id'] ?? '');
-                if ($key !== ':' && ! isset($healthRecords[$key])) {
-                    $healthRecords[$key] = $hr;
+                foreach ($hrRows as $hr) {
+                    $key = (string) ($hr['entity_type'] ?? '') . ':' . (string) ($hr['entity_id'] ?? '');
+                    if ($key !== ':' && ! isset($healthRecords[$key])) {
+                        $healthRecords[$key] = $hr;
+                    }
                 }
             }
         }
@@ -1029,16 +1104,20 @@ class AbdmTaskBoard extends BaseController
             $healthRecords
         )));
         if ($healthRecordIds !== [] && $this->db->tableExists('record_links')) {
-            $linkRows = $this->db->table('record_links')
-                ->select('health_record_id, link_status, linked_at')
-                ->whereIn('health_record_id', $healthRecordIds)
-                ->orderBy('id', 'DESC')
-                ->get()
-                ->getResultArray();
-            foreach ($linkRows as $link) {
-                $healthRecordId = (int) ($link['health_record_id'] ?? 0);
-                if ($healthRecordId > 0 && ! isset($recordLinks[$healthRecordId])) {
-                    $recordLinks[$healthRecordId] = $link;
+            $rlFields = $this->db->getFieldNames('record_links') ?? [];
+            $rlCols = array_values(array_intersect(['health_record_id', 'link_status', 'linked_at'], $rlFields));
+            if (in_array('health_record_id', $rlCols, true)) {
+                $linkRows = $this->db->table('record_links')
+                    ->select(implode(', ', $rlCols))
+                    ->whereIn('health_record_id', $healthRecordIds)
+                    ->orderBy('id', 'DESC')
+                    ->get()
+                    ->getResultArray();
+                foreach ($linkRows as $link) {
+                    $healthRecordId = (int) ($link['health_record_id'] ?? 0);
+                    if ($healthRecordId > 0 && ! isset($recordLinks[$healthRecordId])) {
+                        $recordLinks[$healthRecordId] = $link;
+                    }
                 }
             }
         }
@@ -1334,17 +1413,34 @@ class AbdmTaskBoard extends BaseController
             return [];
         }
 
+        $tokenFields = $this->db->getFieldNames('abdm_opd_tokens') ?? [];
         $builder = $this->db->table('abdm_opd_tokens t');
-        if ($this->db->tableExists('patient_master')) {
-            $builder->select('t.*, p.p_code, p.mphone1 as patient_phone')
+        if ($this->db->tableExists('patient_master') && in_array('patient_id', $tokenFields, true)) {
+            $pFields = $this->db->getFieldNames('patient_master') ?? [];
+            $pCols = ['t.*'];
+            if (in_array('p_code', $pFields, true)) {
+                $pCols[] = 'p.p_code';
+            }
+            if (in_array('mphone1', $pFields, true)) {
+                $pCols[] = 'p.mphone1 as patient_phone';
+            }
+            $builder->select(implode(', ', $pCols), false)
                 ->join('patient_master p', 'p.id = t.patient_id', 'left');
         } else {
             $builder->select('t.*');
         }
 
-        $rows = $builder->where('t.queue_date >=', date('Y-m-d', strtotime('-7 days')))
-            ->orderBy('t.queue_date', 'DESC')
-            ->orderBy('t.gateway_token_id', 'DESC')
+        if (in_array('queue_date', $tokenFields, true)) {
+            $builder->where('t.queue_date >=', date('Y-m-d', strtotime('-7 days')))
+                ->orderBy('t.queue_date', 'DESC');
+        }
+        if (in_array('gateway_token_id', $tokenFields, true)) {
+            $builder->orderBy('t.gateway_token_id', 'DESC');
+        } else {
+            $builder->orderBy('t.id', 'DESC');
+        }
+
+        $rows = $builder
             ->limit(200)
             ->get()
             ->getResultArray();
@@ -1455,51 +1551,65 @@ class AbdmTaskBoard extends BaseController
 
         $latestDocByOpd = [];
         if (! empty($opdIds) && $this->db->tableExists('opd_fhir_documents')) {
-            $docRows = $this->db->table('opd_fhir_documents')
-                ->select('id, opd_id, opd_session_id, generated_at, created_at, updated_at')
-                ->whereIn('opd_id', $opdIds)
-                ->whereIn('bundle_type', ['OPConsultRecord', 'MedicationRequestBundle', 'PrescriptionRecord'])
-                ->orderBy('id', 'DESC')
-                ->get()
-                ->getResultArray();
+            $docFields = $this->db->getFieldNames('opd_fhir_documents') ?? [];
+            $docCols = array_values(array_intersect(
+                ['id', 'opd_id', 'opd_session_id', 'generated_at', 'created_at', 'updated_at'],
+                $docFields
+            ));
+            if (in_array('opd_id', $docCols, true) && in_array('bundle_type', $docFields, true)) {
+                $docRows = $this->db->table('opd_fhir_documents')
+                    ->select(implode(', ', $docCols))
+                    ->whereIn('opd_id', $opdIds)
+                    ->whereIn('bundle_type', ['OPConsultRecord', 'MedicationRequestBundle', 'PrescriptionRecord'])
+                    ->orderBy('id', 'DESC')
+                    ->get()
+                    ->getResultArray();
 
-            foreach ($docRows as $doc) {
-                $k = (int) ($doc['opd_id'] ?? 0);
-                if ($k <= 0 || isset($latestDocByOpd[$k])) {
-                    continue;
+                foreach ($docRows as $doc) {
+                    $k = (int) ($doc['opd_id'] ?? 0);
+                    if ($k <= 0 || isset($latestDocByOpd[$k])) {
+                        continue;
+                    }
+                    $latestDocByOpd[$k] = $doc;
                 }
-                $latestDocByOpd[$k] = $doc;
             }
         }
 
         $latestHrByOpd = [];
         if (! empty($opdIds) && $this->db->tableExists('health_records')) {
             $hrFields = $this->db->getFieldNames('health_records') ?? [];
-            $hrSelect = ['id', 'entity_id', 'push_status', 'abdm_txn_id', 'care_context_reference', 'push_at', 'linked_at', 'updated_at'];
-            if (in_array('bridge_record_id', $hrFields, true)) {
-                $hrSelect[] = 'bridge_record_id';
-            }
+            $hrSelect = array_values(array_intersect(
+                ['id', 'entity_id', 'push_status', 'abdm_txn_id', 'care_context_reference', 'push_at', 'linked_at', 'updated_at', 'bridge_record_id'],
+                $hrFields
+            ));
 
-            $opdIdStrings = array_map(static fn ($v) => (string) $v, $opdIds);
-            $hrRows = $this->db->table('health_records')
-                ->select(implode(',', $hrSelect))
-                ->where('entity_type', 'opd')
-                ->whereIn('entity_id', $opdIdStrings)
-                ->orderBy('id', 'DESC')
-                ->get()
-                ->getResultArray();
+            if (in_array('entity_id', $hrSelect, true) && in_array('entity_type', $hrFields, true)) {
+                $opdIdStrings = array_map(static fn ($v) => (string) $v, $opdIds);
+                $hrRows = $this->db->table('health_records')
+                    ->select(implode(',', $hrSelect))
+                    ->where('entity_type', 'opd')
+                    ->whereIn('entity_id', $opdIdStrings)
+                    ->orderBy('id', 'DESC')
+                    ->get()
+                    ->getResultArray();
 
-            foreach ($hrRows as $hr) {
-                $k = (int) ($hr['entity_id'] ?? 0);
-                if ($k <= 0 || isset($latestHrByOpd[$k])) {
-                    continue;
+                foreach ($hrRows as $hr) {
+                    $k = (int) ($hr['entity_id'] ?? 0);
+                    if ($k <= 0 || isset($latestHrByOpd[$k])) {
+                        continue;
+                    }
+                    $latestHrByOpd[$k] = $hr;
                 }
-                $latestHrByOpd[$k] = $hr;
             }
         }
 
         $recordLinksByContext = [];
         if ($this->db->tableExists('record_links')) {
+            $rlFields = $this->db->getFieldNames('record_links') ?? [];
+            $rlCols = array_values(array_intersect(
+                ['id', 'care_context_reference', 'link_status', 'linked_at', 'updated_at'],
+                $rlFields
+            ));
             $contexts = [];
             foreach ($latestHrByOpd as $hr) {
                 $cc = trim((string) ($hr['care_context_reference'] ?? ''));
@@ -1509,9 +1619,9 @@ class AbdmTaskBoard extends BaseController
             }
             $contexts = array_values(array_unique($contexts));
 
-            if (! empty($contexts)) {
+            if (! empty($contexts) && in_array('care_context_reference', $rlCols, true)) {
                 $rlRows = $this->db->table('record_links')
-                    ->select('id, care_context_reference, link_status, linked_at, updated_at')
+                    ->select(implode(', ', $rlCols))
                     ->whereIn('care_context_reference', $contexts)
                     ->orderBy('id', 'DESC')
                     ->get()
@@ -1657,7 +1767,7 @@ class AbdmTaskBoard extends BaseController
 
     private function backfillHealthDocumentTasks(): void
     {
-        if (! $this->db->tableExists('patient_doc') || ! $this->db->tableExists('patient_master')) {
+        if (! $this->db->tableExists('abdm_work_tasks') || ! $this->db->tableExists('patient_master')) {
             return;
         }
 
@@ -1667,114 +1777,164 @@ class AbdmTaskBoard extends BaseController
             return;
         }
 
-        $rows = $this->db->table('patient_doc pd')
-            ->select('pd.id, pd.p_id, pd.date_issue, pd.created_at, p.p_fname, p.' . $abhaCol . ' as abha_id', false)
-            ->join('patient_master p', 'p.id = pd.p_id', 'inner')
-            ->where('p.' . $abhaCol . ' !=', '')
-            ->where('pd.created_at >=', date('Y-m-d H:i:s', strtotime('-30 days')))
-            ->orderBy('pd.id', 'DESC')
-            ->limit(200)
-            ->get()
-            ->getResultArray();
+        if ($this->db->tableExists('patient_doc')) {
+            $pdFields = $this->db->getFieldNames('patient_doc') ?? [];
+            $pdPatientCol = $this->resolveExistingColumn($pdFields, ['p_id', 'patient_id', 'pid']);
+            if (in_array('id', $pdFields, true) && $pdPatientCol !== null) {
+                $pdDateCol = $this->resolveExistingColumn($pdFields, ['created_at', 'date_issue', 'insert_date']);
+                $pdSelectCols = ['pd.id', "pd.{$pdPatientCol} as p_id", 'p.p_fname', 'p.' . $abhaCol . ' as abha_id'];
+                foreach (['date_issue', 'created_at', 'insert_date'] as $optCol) {
+                    if (in_array($optCol, $pdFields, true)) {
+                        $pdSelectCols[] = 'pd.' . $optCol;
+                    }
+                }
 
-        foreach ($rows as $row) {
-            $patientId = (int) ($row['p_id'] ?? 0);
-            $docId = (int) ($row['id'] ?? 0);
-            $abhaId = trim((string) ($row['abha_id'] ?? ''));
-            if ($patientId <= 0 || $docId <= 0 || ! $this->isValidAbhaNumber($abhaId)) {
-                continue;
+                $pdQuery = $this->db->table('patient_doc pd')
+                    ->select(implode(', ', $pdSelectCols), false)
+                    ->join('patient_master p', "p.id = pd.{$pdPatientCol}", 'inner')
+                    ->where('p.' . $abhaCol . ' !=', '');
+                if ($pdDateCol !== null) {
+                    $sinceCutoff = $pdDateCol === 'date_issue'
+                        ? date('Y-m-d', strtotime('-30 days'))
+                        : date('Y-m-d H:i:s', strtotime('-30 days'));
+                    $pdQuery->where('pd.' . $pdDateCol . ' >=', $sinceCutoff);
+                }
+
+                $rows = $pdQuery
+                    ->orderBy('pd.id', 'DESC')
+                    ->limit(200)
+                    ->get()
+                    ->getResultArray();
+
+                foreach ($rows as $row) {
+                    $patientId = (int) ($row['p_id'] ?? 0);
+                    $docId = (int) ($row['id'] ?? 0);
+                    $abhaId = trim((string) ($row['abha_id'] ?? ''));
+                    if ($patientId <= 0 || $docId <= 0 || ! $this->isValidAbhaNumber($abhaId)) {
+                        continue;
+                    }
+
+                    $exists = $this->db->table('abdm_work_tasks')
+                        ->select('id')
+                        ->where('task_type', 'health_document_publish')
+                        ->where('entity_type', 'doctor_document')
+                        ->where('entity_id', (string) $docId)
+                        ->whereIn('status', ['pending', 'in_progress', 'completed'])
+                        ->get(1)
+                        ->getRowArray();
+                    if (! empty($exists)) {
+                        continue;
+                    }
+
+                    $pdTs = ! empty($row['created_at'])
+                        ? (string) $row['created_at']
+                        : (! empty($row['date_issue']) ? (string) $row['date_issue'] : (string) ($row['insert_date'] ?? ''));
+
+                    $patientName = trim((string) ($row['p_fname'] ?? ''));
+                    $this->taskService->createOrRefreshTask(
+                        'health_document_publish',
+                        'patient_doc',
+                        'doctor_document',
+                        (string) $docId,
+                        $patientId,
+                        $patientName,
+                        $abhaId,
+                        'submit',
+                        [
+                            'patient_doc_id'     => $docId,
+                            'clinical_timestamp' => $pdTs,
+                            'trigger'            => 'patient_doc.compiled',
+                        ]
+                    );
+                }
             }
-
-            $exists = $this->db->table('abdm_work_tasks')
-                ->select('id')
-                ->where('task_type', 'health_document_publish')
-                ->where('entity_type', 'doctor_document')
-                ->where('entity_id', (string) $docId)
-                ->whereIn('status', ['pending', 'in_progress', 'completed'])
-                ->get(1)
-                ->getRowArray();
-            if (! empty($exists)) {
-                continue;
-            }
-
-            $patientName = trim((string) ($row['p_fname'] ?? ''));
-            $this->taskService->createOrRefreshTask(
-                'health_document_publish',
-                'patient_doc',
-                'doctor_document',
-                (string) $docId,
-                $patientId,
-                $patientName,
-                $abhaId,
-                'submit',
-                [
-                    'patient_doc_id'     => $docId,
-                    'clinical_timestamp' => (string) (! empty($row['created_at']) ? $row['created_at'] : ($row['date_issue'] ?? '')),
-                    'trigger'            => 'patient_doc.compiled',
-                ]
-            );
         }
 
         if ($this->db->tableExists('file_upload_data')) {
-            $fileRows = $this->db->table('file_upload_data f')
-                ->select('f.id, f.pid, f.insert_date, p.p_fname, p.' . $abhaCol . ' as abha_id', false)
-                ->join('patient_master p', 'p.id = f.pid', 'inner')
-                ->where('p.' . $abhaCol . ' !=', '')
-                ->where('f.insert_date >=', date('Y-m-d H:i:s', strtotime('-30 days')))
-                ->orderBy('f.id', 'DESC')
-                ->limit(200)
-                ->get()
-                ->getResultArray();
-
-            foreach ($fileRows as $fRow) {
-                $patientId = (int) ($fRow['pid'] ?? 0);
-                $fileId = (int) ($fRow['id'] ?? 0);
-                $abhaId = trim((string) ($fRow['abha_id'] ?? ''));
-                if ($patientId <= 0 || $fileId <= 0 || ! $this->isValidAbhaNumber($abhaId)) {
-                    continue;
+            $fFields = $this->db->getFieldNames('file_upload_data') ?? [];
+            $fPatientCol = $this->resolveExistingColumn($fFields, ['pid', 'p_id', 'patient_id']);
+            if (in_array('id', $fFields, true) && $fPatientCol !== null) {
+                $fDateCol = $this->resolveExistingColumn($fFields, ['insert_date', 'insert_time', 'created_at']);
+                $fSelectCols = ['f.id', "f.{$fPatientCol} as pid", 'p.p_fname', 'p.' . $abhaCol . ' as abha_id'];
+                if ($fDateCol !== null) {
+                    $fSelectCols[] = "f.{$fDateCol} as insert_date";
                 }
 
-                $exists = $this->db->table('abdm_work_tasks')
-                    ->select('id')
-                    ->where('task_type', 'health_document_publish')
-                    ->where('entity_type', 'patient_document')
-                    ->where('entity_id', (string) $fileId)
-                    ->whereIn('status', ['pending', 'in_progress', 'completed'])
-                    ->get(1)
-                    ->getRowArray();
-                if (! empty($exists)) {
-                    continue;
+                $fQuery = $this->db->table('file_upload_data f')
+                    ->select(implode(', ', $fSelectCols), false)
+                    ->join('patient_master p', "p.id = f.{$fPatientCol}", 'inner')
+                    ->where('p.' . $abhaCol . ' !=', '');
+                if ($fDateCol !== null) {
+                    $fQuery->where('f.' . $fDateCol . ' >=', date('Y-m-d H:i:s', strtotime('-30 days')));
                 }
 
-                $patientName = trim((string) ($fRow['p_fname'] ?? ''));
-                $this->taskService->createOrRefreshTask(
-                    'health_document_publish',
-                    'file_upload_data',
-                    'patient_document',
-                    (string) $fileId,
-                    $patientId,
-                    $patientName,
-                    $abhaId,
-                    'submit',
-                    [
-                        'file_upload_id'     => $fileId,
-                        'clinical_timestamp' => (string) ($fRow['insert_date'] ?? ''),
-                        'trigger'            => 'file_upload_data.created',
-                    ]
-                );
+                $fileRows = $fQuery
+                    ->orderBy('f.id', 'DESC')
+                    ->limit(200)
+                    ->get()
+                    ->getResultArray();
+
+                foreach ($fileRows as $fRow) {
+                    $patientId = (int) ($fRow['pid'] ?? 0);
+                    $fileId = (int) ($fRow['id'] ?? 0);
+                    $abhaId = trim((string) ($fRow['abha_id'] ?? ''));
+                    if ($patientId <= 0 || $fileId <= 0 || ! $this->isValidAbhaNumber($abhaId)) {
+                        continue;
+                    }
+
+                    $exists = $this->db->table('abdm_work_tasks')
+                        ->select('id')
+                        ->where('task_type', 'health_document_publish')
+                        ->where('entity_type', 'patient_document')
+                        ->where('entity_id', (string) $fileId)
+                        ->whereIn('status', ['pending', 'in_progress', 'completed'])
+                        ->get(1)
+                        ->getRowArray();
+                    if (! empty($exists)) {
+                        continue;
+                    }
+
+                    $patientName = trim((string) ($fRow['p_fname'] ?? ''));
+                    $this->taskService->createOrRefreshTask(
+                        'health_document_publish',
+                        'file_upload_data',
+                        'patient_document',
+                        (string) $fileId,
+                        $patientId,
+                        $patientName,
+                        $abhaId,
+                        'submit',
+                        [
+                            'file_upload_id'     => $fileId,
+                            'clinical_timestamp' => (string) ($fRow['insert_date'] ?? ''),
+                            'trigger'            => 'file_upload_data.created',
+                        ]
+                    );
+                }
             }
         }
     }
 
     private function backfillWellnessTasks(): void
     {
+        if (! $this->db->tableExists('abdm_work_tasks') || ! $this->db->tableExists('patient_master')) {
+            return;
+        }
+
         // 1. Backfill from patient_wellness_records (ABDM M2 Comprehensive Wellness & Vitals)
-        if ($this->db->tableExists('patient_wellness_records') && $this->db->tableExists('patient_master')) {
+        if ($this->db->tableExists('patient_wellness_records')) {
             $patientFields = $this->db->getFieldNames('patient_master') ?? [];
             $abhaCol = $this->resolveExistingColumn($patientFields, ['abha_address', 'abha_id', 'abha_no', 'abha']);
-            if ($abhaCol !== null) {
+            $wFields = $this->db->getFieldNames('patient_wellness_records') ?? [];
+            if ($abhaCol !== null && in_array('id', $wFields, true) && in_array('patient_id', $wFields, true)) {
+                $wSelect = ['w.id', 'w.patient_id', 'p.p_fname', 'p.' . $abhaCol . ' as abha_id'];
+                foreach (['recorded_at', 'care_context_reference', 'bridge_record_id', 'abdm_status'] as $optCol) {
+                    if (in_array($optCol, $wFields, true)) {
+                        $wSelect[] = 'w.' . $optCol;
+                    }
+                }
                 $wellnessRows = $this->db->table('patient_wellness_records w')
-                    ->select('w.id, w.patient_id, w.recorded_at, w.care_context_reference, w.bridge_record_id, w.abdm_status, p.p_fname, p.' . $abhaCol . ' as abha_id', false)
+                    ->select(implode(', ', $wSelect), false)
                     ->join('patient_master p', 'p.id = w.patient_id', 'inner')
                     ->where('p.' . $abhaCol . ' !=', '')
                     ->orderBy('w.id', 'DESC')
