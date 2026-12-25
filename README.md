@@ -45,7 +45,7 @@
 
 | Component | Minimum | Recommended Production Spec |
 | :--- | :--- | :--- |
-| **Operating System** | Ubuntu 20.04 LTS / Debian 11 | **Ubuntu 24.04 LTS** or **Ubuntu 22.04 LTS** |
+| **Operating System** | Ubuntu 20.04 LTS / Debian 11 / CentOS Stream 9 | **Ubuntu 24.04 LTS / 22.04 LTS** or **CentOS Stream 9 / AlmaLinux 9 / Rocky Linux 9** |
 | **Hardware Resources** | 2 vCPU, 4 GB RAM, 25 GB SSD | **4 vCPU, 8 GB RAM, 80 GB NVMe SSD** (50+ clinical users) |
 | **PHP Version** | PHP 8.2 | **PHP 8.3** (FPM or Apache mod-php) |
 | **Database** | MySQL 5.7 / MariaDB 10.4 | **MySQL 8.0+** (UTF8MB4 charset, InnoDB) |
@@ -331,32 +331,109 @@ sudo certbot --apache -d hospital.yourdomain.com
 
 ---
 
-## 8. File Permissions & Directory Hardening
+## 8. File Permissions, Writable Folders & Directory Hardening
 
-The web server user (`www-data`) must have write access only to `writable/` and `public/assets/images`:
+E-Atria HMS supports deployment on both **Ubuntu / Debian** and **CentOS Stream 9 / AlmaLinux 9 / Rocky Linux 9**.
+
+### Which Folders Must Be Writable?
+
+| Path | Purpose | Required Mode |
+| :--- | :--- | :--- |
+| `writable/` (`cache`, `logs`, `session`, `uploads`, `debugbar`) | CodeIgniter cache, error logs, user sessions, uploads, deploy script history (`executed_deploy_scripts.json`) | `775` (owned by web user) |
+| `public/assets/images` & `public/uploads` | Hospital logos, login wallpapers, patient profile images, scanned documents | `775` (owned by web user) |
+| Project root & `.git/` | Required if using **1-Click GitHub Auto-Update** (`Admin → System Operations → Quick Update`) | Directories `755`, Files `644`, owned by web user |
+| `.env` | Database & API secrets | `640` (owned by web user) |
+
+> **Check your active web server user first:**
+> ```bash
+> ps aux | grep -E 'apache2|httpd|nginx|php-fpm' | grep -v grep | head -n 5
+> ```
+> - On **Ubuntu / Debian**, the web user is typically **`www-data`**.
+> - On **CentOS 9 / AlmaLinux 9 / Rocky Linux 9**, the web user is typically **`apache`** (Apache `httpd`) or **`nginx`** (Nginx).
+
+---
+
+### Option 1: Ubuntu / Debian (`www-data`)
+
+Replace `/var/www/html/eatria_client/hospital` with your actual installation path:
 
 ```bash
-cd /var/www/html/eatria_client/hospital
+HMS_DIR="/var/www/html/eatria_client/hospital"
+cd "$HMS_DIR"
 
-# Ensure subdirectories exist
+# 1. Ensure all required writable directories exist
 sudo mkdir -p \
   writable/cache \
   writable/logs \
   writable/session \
   writable/uploads \
   writable/debugbar \
-  public/assets/images
+  public/assets/images \
+  public/uploads
 
-# Assign ownership
-sudo chown -R www-data:www-data /var/www/html/eatria_client/hospital
+# 2. Assign ownership to Ubuntu's web user (www-data) — includes .git for 1-click updates
+sudo chown -R www-data:www-data "$HMS_DIR"
 
-# Secure permissions
-sudo chmod -R 755 /var/www/html/eatria_client/hospital
-sudo chmod -R 775 writable public/assets/images
+# 3. Set standard directory (755) and file (644) permissions
+sudo find "$HMS_DIR" -type d -exec chmod 755 {} \;
+sudo find "$HMS_DIR" -type f -exec chmod 644 {} \;
 
-# Lock down .env file
-sudo chmod 640 .env
-sudo chown www-data:www-data .env
+# 4. Make runtime & upload folders group-writable (775)
+sudo chmod -R 775 "$HMS_DIR/writable" "$HMS_DIR/public/assets/images" "$HMS_DIR/public/uploads"
+
+# 5. Lock down .env file
+sudo chmod 640 "$HMS_DIR/.env"
+sudo chown www-data:www-data "$HMS_DIR/.env"
+
+# 6. Mark Git directory safe for www-data (for Admin → System Operations updates)
+sudo -u www-data git config --global --add safe.directory "$HMS_DIR"
+```
+
+---
+
+### Option 2: CentOS Stream 9 / AlmaLinux 9 / Rocky Linux 9 (`apache` or `nginx`)
+
+Replace `/var/www/html/hms_etria` with your actual installation path (and change `WEB_USER="apache"` to `"nginx"` if using Nginx):
+
+```bash
+HMS_DIR="/var/www/html/hms_etria"
+WEB_USER="apache"   # Use "nginx" if running Nginx + PHP-FPM
+cd "$HMS_DIR"
+
+# 1. Ensure all required writable directories exist
+mkdir -p \
+  writable/cache \
+  writable/logs \
+  writable/session \
+  writable/uploads \
+  writable/debugbar \
+  public/assets/images \
+  public/uploads
+
+# 2. Assign ownership to CentOS 9's web user (apache:apache) — includes .git for 1-click updates
+chown -R ${WEB_USER}:${WEB_USER} "$HMS_DIR"
+
+# 3. Set standard directory (755) and file (644) permissions
+find "$HMS_DIR" -type d -exec chmod 755 {} \;
+find "$HMS_DIR" -type f -exec chmod 644 {} \;
+
+# 4. Make runtime & upload folders group-writable (775)
+chmod -R 775 "$HMS_DIR/writable" "$HMS_DIR/public/assets/images" "$HMS_DIR/public/uploads"
+
+# 5. Lock down .env file
+chmod 640 "$HMS_DIR/.env"
+chown ${WEB_USER}:${WEB_USER} "$HMS_DIR/.env"
+
+# 6. Mark Git directory safe for apache/nginx (for Admin → System Operations updates)
+sudo -u "$WEB_USER" git config --global --add safe.directory "$HMS_DIR"
+
+# 7. (CentOS 9 / RHEL SELinux) If SELinux is Enforcing, allow httpd/php-fpm write access:
+if command -v getenforce >/dev/null 2>&1 && [ "$(getenforce)" = "Enforcing" ]; then
+  chcon -R -t httpd_sys_rw_content_t "$HMS_DIR/writable" "$HMS_DIR/public/assets/images" "$HMS_DIR/public/uploads" "$HMS_DIR/.git"
+  # For persistent SELinux rules across relabels (requires policycoreutils-python-utils):
+  # semanage fcontext -a -t httpd_sys_rw_content_t "${HMS_DIR}(/.*)?"
+  # restorecon -Rv "$HMS_DIR"
+fi
 ```
 
 ---
@@ -393,22 +470,53 @@ Add the following background tasks using `sudo crontab -e`:
 
 ## 11. Updating an Existing Installation
 
-```bash
-# 1. Navigate to project root
-cd /var/www/html/eatria_client/hospital
+### Method 1: 1-Click In-App Update (Recommended)
+1. Sign in as an Admin and open **Admin → System Operations**.
+2. Review **What's New** (pulled from `deploy/release_manifest.json`).
+3. Click **Quick Update (Git Pull + Migrate)** — this automatically pulls `origin/main`, runs pending migrations, executes one-time scripts in `deploy/updates/`, and clears Cache + OPcache.
 
-# 2. Pull latest code from official repository
-git pull origin main
+### Method 2: Manual CLI Update (Ubuntu vs CentOS 9)
 
-# 3. Update Composer packages
-composer install --no-dev --optimize-autoloader
+> **Important:** Never run `git pull` directly as `root` on a production server, as newly created files will become `root:root` owned and break future 1-click web updates. Always run Git as the web server user!
 
-# 4. Run database migrations (safe - skips already applied migrations)
-php spark migrate
+- **Option 1 — Ubuntu / Debian (`www-data`):**
+  ```bash
+  cd /var/www/html/eatria_client/hospital
+  sudo -u www-data git pull origin main
+  sudo -u www-data composer install --no-dev --optimize-autoloader
+  sudo -u www-data php spark migrate
+  ```
 
-# 5. Seed newly added clinical templates (preserves existing hospital data)
-php spark db:seed MedicalTemplatesLibrarySeeder
-```
+- **Option 2 — CentOS Stream 9 / AlmaLinux 9 / Rocky Linux 9 (`apache` or `nginx`):**
+  ```bash
+  cd /var/www/html/hms_etria
+  sudo -u apache git pull origin main
+  sudo -u apache composer install --no-dev --optimize-autoloader
+  sudo -u apache php spark migrate   # Or php83 spark migrate on Remi multi-PHP
+  ```
+
+### Troubleshooting: `git reset failed: unable to unlink old ... Permission denied`
+
+If **Quick Update** fails with `error: unable to unlink old '...': Permission denied`, it means some files or folders were previously created/modified by `root` instead of the web user. Recover cleanly with:
+
+- **On Ubuntu / Debian (`www-data`):**
+  ```bash
+  cd /var/www/html/eatria_client/hospital
+  sudo git fetch origin main
+  sudo git reset --hard origin/main
+  sudo chown -R www-data:www-data .
+  sudo chmod -R 775 writable public/assets/images public/uploads
+  ```
+
+- **On CentOS Stream 9 / AlmaLinux 9 / Rocky Linux 9 (`apache`):**
+  ```bash
+  cd /var/www/html/hms_etria
+  git fetch origin main
+  git reset --hard origin/main
+  chown -R apache:apache /var/www/html/hms_etria
+  chmod -R 775 /var/www/html/hms_etria/writable /var/www/html/hms_etria/public/assets/images /var/www/html/hms_etria/public/uploads
+  ```
+  *(If any untracked file blocks `git reset` or `git pull`, remove or back it up first, then run **Admin → System Operations → Run Post-Deploy** to clear cache/OPcache.)*
 
 ---
 
