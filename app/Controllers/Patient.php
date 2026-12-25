@@ -74,19 +74,38 @@ class Patient extends BaseController
 		$age_year = (string) $this->request->getPost('input_age_year');
 
 		$rules = [
-			'input_name' => 'required|min_length[1]|max_length[100]',
-			'input_relative_name' => 'required|min_length[1]|max_length[100]',
-			'input_mphone1' => 'required|min_length[10]|max_length[10]',
+			'input_name' => [
+				'label' => 'Full Name',
+				'rules' => 'required|min_length[1]|max_length[100]',
+			],
+			'input_relative_name' => [
+				'label' => 'Relative Name',
+				'rules' => 'required|min_length[1]|max_length[100]',
+			],
+			'input_mphone1' => [
+				'label' => 'Phone Number',
+				'rules' => 'required|min_length[10]|max_length[10]',
+				'errors' => [
+					'min_length' => 'Phone Number must be 10 digits.',
+					'max_length' => 'Phone Number must be 10 digits.',
+				],
+			],
 		];
 
 		if ($chk_age === 'on') {
 			$estimate_dob = 1;
 			if ($age_year === '' && $age_month === '') {
-				$rules['input_age_year'] = 'required|min_length[1]|max_length[4]';
+				$rules['input_age_year'] = [
+					'label' => 'Age (Years)',
+					'rules' => 'required|min_length[1]|max_length[4]',
+				];
 			}
 		} else {
 			$estimate_dob = 0;
-			$rules['datepicker_dob'] = 'required|min_length[1]|max_length[10]';
+			$rules['datepicker_dob'] = [
+				'label' => 'Date of Birth',
+				'rules' => 'required|min_length[1]|max_length[10]',
+			];
 		}
 
 		$validation = service('validation');
@@ -1331,17 +1350,26 @@ class Patient extends BaseController
 			&& strtoupper(trim((string) ($existingPatient['abha_verified_status'] ?? ''))) === 'VERIFIED';
 
 		$rules = [
-			'input_name' => 'required|min_length[1]|max_length[30]',
+			'input_name' => [
+				'label' => 'Full Name',
+				'rules' => 'required|min_length[1]|max_length[100]',
+			],
 		];
 
 		if ($chk_age === 'on') {
 			$estimate_dob = 1;
 			if ($age_year === '' && $age_month === '') {
-				$rules['input_age_year'] = 'required|min_length[1]|max_length[4]';
+				$rules['input_age_year'] = [
+					'label' => 'Age (Years)',
+					'rules' => 'required|min_length[1]|max_length[4]',
+				];
 			}
 		} else {
 			$estimate_dob = 0;
-			$rules['datepicker_dob'] = 'required|min_length[1]|max_length[10]';
+			$rules['datepicker_dob'] = [
+				'label' => 'Date of Birth',
+				'rules' => 'required|min_length[1]|max_length[10]',
+			];
 		}
 
 		$validation = service('validation');

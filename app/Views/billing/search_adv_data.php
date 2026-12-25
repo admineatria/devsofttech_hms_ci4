@@ -262,5 +262,8 @@ if (! empty($search_result) && is_array($search_result)) {
         <?php endforeach; ?>
     </div>
 <?php else : ?>
-    <div class="text-muted">No matching records.</div>
+    <div class="alert alert-light border d-flex align-items-center gap-2 py-2 px-3 mb-0 small text-muted">
+        <i class="bi bi-check-circle-fill text-success"></i>
+        <span>No existing patient matched. You can proceed with registration.</span>
+    </div>
 <?php endif; ?>

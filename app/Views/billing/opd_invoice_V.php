@@ -12,93 +12,122 @@ if ($user) {
 }
 $paymentHistoryRows = $payment_history_rows ?? [];
 ?>
-<section class="content-header">
+<?php
+$opdStatusCode = (int) ($opd_master[0]->opd_status ?? 0);
+$paymentStatusCode = (int) ($opd_master[0]->payment_status ?? 0);
+$opdStatusBadgeClass = 'bg-warning-subtle text-warning border-warning-subtle';
+$opdStatusLabel = 'Payment Pending';
+if ($opdStatusCode === 3) {
+    $opdStatusBadgeClass = 'bg-danger-subtle text-danger border-danger-subtle';
+    $opdStatusLabel = 'Cancelled';
+} elseif (($refund_status ?? 0) == 1) {
+    $opdStatusBadgeClass = 'bg-info-subtle text-info border-info-subtle';
+    $opdStatusLabel = 'Refund Pending';
+} elseif ($paymentStatusCode !== 0) {
+    $opdStatusBadgeClass = 'bg-success-subtle text-success border-success-subtle';
+    $opdStatusLabel = 'Paid';
+}
+
+$rawOpdBookDate = trim((string) ($opd_master[0]->opd_book_date ?? ''));
+$formattedOpdBookDate = $rawOpdBookDate;
+if ($rawOpdBookDate !== '' && ($bookTs = strtotime($rawOpdBookDate)) !== false) {
+    $formattedOpdBookDate = date('d-m-Y h:i A', $bookTs);
+}
+?>
+<section class="content-header mb-3">
     <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
-        <h1 class="mb-0">OPD Invoice</h1>
+        <div class="d-flex align-items-center gap-2">
+            <h1 class="mb-0 fs-4 fw-bold text-primary-emphasis">OPD Invoice</h1>
+            <span class="badge border <?= esc($opdStatusBadgeClass) ?> px-2 py-1"><?= esc($opdStatusLabel) ?></span>
+        </div>
         <button type="button"
-                class="btn btn-outline-primary"
+                class="btn btn-outline-primary btn-sm"
                 onclick="load_form('<?= base_url('billing/patient/person_record') ?>/<?= esc($opd_master[0]->p_id ?? 0) ?>/0','Patient Record');">
-            Person Home
+            <i class="bi bi-person-circle me-1"></i>Person Home
         </button>
     </div>
 </section>
 
-<section class="invoice">
+<section class="invoice card shadow-sm border-0">
+    <div class="card-body p-4">
     <form role="form" class="form1">
         <?= csrf_field() ?>
-        <div class="row invoice-info">
-            <div class="col-sm-4 invoice-col">
-                To
-                <address>
-                    <strong><?= esc(strtoupper($opd_master[0]->P_name ?? '')) ?></strong><br>
-                    <?= esc($patient_master[0]->p_relative ?? '') ?> : <?= esc($patient_master[0]->p_rname ?? '') ?><br>
-                    OPD Book Date (y-m-d time) : <?= esc($opd_master[0]->opd_book_date ?? '') ?><br>
-                    Gender : <?= esc($patient_master[0]->xgender ?? '') ?><br>
-                    Age : <?= esc($patient_master[0]->age ?? '') ?><br>
-                    Phone No : <?= esc($patient_master[0]->mphone1 ?? '') ?>
-                </address>
+        <div class="row g-3 invoice-info mb-4">
+            <div class="col-md-6 invoice-col">
+                <div class="p-3 rounded-3 bg-light border h-100">
+                    <div class="text-uppercase small fw-bold text-muted mb-2"><i class="bi bi-person-badge me-1 text-primary"></i>Patient Information</div>
+                    <address class="mb-0 small lh-lg">
+                        <strong class="fs-6 text-dark"><?= esc(strtoupper($opd_master[0]->P_name ?? '')) ?></strong><br>
+                        <span class="text-muted"><?= esc($patient_master[0]->p_relative ?? '') ?>:</span> <?= esc($patient_master[0]->p_rname ?? '') ?><br>
+                        <span class="text-muted">Gender / Age:</span> <?= esc($patient_master[0]->xgender ?? '') ?> / <?= esc($patient_master[0]->age ?? '') ?><br>
+                        <span class="text-muted">Phone:</span> <?= esc($patient_master[0]->mphone1 ?? '') ?>
+                    </address>
+                </div>
             </div>
-            <div class="col-sm-4 invoice-col">
-                <b>OPD ID:</b> <?= esc($opd_master[0]->opd_code ?? '') ?><br>
-                <b>Date of Appointment:</b> <?= esc($opd_master[0]->str_apointment_date ?? '') ?><br>
-                <b>Patient ID :</b> <?= esc($patient_master[0]->p_code ?? '') ?><br>
-                <?php if (($opd_master[0]->insurance_id ?? 0) > 1 && !empty($insurance)) : ?>
-                    <strong> Ins. Comp. :</strong> <?= esc($insurance[0]->ins_company_name ?? '') ?><br>
-                <?php endif; ?>
-                <input type="hidden" id="oid" name="oid" value="<?= esc($opd_master[0]->opd_id ?? 0) ?>" />
-                <?php if (!empty($opd_master[0]->payment_id)) : ?>
-                    <strong>Payment No. :</strong> <?= esc($opd_master[0]->payment_id ?? '') ?><br>
-                <?php endif; ?>
+            <div class="col-md-6 invoice-col">
+                <div class="p-3 rounded-3 bg-light border h-100 small lh-lg">
+                    <div class="text-uppercase small fw-bold text-muted mb-2"><i class="bi bi-receipt me-1 text-primary"></i>Invoice &amp; Appointment Details</div>
+                    <div><span class="text-muted">OPD ID:</span> <strong class="font-monospace"><?= esc($opd_master[0]->opd_code ?? '') ?></strong></div>
+                    <div><span class="text-muted">Patient ID (UHID):</span> <strong class="font-monospace"><?= esc($patient_master[0]->p_code ?? '') ?></strong></div>
+                    <div><span class="text-muted">Appointment Date:</span> <strong><?= esc($opd_master[0]->str_apointment_date ?? '') ?></strong></div>
+                    <div><span class="text-muted">OPD Book Date:</span> <?= esc($formattedOpdBookDate) ?></div>
+                    <?php if (($opd_master[0]->insurance_id ?? 0) > 1 && !empty($insurance)) : ?>
+                        <div><span class="text-muted">Insurance Company:</span> <strong><?= esc($insurance[0]->ins_company_name ?? '') ?></strong></div>
+                    <?php endif; ?>
+                    <input type="hidden" id="oid" name="oid" value="<?= esc($opd_master[0]->opd_id ?? 0) ?>" />
+                    <?php if (!empty($opd_master[0]->payment_id)) : ?>
+                        <div><span class="text-muted">Payment No.:</span> <strong><?= esc($opd_master[0]->payment_id ?? '') ?></strong></div>
+                    <?php endif; ?>
+                </div>
             </div>
         </div>
 
         <div class="row">
             <div class="col-12 table-responsive">
-                <table class="table table-striped">
-                    <thead>
+                <table class="table table-bordered align-middle mb-3">
+                    <thead class="table-light">
                         <tr>
-                            <th>Date</th>
+                            <th>Appointment Date</th>
                             <th>Doctor</th>
                             <th>Department</th>
-                            <th>OPD Fee</th>
-                            <th></th>
+                            <th class="text-end">OPD Fee (₹)</th>
+                            <th>Fee Type / Action</th>
                         </tr>
                     </thead>
                     <tbody>
                         <tr>
                             <td><?= esc(MysqlDate_to_str($opd_master[0]->apointment_date ?? '')) ?></td>
-                            <td>Dr. <?= esc($opd_master[0]->doc_name ?? '') ?></td>
+                            <td class="fw-semibold">Dr. <?= esc($opd_master[0]->doc_name ?? '') ?></td>
                             <td><?= esc($opd_master[0]->doc_spec ?? '') ?></td>
-                            <td><?= esc($opd_master[0]->opd_fee_gross_amount ?? '') ?></td>
-                            <td><?= esc($opd_master[0]->opd_fee_desc ?? '') ?></td>
+                            <td class="text-end fw-semibold"><?= esc($opd_master[0]->opd_fee_gross_amount ?? '') ?></td>
+                            <td><span class="badge bg-secondary-subtle text-secondary border"><?= esc($opd_master[0]->opd_fee_desc ?? '') ?></span></td>
                         </tr>
                         <?php if (($opd_master[0]->payment_status ?? 0) == 0) : ?>
                             <tr>
-                                <td>Any Deduction</td>
+                                <td class="text-muted">Any Deduction</td>
                                 <td colspan="2">
-                                    <input class="form-control" name="input_dis_desc" id="input_dis_desc"
-                                        placeholder="Ded. Desc." value="<?= esc($opd_master[0]->opd_disc_remark ?? '') ?>" type="text" />
+                                    <input class="form-control form-control-sm" name="input_dis_desc" id="input_dis_desc"
+                                        placeholder="Deduction remark" value="<?= esc($opd_master[0]->opd_disc_remark ?? '') ?>" type="text" />
                                 </td>
                                 <td>
-                                    <input style="width: 100px" class="form-control" name="input_dis_amt" id="input_dis_amt"
+                                    <input style="width: 110px" class="form-control form-control-sm ms-auto text-end" name="input_dis_amt" id="input_dis_amt"
                                         placeholder="Amount" value="<?= esc($opd_master[0]->opd_discount ?? '') ?>" type="text" />
                                 </td>
-                                <td><button type="button" class="btn btn-primary" id="btn_update_ded">Update</button></td>
+                                <td><button type="button" class="btn btn-primary btn-sm" id="btn_update_ded">Update</button></td>
                             </tr>
                         <?php else : ?>
                             <?php if (!empty($opd_master[0]->opd_discount)) : ?>
                                 <tr>
-                                    <td>Deduction</td>
+                                    <td class="text-muted">Deduction</td>
                                     <td colspan="2"><?= esc($opd_master[0]->opd_disc_remark ?? '') ?></td>
-                                    <td><?= esc($opd_master[0]->opd_discount ?? '') ?></td>
+                                    <td class="text-end text-danger">-<?= esc($opd_master[0]->opd_discount ?? '') ?></td>
                                     <td></td>
                                 </tr>
                             <?php endif; ?>
                         <?php endif; ?>
-                        <tr>
-                            <th style="width: 10px">#</th>
-                            <th colspan="2">Net Amount</th>
-                            <th><?= esc($opd_master[0]->opd_fee_amount ?? '') ?></th>
+                        <tr class="table-primary">
+                            <th colspan="3" class="text-end">Net Payable Amount</th>
+                            <th class="text-end fs-6">₹ <?= esc($opd_master[0]->opd_fee_amount ?? '') ?></th>
                             <th></th>
                         </tr>
                     </tbody>
@@ -214,21 +243,22 @@ $paymentHistoryRows = $payment_history_rows ?? [];
                 </div>
             </div>
         <?php else : ?>
-            <div class="row no-print">
-                <div class="col-sm-6">
-                    <a href="<?= base_url('opd_print/invoice_print_pdf') ?>/<?= esc($opd_master[0]->opd_id ?? 0) ?>" target="_blank" class="btn btn-outline-secondary">Print Invoice</a>
-                    <a href="<?= base_url('opd_print/opd_PDF_print') ?>/<?= esc($opd_master[0]->opd_id ?? 0) ?>" target="_blank" class="btn btn-outline-secondary">Print OPD HEAD in Letter Head</a>
-                    <a href="<?= base_url('opd_print/opd_blank_print') ?>/<?= esc($opd_master[0]->opd_id ?? 0) ?>" target="_blank" class="btn btn-outline-secondary">Print OPD HEAD in Blank Page</a>
-                    <a href="<?= base_url('opd_print/opd_Cont_print') ?>/<?= esc($opd_master[0]->opd_id ?? 0) ?>" target="_blank" class="btn btn-outline-secondary">Print Cont. Paper</a>
-                    
+            <div class="row no-print align-items-center g-2">
+                <div class="col-lg-8 d-flex flex-wrap gap-2">
+                    <a href="<?= base_url('opd_print/invoice_print_pdf') ?>/<?= esc($opd_master[0]->opd_id ?? 0) ?>" target="_blank" class="btn btn-primary btn-sm"><i class="bi bi-printer me-1"></i>Print Invoice</a>
+                    <a href="<?= base_url('opd_print/opd_PDF_print') ?>/<?= esc($opd_master[0]->opd_id ?? 0) ?>" target="_blank" class="btn btn-outline-primary btn-sm"><i class="bi bi-file-earmark-medical me-1"></i>Print OPD Head (Letterhead)</a>
+                    <a href="<?= base_url('opd_print/opd_blank_print') ?>/<?= esc($opd_master[0]->opd_id ?? 0) ?>" target="_blank" class="btn btn-outline-secondary btn-sm"><i class="bi bi-file-earmark-text me-1"></i>Print OPD Head (Blank)</a>
+                    <a href="<?= base_url('opd_print/opd_Cont_print') ?>/<?= esc($opd_master[0]->opd_id ?? 0) ?>" target="_blank" class="btn btn-outline-secondary btn-sm"><i class="bi bi-files me-1"></i>Print Cont. Paper</a>
                 </div>
-                <div class="col-sm-6">
+                <div class="col-lg-4 text-lg-end">
                     <?php if (($refund_status ?? 0) == 1) : ?>
-                        Payment Refund Status : Pending
+                        <span class="badge bg-info-subtle text-info border border-info-subtle px-3 py-2">Payment Refund Status: Pending</span>
                     <?php elseif (($opd_master[0]->opd_status ?? 0) == 3) : ?>
-                        <h1>Status is Cancelled</h1>
+                        <span class="badge bg-danger-subtle text-danger border border-danger-subtle px-3 py-2 fs-6">Status: Cancelled</span>
                     <?php else : ?>
-                        Payment Method by : <?= esc($opd_master[0]->payment_mode_desc ?? '') ?>
+                        <span class="badge bg-success-subtle text-success border border-success-subtle px-3 py-2">
+                            <i class="bi bi-check-circle-fill me-1"></i>Payment Method: <?= esc($opd_master[0]->payment_mode_desc ?? '') ?>
+                        </span>
                     <?php endif; ?>
                 </div>
             </div>
@@ -304,9 +334,9 @@ $paymentHistoryRows = $payment_history_rows ?? [];
                 $appointmentDateValue = $appointmentTimestamp !== false ? date('Y-m-d', $appointmentTimestamp) : '';
                 $appointmentDateDisplay = $appointmentTimestamp !== false ? date('d/m/Y', $appointmentTimestamp) : '';
             ?>
-            <div class="row g-3 mt-2">
+            <div class="row g-3 mt-2 align-items-end">
                 <div class="col-md-3">
-                    <label>Change Doctor</label>
+                    <label class="form-label small fw-semibold">Change Doctor</label>
                     <select class="form-select" id="doc_name_id" name="doc_name_id">
                         <?php foreach ($doc_spec_l as $row) : ?>
                             <option value="<?= esc($row->id ?? '') ?>" <?= combo_checked($row->id ?? '', $opd_master[0]->doc_id ?? '') ?>><?= esc($row->p_fname ?? '') ?></option>
@@ -314,15 +344,17 @@ $paymentHistoryRows = $payment_history_rows ?? [];
                     </select>
                 </div>
                 <div class="col-md-3">
-                    <label>Date <?= esc($appointmentDateDisplay) ?></label>
+                    <label class="form-label small fw-semibold">Appointment Date <span class="text-muted fw-normal">(<?= esc($appointmentDateDisplay) ?>)</span></label>
                     <input class="form-control" id="datepicker_opddate" name="datepicker_opddate" type="date" value="<?= esc($appointmentDateValue) ?>" />
                 </div>
                 <div class="col-md-3">
-                    <label>OPD Fee <?= esc($opd_master[0]->opd_fee_gross_amount ?? '') ?> / <?= esc($opd_master[0]->opd_fee_amount ?? '') ?></label>
-                    <input style="width: 100px" class="form-control" name="input_opd_fee_amt" id="input_opd_fee_amt" placeholder="Amount" value="<?= esc($opd_master[0]->opd_fee_gross_amount ?? '') ?>" type="text" />
+                    <label class="form-label small fw-semibold">OPD Fee <span class="text-muted fw-normal">(<?= esc($opd_master[0]->opd_fee_gross_amount ?? '') ?> / <?= esc($opd_master[0]->opd_fee_amount ?? '') ?>)</span></label>
+                    <input class="form-control" name="input_opd_fee_amt" id="input_opd_fee_amt" placeholder="Amount" value="<?= esc($opd_master[0]->opd_fee_gross_amount ?? '') ?>" type="text" />
                 </div>
-                <div class="col-md-2">
-                    <button type="button" class="btn btn-primary mt-4" id="update_doc_date">Update Doctor and Date</button>
+                <div class="col-md-3">
+                    <button type="button" class="btn btn-primary text-nowrap w-100" id="update_doc_date">
+                        <i class="bi bi-check2-circle me-1"></i>Update Doctor &amp; Date
+                    </button>
                 </div>
             </div>
             <div class="row g-3 mt-2">
@@ -334,6 +366,7 @@ $paymentHistoryRows = $payment_history_rows ?? [];
             </div>
         <?php endif; ?>
     </form>
+    </div>
 </section>
 
 <div class="clearfix"></div>

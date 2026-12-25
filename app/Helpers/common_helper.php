@@ -41,11 +41,14 @@ function str_to_MysqlDateTime(string $strDate, string $strTime = ''): string
 
 function MysqlDate_to_str(?string $strDate): string
 {
-    if ($strDate === null || $strDate === '') {
+    if ($strDate === null || trim($strDate) === '') {
         return '';
     }
 
-    $date = explode('-', $strDate);
+    $parts = preg_split('/[\sT]+/', trim($strDate));
+    $datePart = $parts[0] ?? '';
+
+    $date = explode('-', $datePart);
     if (count($date) !== 3) {
         return '';
     }

@@ -80,18 +80,18 @@
             <div class="col-xl-4">
                 <div class="card">
                     <div class="card-body profile-card pt-4 d-flex flex-column align-items-center">
-                        <img src="<?=$profile_file_path?>" alt="Profile" class="rounded-circle" style="width: 120px; height: 120px; object-fit: cover;">
-                        <h2 class="mt-3 mb-1"><?=ucwords($data[0]->p_fname) ?></h2>
-                        <h3 class="mb-2"><?=$data[0]->p_code; ?></h3>
+                        <img src="<?=$profile_file_path?>" alt="Profile" class="rounded-circle border border-2 border-primary-subtle shadow-sm" style="width: 120px; height: 120px; object-fit: cover; background: #eaf1fb;">
+                        <h2 class="mt-3 mb-1 text-center"><?= esc(ucwords(strtolower((string) ($data[0]->p_fname ?? '')))) ?></h2>
+                        <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-3 py-1 mb-3 font-monospace"><?= esc($data[0]->p_code ?? '') ?></span>
                         <div class="d-flex gap-2 flex-wrap justify-content-center">
-                            <button type="button" class="btn btn-danger btn-sm" onclick="load_form('<?= base_url('billing/patient/person_record') ?>/<?=$data[0]->id?>/1');">Profile Edit</button>
-                            <button type="button" class="btn btn-success btn-sm" onclick="load_form('<?= base_url('billing/patient/show_profile_image') ?>/<?=$data[0]->id?>/1');">Edit Picture</button>
+                            <button type="button" class="btn btn-outline-danger btn-sm" onclick="load_form('<?= base_url('billing/patient/person_record') ?>/<?=$data[0]->id?>/1');"><i class="bi bi-pencil-square me-1"></i>Edit Profile</button>
+                            <button type="button" class="btn btn-outline-success btn-sm" onclick="load_form('<?= base_url('billing/patient/show_profile_image') ?>/<?=$data[0]->id?>/1');"><i class="bi bi-camera me-1"></i>Photo</button>
                             <?php $consultHistoryBackUrl = base_url('billing/patient/person_record') . '/' . (int) ($data[0]->id ?? 0) . '/0'; ?>
-                            <button type="button" class="btn btn-info btn-sm" onclick="load_form('<?= base_url('billing/patient/show_profile_opd') ?>/<?= (int) ($data[0]->id ?? 0) ?>/1?<?= http_build_query(['back_url' => $consultHistoryBackUrl, 'back_title' => 'Profile']) ?>');">Consult History</button>
+                            <button type="button" class="btn btn-outline-info btn-sm" onclick="load_form('<?= base_url('billing/patient/show_profile_opd') ?>/<?= (int) ($data[0]->id ?? 0) ?>/1?<?= http_build_query(['back_url' => $consultHistoryBackUrl, 'back_title' => 'Profile']) ?>');"><i class="bi bi-clock-history me-1"></i>Consult History</button>
                         </div>
                         <div class="mt-3 w-100">
                             <div class="d-grid gap-2">
-                                <button type="button" class="btn btn-primary btn-sm" id="btn_opd" accesskey="A"><u>A</u>ppointment For OPD</button>
+                                <button type="button" class="btn btn-primary btn-sm fw-semibold" id="btn_opd" accesskey="A"><i class="bi bi-calendar2-plus me-1"></i>Appointment For OPD</button>
                                 <?php if ($canChargeEdit) : ?>
                                     <button type="button" class="btn btn-danger btn-sm" id="btn_lab">Add Charge</button>
                                 <?php endif; ?>
@@ -327,15 +327,37 @@
                                 </div>
                                 <div class="row">
                                     <div class="col-lg-3 col-md-4 label">Email</div>
-                                    <div class="col-lg-9 col-md-8"><?=$data[0]->email1?></div>
+                                    <div class="col-lg-9 col-md-8">
+                                        <?php $patientEmail = trim((string) ($data[0]->email1 ?? '')); ?>
+                                        <?= $patientEmail !== '' ? esc($patientEmail) : '<span class="text-muted small">Not available</span>' ?>
+                                    </div>
                                 </div>
                                 <div class="row">
                                     <div class="col-lg-3 col-md-4 label">Blood Group</div>
-                                    <div class="col-lg-9 col-md-8"><?=$data[0]->blood_group?></div>
+                                    <div class="col-lg-9 col-md-8">
+                                        <?php $patientBloodGroup = trim((string) ($data[0]->blood_group ?? '')); ?>
+                                        <?php if ($patientBloodGroup === '' || strcasecmp($patientBloodGroup, 'Not Define') === 0 || strcasecmp($patientBloodGroup, 'Not Defined') === 0) : ?>
+                                            <span class="text-muted small">Not Defined</span>
+                                        <?php else : ?>
+                                            <span class="badge bg-danger-subtle text-danger border border-danger-subtle"><?= esc($patientBloodGroup) ?></span>
+                                        <?php endif; ?>
+                                    </div>
                                 </div>
                                 <div class="row">
                                     <div class="col-lg-3 col-md-4 label">Address</div>
-                                    <div class="col-lg-9 col-md-8"><?=$data[0]->add1?> <?=$data[0]->city ?> <?=$data[0]->district ?> <?=$data[0]->state ?> <?=$data[0]->zip ?></div>
+                                    <div class="col-lg-9 col-md-8">
+                                        <?php
+                                            $addrSegments = [];
+                                            foreach (['add1', 'city', 'district', 'state', 'zip'] as $addrCol) {
+                                                $seg = trim((string) ($data[0]->{$addrCol} ?? ''), " ,\t\n\r");
+                                                if ($seg !== '' && stripos(implode(' ', $addrSegments), $seg) === false) {
+                                                    $addrSegments[] = $seg;
+                                                }
+                                            }
+                                            $cleanAddr = implode(', ', $addrSegments);
+                                        ?>
+                                        <?= $cleanAddr !== '' ? esc($cleanAddr) : '<span class="text-muted small">Not available</span>' ?>
+                                    </div>
                                 </div>
                             </div>
 

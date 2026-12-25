@@ -169,7 +169,7 @@
             </div>
         </div>
     </div>
-    <div class="toast-container position-fixed top-0 end-0 p-3" id="toast-container"></div>
+    <div class="toast-container position-fixed end-0 p-3" id="toast-container" style="top: 68px; z-index: 1090;"></div>
     <a href="#" class="back-to-top d-flex align-items-center justify-content-center"><i class="bi bi-arrow-up-short"></i></a>
 
     <script src="<?= base_url('assets/vendor/jquery/jquery-3.7.1.min.js') ?>"></script>
@@ -575,8 +575,18 @@
                 }
 
                 var toast = document.createElement('div');
-                var variant = type === 'success' ? 'success' : 'danger';
-                toast.className = 'toast align-items-center text-bg-' + variant + ' border-0';
+                var variant = 'danger';
+                if (type === 'success') {
+                    variant = 'success';
+                } else if (type === 'warning') {
+                    variant = 'warning';
+                } else if (type === 'info') {
+                    variant = 'info';
+                }
+                var closeBtnClass = (variant === 'warning' || variant === 'info') ? 'btn-close' : 'btn-close btn-close-white';
+                var safeTitle = String(title || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                var safeMessage = String(message || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\r?\n/g, '<br>');
+                toast.className = 'toast align-items-center text-bg-' + variant + ' border-0 shadow';
                 toast.setAttribute('role', 'alert');
                 toast.setAttribute('aria-live', 'assertive');
                 toast.setAttribute('aria-atomic', 'true');
@@ -584,22 +594,23 @@
                 toast.innerHTML =
                     '<div class="d-flex">'
                     + '<div class="toast-body">'
-                    + '<strong class="me-2">' + (title || '') + '</strong>' + (message || '')
+                    + (safeTitle ? '<div class="fw-semibold mb-1">' + safeTitle + '</div>' : '')
+                    + '<div>' + safeMessage + '</div>'
                     + '</div>'
-                    + '<button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast" aria-label="Close"></button>'
+                    + '<button type="button" class="' + closeBtnClass + ' me-2 m-auto" data-bs-dismiss="toast" aria-label="Close"></button>'
                     + '</div>';
 
                 container.appendChild(toast);
 
                 if (window.bootstrap && bootstrap.Toast) {
-                    var bsToast = bootstrap.Toast.getOrCreateInstance(toast, { delay: 3000 });
+                    var bsToast = bootstrap.Toast.getOrCreateInstance(toast, { delay: 4500 });
                     bsToast.show();
                 } else {
                     toast.classList.add('show');
                     setTimeout(function() {
                         toast.classList.remove('show');
                         toast.remove();
-                    }, 3000);
+                    }, 4500);
                 }
             };
         }

@@ -2581,7 +2581,20 @@ class Opd extends BaseController
         $referBy = trim((string) ($patient->referby ?? ''));
         $ageSex = trim((string) (($patient->xgender ?? '') . ' / ' . ($patient->age ?? '')));
         $phone = (string) ($patient->mphone1 ?? '');
-        $pAddress = trim((string) (($patient->add1 ?? '') . ', ' . ($patient->add2 ?? '') . ', ' . ($patient->city ?? '')), ' ,');
+        $addrParts = [];
+        $rawAdd1 = trim((string) ($patient->add1 ?? ''), " ,\t\n\r");
+        $rawAdd2 = trim((string) ($patient->add2 ?? ''), " ,\t\n\r");
+        $rawCity = trim((string) ($patient->city ?? ''), " ,\t\n\r");
+        if ($rawAdd1 !== '') {
+            $addrParts[] = $rawAdd1;
+        }
+        if ($rawAdd2 !== '' && stripos($rawAdd1, $rawAdd2) === false) {
+            $addrParts[] = $rawAdd2;
+        }
+        if ($rawCity !== '' && stripos(implode(' ', $addrParts), $rawCity) === false) {
+            $addrParts[] = $rawCity;
+        }
+        $pAddress = preg_replace('/\s*,\s*,+/', ', ', implode(', ', $addrParts)) ?? implode(', ', $addrParts);
 
         $uhidNo = trim((string) ($patient->p_code ?? ''));
         $oldUhid = trim((string) ($patient->old_uhid ?? ''));
@@ -2624,11 +2637,11 @@ class Opd extends BaseController
         $bookTime = '';
         if (!empty($opd->apointment_date)) {
             $dateTime = $opd->apointment_date;
-            // Format datetime to "dd/mm/yyyy HH:MM" format
+            // Format datetime to "dd-mm-yyyy HH:MM" format
             if (preg_match('/^\d{4}-\d{2}-\d{2}/', $dateTime)) {
                 try {
                     $dt = new \DateTime($dateTime);
-                    $bookTime = $dt->format('d/m/Y H:i');
+                    $bookTime = $dt->format('d-m-Y H:i');
                 } catch (\Exception $e) {
                     $bookTime = (string) $dateTime;
                 }

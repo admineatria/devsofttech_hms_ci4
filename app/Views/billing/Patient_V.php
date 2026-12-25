@@ -39,6 +39,53 @@
     .abha-node.active .abha-node-label { color:#007bff; font-weight:600; }
     .abha-node.done   .abha-node-label { color:#28a745; }
     .abha-panel { border-left:3px solid #007bff; padding-left:16px; }
+
+    /* Polished Patient Registration Form UI */
+    .hms-form-section {
+        background: #f8fafd;
+        border: 1px solid #e2e8f0;
+        border-radius: 0.6rem;
+        padding: 1rem 1.15rem;
+        margin-bottom: 1rem;
+    }
+    .hms-form-section-title {
+        font-size: 0.8rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: #1e3a5f;
+        margin-bottom: 0.75rem;
+        padding-bottom: 0.4rem;
+        border-bottom: 1px solid #e2e8f0;
+        display: flex;
+        align-items: center;
+        gap: 0.45rem;
+    }
+    #nperson .form-label {
+        font-size: 0.84rem;
+        font-weight: 600;
+        color: #334155;
+        margin-bottom: 0.3rem;
+    }
+    #nperson .form-select,
+    #nperson .form-control {
+        min-height: 38px;
+        line-height: 1.45;
+        font-size: 0.9rem;
+        border-radius: 0.4rem;
+    }
+    #nperson .form-select {
+        height: 38px;
+        padding-top: 0.375rem;
+        padding-bottom: 0.375rem;
+        padding-right: 2.1rem;
+    }
+    .hms-dup-check-card {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 0.6rem;
+        padding: 0.9rem 1rem;
+    }
 </style>
 <?= view('partials/abha_patient_match_modal') ?>
 <?= view('partials/abha_verify_modal') ?>
@@ -87,249 +134,276 @@
                     <div class="tab-content pt-2" id="patientTabsContent">
                         <div class="tab-pane fade" id="nperson" role="tabpanel" aria-labelledby="nperson-tab">
                             <div class="danger" id="jsError"></div>
-                            <div class="row">
-                                <div class="col-md-8">
+                            <div class="row g-3">
+                                <div class="col-lg-8">
                                     <form action="<?= base_url('billing/patient/create') ?>" method="post" role="form" class="form1 needs-validation" novalidate>
                                         <?= csrf_field() ?>
-                                        <div class="row g-3">
-                                            <div class="col-md-3">
-                                                <div class="form-group">
-                                                    <label class="form-label">Aadhaar Number</label>
-                                                    <input class="form-control" name="input_udai" id="input_udai"
-                                                        placeholder="Aadhaar Number" type="text" autocomplete="off"
-                                                        data-inputmask='"mask": "999999999999"' data-mask
-                                                        onchange="onchange_aadhar()">
-                                                    <div id="udai_feedback" class="mt-1" style="display:none;"></div>
-                                                </div>
+                                        <div class="hms-form-section">
+                                            <div class="hms-form-section-title">
+                                                <i class="bi bi-person-vcard text-primary"></i>
+                                                <span>Identity &amp; Contact</span>
+                                                <span class="ms-auto text-muted fw-normal text-none" style="font-size:0.75rem;text-transform:none;"><span class="text-danger">*</span> Required fields</span>
                                             </div>
-                                            <div class="col-md-3">
-                                                <div class="form-group">
-                                                    <label class="form-label">ABHA ID</label>
-                                                    <input class="form-control" name="input_abha_id" id="input_abha_id"
-                                                        placeholder="14-digit ABHA ID" type="text" autocomplete="off"
-                                                        maxlength="14" data-inputmask='"mask": "99999999999999"' data-mask>
-                                                    <div class="d-flex flex-wrap gap-1 mt-1">
-                                                        <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2" id="np_btn_verify_fp" title="Verify ABHA via Mantra MFS110 L1 Fingerprint">
-                                                            <i class="bi bi-fingerprint me-1"></i>Fingerprint (MFS110)
-                                                        </button>
-                                                        <button type="button" class="btn btn-outline-success btn-sm py-0 px-2" id="np_btn_verify_face" title="Verify ABHA via PC Web Camera">
-                                                            <i class="bi bi-camera-video me-1"></i>Face (Webcam)
-                                                        </button>
+                                            <div class="row g-3">
+                                                <div class="col-md-3">
+                                                    <div class="form-group">
+                                                        <label class="form-label">Phone Number <span class="text-danger">*</span></label>
+                                                        <input class="form-control" name="input_mphone1" id="input_mphone1"
+                                                            placeholder="10-digit mobile" type="text" autocomplete="off" required
+                                                            data-inputmask='"mask": "9999999999"' data-mask
+                                                            onchange="onchange_feild_number()">
+                                                        <div class="invalid-feedback">Please enter a 10-digit phone number.</div>
                                                     </div>
-                                                    <div id="new_person_abha_bio_badge" class="mt-1 d-none"></div>
-                                                    <div id="abha_id_feedback" class="mt-1" style="display:none;"></div>
                                                 </div>
-                                            </div>
-                                            <div class="col-md-3">
-                                                <div class="form-group">
-                                                    <label class="form-label">ABHA Address</label>
-                                                    <input class="form-control" name="input_abha_address" id="input_abha_address"
-                                                        placeholder="e.g. name@abdm" type="text" autocomplete="off" maxlength="100">
-                                                    <div id="abha_address_feedback" class="mt-1" style="display:none;"></div>
+                                                <div class="col-md-3">
+                                                    <div class="form-group">
+                                                        <label class="form-label">Aadhaar Number</label>
+                                                        <input class="form-control" name="input_udai" id="input_udai"
+                                                            placeholder="12-digit Aadhaar" type="text" autocomplete="off"
+                                                            data-inputmask='"mask": "999999999999"' data-mask
+                                                            onchange="onchange_aadhar()">
+                                                        <div id="udai_feedback" class="mt-1" style="display:none;"></div>
+                                                    </div>
                                                 </div>
-                                            </div>
-                                            <div class="col-md-3">
-                                                <div class="form-group">
-                                                    <label class="form-label">Phone Number</label>
-                                                    <input class="form-control" name="input_mphone1" id="input_mphone1"
-                                                        placeholder="Phone Number" type="text" autocomplete="off" required
-                                                        data-inputmask='"mask": "9999999999"' data-mask
-                                                        onchange="onchange_feild_number()">
-                                                    <div class="invalid-feedback">Please enter phone number.</div>
-                                                </div>
-                                            </div>
-                                            <hr/>
-                                            <div class="col-md-2">
-                                                <div class="form-group">
-                                                    <label class="form-label">Title</label>
-                                                    <select class="form-select" name="cbo_title" id="cbo_title"
-                                                        onchange="onchange_title()">
-                                                        <option value="Mr.">Mr.</option>
-                                                        <option value="Mrs.">Mrs.</option>
-                                                        <option value="Ms.">Ms.</option>
-                                                        <option value="Master" selected="selected">Master</option>
-                                                        <option value="Baby">Baby</option>
-                                                        <option value="Baby Girl">Baby Girl</option>
-                                                        <option value="Baby Boy">Baby Boy</option>
-                                                        <option value="Mohd.">Mohd.</option>
-                                                    </select>
-                                                </div>
-                                            </div>
-                                            <div class="col-md-3">
-                                                <div class="form-group">
-                                                    <label class="form-label">Full Name</label>
-                                                    <input class="form-control varchar" name="input_name" id="input_name"
-                                                        placeholder="Full Name" type="text" autocomplete="off" required>
-                                                    <div class="invalid-feedback">Please enter full name.</div>
-                                                </div>
-                                            </div>
-                                            <div class="col-md-3">
-                                                <div class="form-group">
-                                                    <label class="form-label">Gender</label>
-                                                    <div>
-                                                        <div class="form-check form-check-inline">
-                                                            <input class="form-check-input" name="optionsRadios_gender" id="options_gender1" value="1"
-                                                                type="radio" checked>
-                                                            <label class="form-check-label" for="options_gender1">Male</label>
+                                                <div class="col-md-3">
+                                                    <div class="form-group">
+                                                        <label class="form-label">ABHA ID</label>
+                                                        <input class="form-control" name="input_abha_id" id="input_abha_id"
+                                                            placeholder="14-digit ABHA ID" type="text" autocomplete="off"
+                                                            maxlength="14" data-inputmask='"mask": "99999999999999"' data-mask>
+                                                        <div class="d-flex flex-wrap gap-1 mt-1">
+                                                            <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2" id="np_btn_verify_fp" title="Verify ABHA via Mantra MFS110 L1 Fingerprint">
+                                                                <i class="bi bi-fingerprint me-1"></i>Fingerprint
+                                                            </button>
+                                                            <button type="button" class="btn btn-outline-success btn-sm py-0 px-2" id="np_btn_verify_face" title="Verify ABHA via PC Web Camera">
+                                                                <i class="bi bi-camera-video me-1"></i>Face
+                                                            </button>
                                                         </div>
-                                                        <div class="form-check form-check-inline">
-                                                            <input class="form-check-input" name="optionsRadios_gender" id="options_gender2" value="2"
-                                                                type="radio">
-                                                            <label class="form-check-label" for="options_gender2">Female</label>
-                                                        </div>
+                                                        <div id="new_person_abha_bio_badge" class="mt-1 d-none"></div>
+                                                        <div id="abha_id_feedback" class="mt-1" style="display:none;"></div>
+                                                    </div>
+                                                </div>
+                                                <div class="col-md-3">
+                                                    <div class="form-group">
+                                                        <label class="form-label">ABHA Address</label>
+                                                        <input class="form-control" name="input_abha_address" id="input_abha_address"
+                                                            placeholder="e.g. name@abdm" type="text" autocomplete="off" maxlength="100">
+                                                        <div id="abha_address_feedback" class="mt-1" style="display:none;"></div>
                                                     </div>
                                                 </div>
                                             </div>
-                                            
                                         </div>
-                                        <hr />
-                                        <div class="row g-3">
-                                            <?php
-                                            $chk_age = 0;
-                                            if ($chk_age == 1) {
-                                                $checkbox_checked = "checked";
-                                                $age_input_2 = 'style="display: none;"';
-                                                $age_input_1 = '';
-                                            } else {
-                                                $checkbox_checked = "";
-                                                $age_input_1 = 'style="display: none;"';
-                                                $age_input_2 = '';
-                                            }
-                                            ?>
-                                            <div class="col-md-3">
-                                                <div class="form-check form-switch">
-                                                    <input class="form-check-input" type="checkbox" id="chk_age" name="chk_age" <?= $checkbox_checked ?>>
-                                                    <label class="form-check-label" for="chk_age">Estimate Age</label>
-                                                </div>
-                                            </div>
 
-                                            <div class="col-md-6" id="age_input_1" <?= $age_input_1 ?>>
-                                                <div class="form-group">
-                                                    <label class="form-label">Age (in Year - Month)</label>
-                                                    <div class="row g-2">
-                                                        <div class="col-6">
-                                                            <input class="form-control number"
-                                                                name="input_age_year" id="input_age_year"
-                                                                placeholder="Year" type="text" autocomplete="off">
-                                                        </div>
-                                                        <div class="col-6">
-                                                            <input class="form-control number"
-                                                                name="input_age_month" id="input_age_month"
-                                                                placeholder="Month" type="text" autocomplete="off">
+                                        <div class="hms-form-section">
+                                            <div class="hms-form-section-title">
+                                                <i class="bi bi-person-badge text-primary"></i>
+                                                <span>Patient Demographics</span>
+                                            </div>
+                                            <div class="row g-3 align-items-end">
+                                                <div class="col-md-2">
+                                                    <div class="form-group">
+                                                        <label class="form-label">Title</label>
+                                                        <select class="form-select" name="cbo_title" id="cbo_title"
+                                                            onchange="onchange_title()">
+                                                            <option value="Mr." selected="selected">Mr.</option>
+                                                            <option value="Mrs.">Mrs.</option>
+                                                            <option value="Ms.">Ms.</option>
+                                                            <option value="Master">Master</option>
+                                                            <option value="Baby">Baby</option>
+                                                            <option value="Baby Girl">Baby Girl</option>
+                                                            <option value="Baby Boy">Baby Boy</option>
+                                                            <option value="Mohd.">Mohd.</option>
+                                                        </select>
+                                                    </div>
+                                                </div>
+                                                <div class="col-md-5">
+                                                    <div class="form-group">
+                                                        <label class="form-label">Full Name <span class="text-danger">*</span></label>
+                                                        <input class="form-control varchar" name="input_name" id="input_name"
+                                                            placeholder="Enter patient full name" type="text" autocomplete="off" required>
+                                                        <div class="invalid-feedback">Please enter full name.</div>
+                                                    </div>
+                                                </div>
+                                                <div class="col-md-5">
+                                                    <div class="form-group">
+                                                        <label class="form-label d-block">Gender <span class="text-danger">*</span></label>
+                                                        <div class="d-flex align-items-center gap-3 pt-1" style="min-height: 38px;">
+                                                            <div class="form-check form-check-inline mb-0">
+                                                                <input class="form-check-input" name="optionsRadios_gender" id="options_gender1" value="1"
+                                                                    type="radio" checked>
+                                                                <label class="form-check-label" for="options_gender1">Male</label>
+                                                            </div>
+                                                            <div class="form-check form-check-inline mb-0">
+                                                                <input class="form-check-input" name="optionsRadios_gender" id="options_gender2" value="2"
+                                                                    type="radio">
+                                                                <label class="form-check-label" for="options_gender2">Female</label>
+                                                            </div>
                                                         </div>
                                                     </div>
                                                 </div>
                                             </div>
 
-                                            <div class="col-md-4" id="age_input_2" <?= $age_input_2 ?>>
-                                                <label class="form-label">Date of Birth</label>
-                                                <input class="form-control" name="datepicker_dob" id="datepicker_dob"
-                                                    type="date" />
-                                            </div>
-                                        </div>
-                                        <hr />
+                                            <div class="row g-3 align-items-center mt-2 pt-2 border-top">
+                                                <?php
+                                                $chk_age = 0;
+                                                if ($chk_age == 1) {
+                                                    $checkbox_checked = "checked";
+                                                    $age_input_2 = 'style="display: none;"';
+                                                    $age_input_1 = '';
+                                                } else {
+                                                    $checkbox_checked = "";
+                                                    $age_input_1 = 'style="display: none;"';
+                                                    $age_input_2 = '';
+                                                }
+                                                ?>
+                                                <div class="col-md-3">
+                                                    <div class="form-check form-switch mt-2">
+                                                        <input class="form-check-input" type="checkbox" id="chk_age" name="chk_age" <?= $checkbox_checked ?>>
+                                                        <label class="form-check-label fw-semibold" for="chk_age">Estimate Age</label>
+                                                    </div>
+                                                </div>
 
-                                        <div class="row g-3">
-                                            <div class="col-md-3">
-                                                <div class="form-group">
-                                                    <label class="form-label">Relation</label>
-                                                    <select class="form-select" name="cbo_relation" id="cbo_relation">
-                                                        <option value="W/o">W/o</option>
-                                                        <option value="S/o">S/o</option>
-                                                        <option value="D/o">D/o</option>
-                                                        <option value="C/o">C/o</option>
-                                                        <option value="M/o">M/o</option>
-                                                    </select>
+                                                <div class="col-md-6" id="age_input_1" <?= $age_input_1 ?>>
+                                                    <div class="form-group">
+                                                        <label class="form-label">Age (Years / Months) <span class="text-danger">*</span></label>
+                                                        <div class="row g-2">
+                                                            <div class="col-6">
+                                                                <input class="form-control number"
+                                                                    name="input_age_year" id="input_age_year"
+                                                                    placeholder="Years" type="text" autocomplete="off">
+                                                            </div>
+                                                            <div class="col-6">
+                                                                <input class="form-control number"
+                                                                    name="input_age_month" id="input_age_month"
+                                                                    placeholder="Months" type="text" autocomplete="off">
+                                                            </div>
+                                                        </div>
+                                                    </div>
                                                 </div>
-                                            </div>
-                                            <div class="col-md-3">
-                                                <div class="form-group">
-                                                    <label class="form-label">Relative Name</label>
-                                                    <input class="form-control" name="input_relative_name"
-                                                        id="input_relative_name" placeholder="Full Name" type="text"
-                                                        onchange="onchange_relative_name()"
-                                                        autocomplete="off" required>
-                                                    <div class="invalid-feedback">Please enter relative name.</div>
-                                                </div>
-                                            </div>
-                                            <div class="col-md-3">
-                                                <div class="form-group">
-                                                    <label class="form-label">Blood Group</label>
 
-                                                    <select class="form-select" name="input_blood_group" id="input_blood_group">
-                                                        <?php foreach ($blood_group as $row) { ?>
-	                                                            <option value="<?= $row->blood_group ?>" <?= strcasecmp((string) $row->blood_group, 'Not Define') === 0 ? 'selected' : '' ?>><?= $row->blood_group ?></option>
-                                                        <?php } ?>
-                                                    </select>
-                                                </div>
-                                            </div>
-                                            <div class="col-md-3">
-                                                <div class="form-group">
-                                                    <label class="form-label">Refer By</label>
-                                                    <input class="form-control" name="refer_by_name" id="refer_by_name"
-                                                        list="refer_by_name_list" placeholder="Type to search referral"
-                                                        autocomplete="off">
-                                                    <datalist id="refer_by_name_list">
-                                                        <?php foreach (($refer_master ?? []) as $row) : ?>
-                                                            <?php $referLabel = trim((string) (($row->title ?? '') . ' ' . ($row->f_name ?? ''))); ?>
-                                                            <option value="<?= esc($referLabel) ?>"></option>
-                                                        <?php endforeach; ?>
-                                                    </datalist>
-                                                </div>
-                                            </div>
-                                            <div class="col-md-6">
-                                                <div class="form-group">
-                                                    <label class="form-label">Address</label>
-                                                    <input class="form-control" name="input_address"
-                                                        placeholder="Address" type="text" autocomplete="on">
-                                                </div>
-                                            </div>
-                                            <div class="col-md-3">
-                                                <div class="form-group">
-                                                    <label class="form-label">City</label>
-                                                    <input class="form-control" name="input_city" id="input_city"
-                                                        placeholder="City" type="text" autocomplete="on">
-                                                </div>
-                                            </div>
-                                            <div class="col-md-3">
-                                                <div class="form-group">
-                                                    <label class="form-label">Pin/Zip Code</label>
-                                                    <input class="form-control" name="input_zip" id="input_zip"
-                                                        placeholder="Pin/Zip Code" type="text" autocomplete="on">
-                                                </div>
-                                            </div>
-
-                                            <div class="col-md-3">
-                                                <div class="form-group">
-                                                    <label class="form-label">District</label>
-                                                    <input class="form-control" name="input_district"
-                                                        id="input_district" placeholder="Type to search or add new…" type="text"
-                                                        autocomplete="off">
-                                                    <div class="form-text text-muted small">Type to search; unlisted districts can be entered freely.</div>
-                                                </div>
-                                            </div>
-                                            <div class="col-md-3">
-                                                <div class="form-group">
-                                                    <label class="form-label">State</label>
-                                                    <select class="form-select" name="input_state" id="input_state">
-                                                        <option value="">— Select State —</option>
-                                                        <?php foreach (($india_states ?? []) as $st): ?>
-                                                        <option value="<?= esc($st['state_name']) ?>"><?= esc($st['state_name']) ?></option>
-                                                        <?php endforeach; ?>
-                                                    </select>
+                                                <div class="col-md-4" id="age_input_2" <?= $age_input_2 ?>>
+                                                    <label class="form-label">Date of Birth <span class="text-danger">*</span></label>
+                                                    <input class="form-control" name="datepicker_dob" id="datepicker_dob"
+                                                        type="date" />
                                                 </div>
                                             </div>
                                         </div>
-                                        <hr />
-                                        <div class="row g-3">
-                                            <div class="col-md-3">
-                                                <button type="submit" id="RegisterPatient" class="btn btn-primary">Register Patient</button>
+
+                                        <div class="hms-form-section">
+                                            <div class="hms-form-section-title">
+                                                <i class="bi bi-people text-primary"></i>
+                                                <span>Guardian, Clinical &amp; Address</span>
                                             </div>
+                                            <div class="row g-3">
+                                                <div class="col-md-2">
+                                                    <div class="form-group">
+                                                        <label class="form-label">Relation</label>
+                                                        <select class="form-select" name="cbo_relation" id="cbo_relation">
+                                                            <option value="S/o" selected="selected">S/o</option>
+                                                            <option value="W/o">W/o</option>
+                                                            <option value="D/o">D/o</option>
+                                                            <option value="C/o">C/o</option>
+                                                            <option value="M/o">M/o</option>
+                                                        </select>
+                                                    </div>
+                                                </div>
+                                                <div class="col-md-4">
+                                                    <div class="form-group">
+                                                        <label class="form-label">Relative Name <span class="text-danger">*</span></label>
+                                                        <input class="form-control" name="input_relative_name"
+                                                            id="input_relative_name" placeholder="Father / Husband / Guardian name" type="text"
+                                                            onchange="onchange_relative_name()"
+                                                            autocomplete="off" required>
+                                                        <div class="invalid-feedback">Please enter relative name.</div>
+                                                    </div>
+                                                </div>
+                                                <div class="col-md-3">
+                                                    <div class="form-group">
+                                                        <label class="form-label">Blood Group</label>
+                                                        <select class="form-select" name="input_blood_group" id="input_blood_group">
+                                                            <?php foreach ($blood_group as $row) { ?>
+                                                                <option value="<?= $row->blood_group ?>" <?= strcasecmp((string) $row->blood_group, 'Not Define') === 0 ? 'selected' : '' ?>><?= strcasecmp((string) $row->blood_group, 'Not Define') === 0 ? 'Not Defined' : esc($row->blood_group) ?></option>
+                                                            <?php } ?>
+                                                        </select>
+                                                    </div>
+                                                </div>
+                                                <div class="col-md-3">
+                                                    <div class="form-group">
+                                                        <label class="form-label">Refer By</label>
+                                                        <input class="form-control" name="refer_by_name" id="refer_by_name"
+                                                            list="refer_by_name_list" placeholder="Search referral..."
+                                                            autocomplete="off">
+                                                        <datalist id="refer_by_name_list">
+                                                            <?php foreach (($refer_master ?? []) as $row) : ?>
+                                                                <?php $referLabel = trim((string) (($row->title ?? '') . ' ' . ($row->f_name ?? ''))); ?>
+                                                                <option value="<?= esc($referLabel) ?>"></option>
+                                                            <?php endforeach; ?>
+                                                        </datalist>
+                                                    </div>
+                                                </div>
+                                                <div class="col-md-6">
+                                                    <div class="form-group">
+                                                        <label class="form-label">Address</label>
+                                                        <input class="form-control" name="input_address"
+                                                            placeholder="House no., street, locality" type="text" autocomplete="on">
+                                                    </div>
+                                                </div>
+                                                <div class="col-md-3">
+                                                    <div class="form-group">
+                                                        <label class="form-label">City</label>
+                                                        <input class="form-control" name="input_city" id="input_city"
+                                                            placeholder="City" type="text" autocomplete="on">
+                                                    </div>
+                                                </div>
+                                                <div class="col-md-3">
+                                                    <div class="form-group">
+                                                        <label class="form-label">Pin/Zip Code</label>
+                                                        <input class="form-control" name="input_zip" id="input_zip"
+                                                            placeholder="Pin/Zip Code" type="text" autocomplete="on">
+                                                    </div>
+                                                </div>
+                                                <div class="col-md-4">
+                                                    <div class="form-group">
+                                                        <label class="form-label">District</label>
+                                                        <input class="form-control" name="input_district"
+                                                            id="input_district" placeholder="Type to search or add new…" type="text"
+                                                            autocomplete="off">
+                                                        <div class="form-text text-muted small">Unlisted districts can be entered freely.</div>
+                                                    </div>
+                                                </div>
+                                                <div class="col-md-4">
+                                                    <div class="form-group">
+                                                        <label class="form-label">State</label>
+                                                        <select class="form-select" name="input_state" id="input_state">
+                                                            <option value="">— Select State —</option>
+                                                            <?php foreach (($india_states ?? []) as $st): ?>
+                                                            <option value="<?= esc($st['state_name']) ?>"><?= esc($st['state_name']) ?></option>
+                                                            <?php endforeach; ?>
+                                                        </select>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <div class="d-flex align-items-center justify-content-end gap-2 mt-2">
+                                            <button type="submit" id="RegisterPatient" class="btn btn-primary px-4">
+                                                <i class="bi bi-person-plus-fill me-1"></i>Register Patient
+                                            </button>
                                         </div>
                                     </form>
                                 </div>
-                                <div class="col-md-4" id="search_result_update">
-
+                                <div class="col-lg-4">
+                                    <div class="hms-dup-check-card">
+                                        <div class="hms-form-section-title mb-2">
+                                            <i class="bi bi-search text-primary"></i>
+                                            <span>Existing Patient Check</span>
+                                        </div>
+                                        <div id="search_result_update">
+                                            <div class="small text-muted">
+                                                Enter a phone number, Aadhaar, or relative name to automatically check for existing patient records and prevent duplicates.
+                                            </div>
+                                        </div>
+                                    </div>
                                 </div>
                             </div>
                         </div>
@@ -2391,8 +2465,13 @@
 
         if (d == "Mr." || d == "Master" || d == "Baby Boy" || d == "Mohd.") {
             $("#options_gender1").prop("checked", true);
+            $('#cbo_relation').val('S/o');
+        } else if (d == "Mrs.") {
+            $("#options_gender2").prop("checked", true);
+            $('#cbo_relation').val('W/o');
         } else {
             $("#options_gender2").prop("checked", true);
+            $('#cbo_relation').val('D/o');
         }
     }
 </script>

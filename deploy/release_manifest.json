@@ -1,12 +1,13 @@
 {
-  "version": "26.12.24.02",
-  "released_at": "2026-12-24 16:18:00",
-  "summary": "ABDM Cron Memory Optimization (512M CLI + Lazy FHIR Bundle Loading) & CLI Option Parsing Fix",
+  "version": "26.12.25.01",
+  "released_at": "2026-12-25 12:25:00",
+  "summary": "OPD Invoice Date Fix, Patient Registration Validation Labels & UI Polish",
   "highlights": [
-    "IPD Discharge Summary & IPD Billing Invoice FHIR records are now staged immediately upon IPD Billing Discharge (ipd_status = 1) and refreshed automatically on every IPD bill/payment/charge update — ready for immediate manual Link Care Context on the ABDM Task Board",
-    "Enforced a 24-hour cooling window (Config\\AbdmConnector::$autoLinkDelayDischargeHours = 24) in both abdm:taskboard-sync and abdm:push-sync so cron auto-links IPD Discharge & IPD Billing records only 24 hours after billing discharge or the last bill edit",
-    "Fixed IPD Discharge cron linking to dynamically build the complete DischargeSummaryRecord FHIR bundle + PDF attachment via AbdmGateway::buildIpdDischargeGatewayPayload() (matching manual link), added billing-discharge backfill, fixed ipd_discharge.ipd_id timestamp resolution, and prevented queue starvation",
-    "Added ABHA Address (@abdm/@sbx) guard in cron and warning indicator on the ABDM Task Board when a patient only has a 14-digit ABHA number without an ABHA address"
+    "Fixed corrupted OPD appointment date display (time injected inside date) by stripping time in MysqlDate_to_str()",
+    "Replaced raw technical field names (e.g. input_relative_name) with clear human-readable labels in Patient Registration and Edit validation errors",
+    "Positioned notification toasts below the top header bar with clean multiline formatting and warning/info styling",
+    "Redesigned New Patient Registration form with grouped sections, required (*) indicators, logical defaults (Mr. / S/o), clean select styling, and an Existing Patient Check panel",
+    "Polished Patient Profile (modern SVG avatar placeholder, clean Blood Group/Email/Address formatting), OPD Invoice card layout & status badges, PDF address formatting, Dashboard equal-height cards & 2x2 table grid, and guarded TinyMCE initialization on login"
   ],
   "run_migrations": false,
   "clear_cache": true

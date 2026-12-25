@@ -43,9 +43,9 @@ $trendRecordsLinked = $abdm['trend_records_linked'] ?? [];
 </div>
 
 <section class="section dashboard">
-    <div class="row">
+    <div class="row g-3 mb-3">
         <div class="col-xxl col-md-6">
-            <div class="card info-card sales-card dashboard-drill-card" role="button" tabindex="0" data-dashboard-url="<?= base_url('dashboard/opd') ?>" data-dashboard-title="OPD Dashboard">
+            <div class="card info-card sales-card dashboard-drill-card h-100 mb-0" role="button" tabindex="0" data-dashboard-url="<?= base_url('dashboard/opd') ?>" data-dashboard-title="OPD Dashboard">
                 <div class="card-body">
                     <h5 class="card-title">OPD <span>| Today</span></h5>
                     <div class="d-flex align-items-center">
@@ -62,7 +62,7 @@ $trendRecordsLinked = $abdm['trend_records_linked'] ?? [];
         </div>
 
         <div class="col-xxl col-md-6">
-            <div class="card info-card revenue-card dashboard-drill-card" role="button" tabindex="0" data-dashboard-url="<?= base_url('dashboard/ipd') ?>" data-dashboard-title="IPD Dashboard">
+            <div class="card info-card revenue-card dashboard-drill-card h-100 mb-0" role="button" tabindex="0" data-dashboard-url="<?= base_url('dashboard/ipd') ?>" data-dashboard-title="IPD Dashboard">
                 <div class="card-body">
                     <h5 class="card-title">Admit & Discharge <span>| Today</span></h5>
                     <div class="d-flex align-items-center">
@@ -79,7 +79,7 @@ $trendRecordsLinked = $abdm['trend_records_linked'] ?? [];
         </div>
 
         <div class="col-xxl col-md-6">
-            <div class="card info-card customers-card dashboard-drill-card" role="button" tabindex="0" data-dashboard-url="<?= base_url('dashboard/ipd') ?>" data-dashboard-title="IPD Dashboard">
+            <div class="card info-card customers-card dashboard-drill-card h-100 mb-0" role="button" tabindex="0" data-dashboard-url="<?= base_url('dashboard/ipd') ?>" data-dashboard-title="IPD Dashboard">
                 <div class="card-body">
                     <h5 class="card-title">Current IPD <span>| In-house</span></h5>
                     <div class="d-flex align-items-center">
@@ -96,7 +96,7 @@ $trendRecordsLinked = $abdm['trend_records_linked'] ?? [];
         </div>
 
         <div class="col-xxl col-md-6">
-            <div class="card info-card dashboard-drill-card" role="button" tabindex="0" data-dashboard-url="<?= base_url('dashboard/diagnosis') ?>" data-dashboard-title="Diagnosis Dashboard">
+            <div class="card info-card dashboard-drill-card h-100 mb-0" role="button" tabindex="0" data-dashboard-url="<?= base_url('dashboard/diagnosis') ?>" data-dashboard-title="Diagnosis Dashboard">
                 <div class="card-body">
                     <h5 class="card-title">Diagnosis <span>| Today</span></h5>
                     <div class="d-flex align-items-center"><div class="card-icon rounded-circle d-flex align-items-center justify-content-center"><i class="bi bi-clipboard2-pulse"></i></div><div class="ps-3"><h6><?= esc((string) $diagnosisToday) ?></h6><span class="text-muted small pt-1">Completed: <?= esc((string) $diagnosisCompletedToday) ?></span></div></div>
@@ -105,7 +105,7 @@ $trendRecordsLinked = $abdm['trend_records_linked'] ?? [];
         </div>
 
         <div class="col-xxl col-md-6">
-            <div class="card info-card">
+            <div class="card info-card h-100 mb-0">
                 <div class="card-body">
                     <h5 class="card-title">Daily Trend <span>| Current Month</span></h5>
                     <div class="d-flex align-items-center">
@@ -122,8 +122,8 @@ $trendRecordsLinked = $abdm['trend_records_linked'] ?? [];
         </div>
     </div>
 
-    <div class="row mb-1">
-        <div class="col-12 d-flex align-items-center justify-content-between flex-wrap gap-2 mb-2">
+    <div class="row g-3 mb-3">
+        <div class="col-12 d-flex align-items-center justify-content-between flex-wrap gap-2">
             <div class="d-flex align-items-center gap-2">
                 <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2 py-1">
                     <i class="bi bi-shield-check me-1"></i>ABDM Insights
@@ -136,7 +136,7 @@ $trendRecordsLinked = $abdm['trend_records_linked'] ?? [];
         </div>
 
         <div class="col-xxl-3 col-md-6">
-            <div class="card info-card abdm-card abdm-card-verified dashboard-drill-card" role="button" tabindex="0" data-dashboard-url="<?= base_url('dashboard/abdm') ?>" data-dashboard-title="ABDM Insights Dashboard">
+            <div class="card info-card abdm-card abdm-card-verified dashboard-drill-card h-100 mb-0" role="button" tabindex="0" data-dashboard-url="<?= base_url('dashboard/abdm') ?>" data-dashboard-title="ABDM Insights Dashboard">
                 <div class="card-body">
                     <h5 class="card-title">ABHA Verified <span>| Today</span></h5>
                     <div class="d-flex align-items-center">
@@ -157,7 +157,7 @@ $trendRecordsLinked = $abdm['trend_records_linked'] ?? [];
         </div>
 
         <div class="col-xxl-3 col-md-6">
-            <div class="card info-card abdm-card abdm-card-created dashboard-drill-card" role="button" tabindex="0" data-dashboard-url="<?= base_url('dashboard/abdm') ?>" data-dashboard-title="ABDM Insights Dashboard">
+            <div class="card info-card abdm-card abdm-card-created dashboard-drill-card h-100 mb-0" role="button" tabindex="0" data-dashboard-url="<?= base_url('dashboard/abdm') ?>" data-dashboard-title="ABDM Insights Dashboard">
                 <div class="card-body">
                     <h5 class="card-title">New ABHA Created <span>| Today</span></h5>
                     <div class="d-flex align-items-center">
@@ -178,7 +178,7 @@ $trendRecordsLinked = $abdm['trend_records_linked'] ?? [];
         </div>
 
         <div class="col-xxl-3 col-md-6">
-            <div class="card info-card abdm-card abdm-card-records dashboard-drill-card" role="button" tabindex="0" data-dashboard-url="<?= base_url('dashboard/abdm') ?>" data-dashboard-title="ABDM Insights Dashboard">
+            <div class="card info-card abdm-card abdm-card-records dashboard-drill-card h-100 mb-0" role="button" tabindex="0" data-dashboard-url="<?= base_url('dashboard/abdm') ?>" data-dashboard-title="ABDM Insights Dashboard">
                 <div class="card-body">
                     <h5 class="card-title">Digital Records Linked <span>| Today</span></h5>
                     <div class="d-flex align-items-center">
@@ -199,7 +199,7 @@ $trendRecordsLinked = $abdm['trend_records_linked'] ?? [];
         </div>
 
         <div class="col-xxl-3 col-md-6">
-            <div class="card info-card abdm-card abdm-card-tokens dashboard-drill-card" role="button" tabindex="0" data-dashboard-url="<?= base_url('dashboard/abdm') ?>" data-dashboard-title="ABDM Insights Dashboard">
+            <div class="card info-card abdm-card abdm-card-tokens dashboard-drill-card h-100 mb-0" role="button" tabindex="0" data-dashboard-url="<?= base_url('dashboard/abdm') ?>" data-dashboard-title="ABDM Insights Dashboard">
                 <div class="card-body">
                     <h5 class="card-title">Scan &amp; Share Tokens <span>| Today</span></h5>
                     <div class="d-flex align-items-center">
@@ -243,43 +243,13 @@ $trendRecordsLinked = $abdm['trend_records_linked'] ?? [];
         </div>
     </div>
 
-    <div class="row">
-        <div class="col-xl-4">
-            <div class="card">
-                <div class="card-body">
-                    <h5 class="card-title">OPD by Organization</h5>
-                    <div class="table-responsive">
-                        <table class="table table-sm table-hover">
-                            <thead>
-                                <tr>
-                                    <th>Organization</th>
-                                    <th class="text-end">Cases</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <?php if (!empty($opdOrgList)) : ?>
-                                    <?php foreach ($opdOrgList as $row) : ?>
-                                        <tr>
-                                            <td><?= esc($row->org_name ?? 'Direct') ?></td>
-                                            <td class="text-end"><?= esc((string) $row->total_cases) ?></td>
-                                        </tr>
-                                    <?php endforeach; ?>
-                                <?php else : ?>
-                                    <tr>
-                                        <td colspan="2" class="text-center text-muted">No data</td>
-                                    </tr>
-                                <?php endif; ?>
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            </div>
-
-            <div class="card">
+    <div class="row g-3">
+        <div class="col-xl-6">
+            <div class="card h-100 mb-0">
                 <div class="card-body">
                     <h5 class="card-title">OPD by Doctor</h5>
                     <div class="table-responsive">
-                        <table class="table table-sm table-hover">
+                        <table class="table table-sm table-hover align-middle mb-0">
                             <thead>
                                 <tr>
                                     <th>Doctor</th>
@@ -310,12 +280,44 @@ $trendRecordsLinked = $abdm['trend_records_linked'] ?? [];
             </div>
         </div>
 
-        <div class="col-xl-4">
-            <div class="card">
+        <div class="col-xl-6">
+            <div class="card h-100 mb-0">
+                <div class="card-body">
+                    <h5 class="card-title">OPD by Organization</h5>
+                    <div class="table-responsive">
+                        <table class="table table-sm table-hover align-middle mb-0">
+                            <thead>
+                                <tr>
+                                    <th>Organization</th>
+                                    <th class="text-end">Cases</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php if (!empty($opdOrgList)) : ?>
+                                    <?php foreach ($opdOrgList as $row) : ?>
+                                        <tr>
+                                            <td><?= esc($row->org_name ?? 'Direct') ?></td>
+                                            <td class="text-end"><?= esc((string) $row->total_cases) ?></td>
+                                        </tr>
+                                    <?php endforeach; ?>
+                                <?php else : ?>
+                                    <tr>
+                                        <td colspan="2" class="text-center text-muted">No data</td>
+                                    </tr>
+                                <?php endif; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-xl-6">
+            <div class="card h-100 mb-0">
                 <div class="card-body">
                     <h5 class="card-title">IPD Doctors</h5>
                     <div class="table-responsive">
-                        <table class="table table-sm table-hover">
+                        <table class="table table-sm table-hover align-middle mb-0">
                             <thead>
                                 <tr>
                                     <th>Doctor</th>
@@ -342,12 +344,12 @@ $trendRecordsLinked = $abdm['trend_records_linked'] ?? [];
             </div>
         </div>
 
-        <div class="col-xl-4">
-            <div class="card">
+        <div class="col-xl-6">
+            <div class="card h-100 mb-0">
                 <div class="card-body">
                     <h5 class="card-title">IPD by Organization</h5>
                     <div class="table-responsive">
-                        <table class="table table-sm table-hover">
+                        <table class="table table-sm table-hover align-middle mb-0">
                             <thead>
                                 <tr>
                                     <th>Organization</th>

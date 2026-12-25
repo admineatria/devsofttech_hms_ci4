@@ -121,8 +121,15 @@ $qrPackageAvailable = class_exists('\\Mpdf\\QrCode\\QrCode');
             </td>
             <td style="width:66%;">
                 <div class="hospital-name" style="font-size: <?= (int) $hospitalNameFontSize ?>px;"><?= esc($hospitalName) ?></div>
-                <?php if ($hospitalAddress1 !== '' || $hospitalAddress2 !== '') : ?>
-                    <div class="hospital-line"><?= esc(trim($hospitalAddress1 . ', ' . $hospitalAddress2, ', ')) ?></div>
+                <?php
+                    $hospitalAddressParts = array_values(array_filter([
+                        trim($hospitalAddress1, " ,\t\n\r"),
+                        trim($hospitalAddress2, " ,\t\n\r"),
+                    ], static fn ($v) => $v !== ''));
+                    $hospitalAddressClean = preg_replace('/\s*,\s*,+/', ', ', implode(', ', $hospitalAddressParts)) ?? implode(', ', $hospitalAddressParts);
+                ?>
+                <?php if ($hospitalAddressClean !== '') : ?>
+                    <div class="hospital-line"><?= esc($hospitalAddressClean) ?></div>
                 <?php endif; ?>
                 <?php if ($hospitalPhone !== '' || $hospitalEmail !== '') : ?>
                     <div class="hospital-line">
