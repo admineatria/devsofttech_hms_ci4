@@ -15,6 +15,11 @@ $paymentHistoryRows = $payment_history_rows ?? [];
 <?php
 $opdStatusCode = (int) ($opd_master[0]->opd_status ?? 0);
 $paymentStatusCode = (int) ($opd_master[0]->payment_status ?? 0);
+$paidAmountVal = round((float) ($paid_amount ?? 0), 2);
+$netPayableVal = round((float) ($opd_master[0]->opd_fee_amount ?? 0), 2);
+$pendingAmountVal = max(0.0, round((float) ($pending_amount ?? ($netPayableVal - $paidAmountVal)), 2));
+$isPartialPaid = ($paymentStatusCode === 0 && $paidAmountVal > 0 && $pendingAmountVal > 0.009);
+
 $opdStatusBadgeClass = 'bg-warning-subtle text-warning border-warning-subtle';
 $opdStatusLabel = 'Payment Pending';
 if ($opdStatusCode === 3) {
@@ -26,6 +31,9 @@ if ($opdStatusCode === 3) {
 } elseif ($paymentStatusCode !== 0) {
     $opdStatusBadgeClass = 'bg-success-subtle text-success border-success-subtle';
     $opdStatusLabel = 'Paid';
+} elseif ($isPartialPaid) {
+    $opdStatusBadgeClass = 'bg-info-subtle text-info border-info-subtle';
+    $opdStatusLabel = 'Partially Paid';
 }
 
 $rawOpdBookDate = trim((string) ($opd_master[0]->opd_book_date ?? ''));
@@ -127,120 +135,174 @@ if ($rawOpdBookDate !== '' && ($bookTs = strtotime($rawOpdBookDate)) !== false) 
                         <?php endif; ?>
                         <tr class="table-primary">
                             <th colspan="3" class="text-end">Net Payable Amount</th>
-                            <th class="text-end fs-6">₹ <?= esc($opd_master[0]->opd_fee_amount ?? '') ?></th>
+                            <th class="text-end fs-6">₹ <?= esc(number_format($netPayableVal, 2, '.', '')) ?></th>
                             <th></th>
                         </tr>
+                        <?php if ($paidAmountVal > 0) : ?>
+                            <tr>
+                                <th colspan="3" class="text-end text-success">Paid So Far</th>
+                                <th class="text-end text-success">₹ <?= esc(number_format($paidAmountVal, 2, '.', '')) ?></th>
+                                <th></th>
+                            </tr>
+                            <?php if ($pendingAmountVal > 0.009) : ?>
+                                <tr class="table-warning">
+                                    <th colspan="3" class="text-end">Balance Due</th>
+                                    <th class="text-end fs-6">₹ <?= esc(number_format($pendingAmountVal, 2, '.', '')) ?></th>
+                                    <th></th>
+                                </tr>
+                            <?php endif; ?>
+                        <?php endif; ?>
                     </tbody>
                 </table>
             </div>
         </div>
 
         <?php if (($opd_master[0]->payment_status ?? 0) == 0 && ($refund_status ?? 0) == 0) : ?>
+            <?php $pendingFormatted = number_format($pendingAmountVal, 2, '.', ''); ?>
             <div class="payment_type">
-                <div class="jsError text-danger"></div>
-                <div id="payment_type" class="row">
-                    <div class="col-md-12">
-                        <div class="form-group">
-                            <label>Payment Mode</label>
-                            <div class="accordion" id="accordionPayment">
-                                <?php if (($pending_amount ?? 0) > 0) : ?>
-                                    <div class="accordion-item">
-                                        <h2 class="accordion-header" id="headingCash">
-                                            <button class="accordion-button" type="button" data-bs-toggle="collapse" data-bs-target="#collapseCash" aria-expanded="true" aria-controls="collapseCash">
-                                                Cash
-                                            </button>
-                                        </h2>
-                                        <div id="collapseCash" class="accordion-collapse collapse show" aria-labelledby="headingCash" data-bs-parent="#accordionPayment">
-                                            <div class="accordion-body">
-                                                <button type="button" class="btn btn-primary" id="btn_update1">Confirm Cash Received and Print Receipt</button>
-                                            </div>
-                                        </div>
-                                    </div>
-                                    <div class="accordion-item">
-                                        <h2 class="accordion-header" id="headingCard">
-                                            <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#collapseCard" aria-expanded="false" aria-controls="collapseCard">
-                                                Credit / Debit Card / UPI / Online
-                                            </button>
-                                        </h2>
-                                        <div id="collapseCard" class="accordion-collapse collapse" aria-labelledby="headingCard" data-bs-parent="#accordionPayment">
-                                            <div class="accordion-body">
-                                                <div class="row g-3 align-items-end">
-                                                    <div class="col-md-4">
-                                                        <div class="form-group">
-                                                            <label class="form-label small fw-semibold">Payment By</label>
-                                                            <select class="form-select" name="cbo_pay_type" id="cbo_pay_type">
-                                                                <?php foreach ($bank_data as $row) : ?>
-                                                                    <option value="<?= esc($row->id ?? '') ?>"><?= esc($row->pay_type ?? '') ?> [<?= esc($row->bank_name ?? '') ?>]</option>
-                                                                <?php endforeach; ?>
-                                                            </select>
-                                                        </div>
-                                                    </div>
-                                                    <div class="col-md-4">
-                                                        <div class="form-group">
-                                                            <label class="form-label small fw-semibold">Tran. ID / Ref.</label>
-                                                            <input class="form-control" id="input_card_tran" placeholder="Card / UPI Tran. ID" type="text" autocomplete="off">
-                                                        </div>
-                                                    </div>
-                                                    <div class="col-md-4">
-                                                        <div class="form-group">
-                                                            <label class="form-label small fw-semibold d-block">Confirm Bank / Online Payment</label>
-                                                            <button type="button" class="btn btn-primary w-100" id="btn_update2">
-                                                                <i class="bi bi-check2-circle me-1"></i>Confirm Payment
-                                                            </button>
-                                                        </div>
-                                                    </div>
+                <div class="jsError text-danger mb-2"></div>
+                <div id="payment_type" class="card border shadow-none bg-light-subtle">
+                    <div class="card-header bg-white border-bottom py-3">
+                        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                            <div>
+                                <h6 class="mb-0 fw-bold text-primary-emphasis">
+                                    <i class="bi bi-wallet2 me-1 text-primary"></i>Collect Payment
+                                </h6>
+                                <div class="small text-muted">Enter full or partial amount to support split payments (e.g. Cash + UPI/Card).</div>
+                            </div>
+                            <div class="d-flex flex-wrap gap-2">
+                                <span class="badge bg-light text-dark border px-3 py-2">
+                                    Net: <strong>₹ <?= esc(number_format($netPayableVal, 2, '.', '')) ?></strong>
+                                </span>
+                                <?php if ($paidAmountVal > 0) : ?>
+                                    <span class="badge bg-success-subtle text-success border border-success-subtle px-3 py-2">
+                                        Paid: <strong>₹ <?= esc(number_format($paidAmountVal, 2, '.', '')) ?></strong>
+                                    </span>
+                                <?php endif; ?>
+                                <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-3 py-2">
+                                    Balance Due: <strong id="opd_balance_due_display">₹ <?= esc($pendingFormatted) ?></strong>
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="card-body pt-3">
+                        <input type="hidden" id="opd_pending_amount" value="<?= esc($pendingFormatted) ?>" />
+                        <?php if ($pendingAmountVal > 0) : ?>
+                            <ul class="nav nav-pills mb-3 gap-2" id="opdPaymentTabs" role="tablist">
+                                <li class="nav-item" role="presentation">
+                                    <button class="nav-link active fw-semibold" id="tab-pay-cash" data-bs-toggle="pill" data-bs-target="#pane-pay-cash" type="button" role="tab" aria-controls="pane-pay-cash" aria-selected="true">
+                                        <i class="bi bi-cash-stack me-1"></i>Cash
+                                    </button>
+                                </li>
+                                <li class="nav-item" role="presentation">
+                                    <button class="nav-link fw-semibold" id="tab-pay-bank" data-bs-toggle="pill" data-bs-target="#pane-pay-bank" type="button" role="tab" aria-controls="pane-pay-bank" aria-selected="false">
+                                        <i class="bi bi-credit-card-2-front me-1"></i>Credit / Debit Card / UPI / Online
+                                    </button>
+                                </li>
+                                <?php if (($opd_master[0]->insurance_id ?? 0) > 0) : ?>
+                                    <li class="nav-item" role="presentation">
+                                        <button class="nav-link fw-semibold" id="tab-pay-org" data-bs-toggle="pill" data-bs-target="#pane-pay-org" type="button" role="tab" aria-controls="pane-pay-org" aria-selected="false">
+                                            <i class="bi bi-building-check me-1"></i>Credit to Organization
+                                        </button>
+                                    </li>
+                                <?php endif; ?>
+                            </ul>
+
+                            <div class="tab-content" id="opdPaymentTabContent">
+                                <div class="tab-pane fade show active" id="pane-pay-cash" role="tabpanel" aria-labelledby="tab-pay-cash">
+                                    <div class="p-3 bg-white border rounded-3">
+                                        <div class="row g-3 align-items-end">
+                                            <div class="col-md-4">
+                                                <label class="form-label small fw-semibold" for="input_cash_amount">Cash Amount to Receive (₹)</label>
+                                                <div class="input-group">
+                                                    <span class="input-group-text fw-bold">₹</span>
+                                                    <input type="number" step="0.01" min="0.01" max="<?= esc($pendingFormatted) ?>"
+                                                           class="form-control fw-bold" id="input_cash_amount" name="input_cash_amount"
+                                                           value="<?= esc($pendingFormatted) ?>" autocomplete="off" />
                                                 </div>
                                             </div>
-                                        </div>
-                                    </div>
-                                <?php elseif (($pending_amount ?? 0) == 0) : ?>
-                                    <div class="accordion-item">
-                                        <h2 class="accordion-header" id="headingZero">
-                                            <button class="accordion-button" type="button" data-bs-toggle="collapse" data-bs-target="#collapseZero" aria-expanded="true" aria-controls="collapseZero">
-                                                Zero Amount
-                                            </button>
-                                        </h2>
-                                        <div id="collapseZero" class="accordion-collapse collapse show" aria-labelledby="headingZero" data-bs-parent="#accordionPayment">
-                                            <div class="accordion-body">
-                                                <button id="btn_update0" type="button" class="btn btn-primary">Confirm With Zero Amount</button>
+                                            <div class="col-md-3">
+                                                <label class="form-label small fw-semibold d-block">After This Payment</label>
+                                                <div id="cash_remaining_badge" class="form-control bg-success-subtle text-success border-success-subtle fw-semibold text-center">
+                                                    Full Settlement (₹ 0.00 left)
+                                                </div>
+                                            </div>
+                                            <div class="col-md-5">
+                                                <button type="button" class="btn btn-success w-100 fw-semibold" id="btn_update1">
+                                                    <i class="bi bi-cash-coin me-1"></i>Receive ₹ <span id="btn_cash_amt_label"><?= esc($pendingFormatted) ?></span> Cash
+                                                </button>
                                             </div>
                                         </div>
                                     </div>
-                                <?php endif; ?>
+                                </div>
+
+                                <div class="tab-pane fade" id="pane-pay-bank" role="tabpanel" aria-labelledby="tab-pay-bank">
+                                    <div class="p-3 bg-white border rounded-3">
+                                        <div class="row g-3 align-items-end">
+                                            <div class="col-md-3">
+                                                <label class="form-label small fw-semibold" for="input_bank_amount">Amount to Receive (₹)</label>
+                                                <div class="input-group">
+                                                    <span class="input-group-text fw-bold">₹</span>
+                                                    <input type="number" step="0.01" min="0.01" max="<?= esc($pendingFormatted) ?>"
+                                                           class="form-control fw-bold" id="input_bank_amount" name="input_bank_amount"
+                                                           value="<?= esc($pendingFormatted) ?>" autocomplete="off" />
+                                                </div>
+                                            </div>
+                                            <div class="col-md-3">
+                                                <label class="form-label small fw-semibold" for="cbo_pay_type">Payment By</label>
+                                                <select class="form-select" name="cbo_pay_type" id="cbo_pay_type">
+                                                    <?php foreach ($bank_data as $row) : ?>
+                                                        <option value="<?= esc($row->id ?? '') ?>"><?= esc($row->pay_type ?? '') ?> [<?= esc($row->bank_name ?? '') ?>]</option>
+                                                    <?php endforeach; ?>
+                                                </select>
+                                            </div>
+                                            <div class="col-md-3">
+                                                <label class="form-label small fw-semibold" for="input_card_tran">Tran. ID / Ref.</label>
+                                                <input class="form-control" id="input_card_tran" placeholder="Card / UPI Ref (3-15 chars)" type="text" autocomplete="off">
+                                            </div>
+                                            <div class="col-md-3">
+                                                <button type="button" class="btn btn-primary w-100 fw-semibold" id="btn_update2">
+                                                    <i class="bi bi-check2-circle me-1"></i>Receive ₹ <span id="btn_bank_amt_label"><?= esc($pendingFormatted) ?></span>
+                                                </button>
+                                            </div>
+                                        </div>
+                                        <div class="mt-2 small" id="bank_remaining_hint">
+                                            <span class="text-success fw-semibold"><i class="bi bi-check-circle me-1"></i>Full settlement (₹ 0.00 remaining)</span>
+                                        </div>
+                                    </div>
+                                </div>
 
                                 <?php if (($opd_master[0]->insurance_id ?? 0) > 0) : ?>
-                                    <div class="accordion-item">
-                                        <h2 class="accordion-header" id="headingOrg">
-                                            <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#collapseOrg" aria-expanded="false" aria-controls="collapseOrg">
-                                                Credit to Organization
-                                            </button>
-                                        </h2>
-                                        <div id="collapseOrg" class="accordion-collapse collapse" aria-labelledby="headingOrg" data-bs-parent="#accordionPayment">
-                                            <div class="accordion-body">
-                                                <?php foreach ($case_master as $row) : ?>
-                                                    <div class="row">
-                                                        <div class="col-md-3">
-                                                            <div class="form-group">
-                                                                <label>Case ID</label>
-                                                                <input class="form-control" id="input_case_id" placeholder="Claim ID" type="text"
-                                                                    value="<?= esc($row->case_id_code ?? '') ?>" autocomplete="off" readonly>
-                                                                <input type="hidden" id="hidden_case_id" value="<?= esc($row->id ?? '') ?>">
-                                                            </div>
-                                                        </div>
-                                                        <div class="col-md-3">
-                                                            <div class="form-group">
-                                                                <label>Credit Confirm</label>
-                                                                <button type="button" class="btn btn-primary" id="btn_update4">Click here to Confirm</button>
-                                                            </div>
-                                                        </div>
+                                    <div class="tab-pane fade" id="pane-pay-org" role="tabpanel" aria-labelledby="tab-pay-org">
+                                        <div class="p-3 bg-white border rounded-3">
+                                            <?php foreach ($case_master as $row) : ?>
+                                                <div class="row g-3 align-items-end">
+                                                    <div class="col-md-4">
+                                                        <label class="form-label small fw-semibold">Case ID</label>
+                                                        <input class="form-control" id="input_case_id" placeholder="Claim ID" type="text"
+                                                            value="<?= esc($row->case_id_code ?? '') ?>" autocomplete="off" readonly>
+                                                        <input type="hidden" id="hidden_case_id" value="<?= esc($row->id ?? '') ?>">
                                                     </div>
-                                                <?php endforeach; ?>
-                                            </div>
+                                                    <div class="col-md-4">
+                                                        <button type="button" class="btn btn-primary w-100 fw-semibold" id="btn_update4">
+                                                            <i class="bi bi-building-check me-1"></i>Confirm Credit to Organization
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            <?php endforeach; ?>
                                         </div>
                                     </div>
                                 <?php endif; ?>
                             </div>
-                        </div>
+                        <?php else : ?>
+                            <div class="p-3 bg-white border rounded-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                                <span class="fw-semibold text-muted">Zero Payable Amount (₹ 0.00)</span>
+                                <button id="btn_update0" type="button" class="btn btn-primary fw-semibold">
+                                    <i class="bi bi-check2-circle me-1"></i>Confirm With Zero Amount
+                                </button>
+                            </div>
+                        <?php endif; ?>
                     </div>
                 </div>
             </div>
@@ -452,51 +514,163 @@ if ($rawOpdBookDate !== '' && ($bookTs = strtotime($rawOpdBookDate)) !== false) 
             }
         });
 
+        function parsePendingAmount() {
+            var val = parseFloat($('#opd_pending_amount').val());
+            return Number.isFinite(val) && val > 0 ? val : 0;
+        }
+
+        function syncCashAmountPreview() {
+            var pending = parsePendingAmount();
+            var entered = parseFloat($('#input_cash_amount').val());
+            var $label = $('#btn_cash_amt_label');
+            var $badge = $('#cash_remaining_badge');
+
+            if (!Number.isFinite(entered) || entered <= 0) {
+                $label.text('0.00');
+                $badge.attr('class', 'form-control bg-danger-subtle text-danger border-danger-subtle fw-semibold text-center')
+                    .text('Enter valid amount');
+                return;
+            }
+
+            $label.text(entered.toFixed(2));
+            var rem = Math.round((pending - entered) * 100) / 100;
+            if (rem < -0.009) {
+                $badge.attr('class', 'form-control bg-danger-subtle text-danger border-danger-subtle fw-semibold text-center')
+                    .text('Exceeds due (₹ ' + pending.toFixed(2) + ')');
+            } else if (rem <= 0.009) {
+                $badge.attr('class', 'form-control bg-success-subtle text-success border-success-subtle fw-semibold text-center')
+                    .text('Full Settlement (₹ 0.00 left)');
+            } else {
+                $badge.attr('class', 'form-control bg-warning-subtle text-warning-emphasis border-warning-subtle fw-semibold text-center')
+                    .text('Partial · ₹ ' + rem.toFixed(2) + ' left');
+            }
+        }
+
+        function syncBankAmountPreview() {
+            var pending = parsePendingAmount();
+            var entered = parseFloat($('#input_bank_amount').val());
+            var $label = $('#btn_bank_amt_label');
+            var $hint = $('#bank_remaining_hint');
+
+            if (!Number.isFinite(entered) || entered <= 0) {
+                $label.text('0.00');
+                $hint.html('<span class="text-danger fw-semibold"><i class="bi bi-exclamation-circle me-1"></i>Enter a valid amount greater than ₹ 0.00</span>');
+                return;
+            }
+
+            $label.text(entered.toFixed(2));
+            var rem = Math.round((pending - entered) * 100) / 100;
+            if (rem < -0.009) {
+                $hint.html('<span class="text-danger fw-semibold"><i class="bi bi-exclamation-circle me-1"></i>Amount exceeds pending balance (₹ ' + pending.toFixed(2) + ')</span>');
+            } else if (rem <= 0.009) {
+                $hint.html('<span class="text-success fw-semibold"><i class="bi bi-check-circle me-1"></i>Full settlement (₹ 0.00 remaining)</span>');
+            } else {
+                $hint.html('<span class="text-warning-emphasis fw-semibold"><i class="bi bi-info-circle me-1"></i>Partial payment — ₹ ' + rem.toFixed(2) + ' will remain due after this payment</span>');
+            }
+        }
+
+        $('#input_cash_amount').off('input.opdInvoice change.opdInvoice').on('input.opdInvoice change.opdInvoice', syncCashAmountPreview);
+        $('#input_bank_amount').off('input.opdInvoice change.opdInvoice').on('input.opdInvoice change.opdInvoice', syncBankAmountPreview);
+        syncCashAmountPreview();
+        syncBankAmountPreview();
+
         $('#btn_update1').off('click.opdInvoice').on('click.opdInvoice', function() {
-            $('#btn_update1').prop('disabled', true);
-            $('#btn_update2').prop('disabled', true);
             var csrf = getCsrfPair();
             var spid = $('#spid').val();
             var oid = getInvoiceIdOrWarn();
             if (oid === null) {
-                setTimeout(enable_btn, 500);
                 return;
             }
 
-            if (confirm('Are you sure process this invoice')) {
+            var pending = parsePendingAmount();
+            var payAmount = parseFloat($('#input_cash_amount').val());
+            if (!Number.isFinite(payAmount) || payAmount <= 0) {
+                if (typeof notify === 'function') {
+                    notify('warning', 'Please Attention', 'Please enter a valid Cash amount greater than 0.');
+                }
+                $('#input_cash_amount').focus();
+                return;
+            }
+            if (payAmount > pending + 0.009) {
+                if (typeof notify === 'function') {
+                    notify('warning', 'Please Attention', 'Cash amount (₹ ' + payAmount.toFixed(2) + ') cannot exceed pending balance (₹ ' + pending.toFixed(2) + ').');
+                }
+                $('#input_cash_amount').focus();
+                return;
+            }
+
+            var rem = Math.max(0, Math.round((pending - payAmount) * 100) / 100);
+            var confirmMsg = rem > 0.009
+                ? ('Confirm receiving PARTIAL Cash of ₹ ' + payAmount.toFixed(2) + '? (Remaining balance: ₹ ' + rem.toFixed(2) + ')')
+                : ('Confirm receiving FULL Cash of ₹ ' + payAmount.toFixed(2) + '?');
+
+            if (confirm(confirmMsg)) {
+                $('#btn_update1').prop('disabled', true);
+                $('#btn_update2').prop('disabled', true);
                 $.post('<?= base_url('Opd/confirm_payment') ?>', {
                     "mode": "1",
                     "oid": oid,
+                    "pay_amount": payAmount.toFixed(2),
                     "spid": spid,
                     [csrf.name]: csrf.value
                 }, function(data) {
                     updateCsrf(data);
                     if (data.update == 0) {
-                        $('div.jsError').html(data.error_text);
+                        if (typeof notify === 'function') {
+                            notify('error', 'Please Attention', data.error_text || 'Unable to process cash payment.');
+                        } else {
+                            $('div.jsError').html(data.error_text);
+                        }
+                        enable_btn();
                     } else {
+                        if (typeof notify === 'function' && data.showcontent) {
+                            notify('success', 'Payment Recorded', data.showcontent);
+                        }
                         reloadCurrentInvoice();
                     }
-                }, 'json');
-            } else {
-                setTimeout(enable_btn, 5000);
+                }, 'json').fail(function() {
+                    enable_btn();
+                });
             }
         });
 
         $('#btn_update2').off('click.opdInvoice').on('click.opdInvoice', function() {
-            $('#btn_update1').prop('disabled', true);
-            $('#btn_update2').prop('disabled', true);
             var csrf = getCsrfPair();
             var spid = $('#spid').val();
             var oid = getInvoiceIdOrWarn();
             if (oid === null) {
-                setTimeout(enable_btn, 500);
                 return;
             }
 
-            if (confirm('Are you sure process this invoice')) {
+            var pending = parsePendingAmount();
+            var payAmount = parseFloat($('#input_bank_amount').val());
+            if (!Number.isFinite(payAmount) || payAmount <= 0) {
+                if (typeof notify === 'function') {
+                    notify('warning', 'Please Attention', 'Please enter a valid Bank/Online amount greater than 0.');
+                }
+                $('#input_bank_amount').focus();
+                return;
+            }
+            if (payAmount > pending + 0.009) {
+                if (typeof notify === 'function') {
+                    notify('warning', 'Please Attention', 'Amount (₹ ' + payAmount.toFixed(2) + ') cannot exceed pending balance (₹ ' + pending.toFixed(2) + ').');
+                }
+                $('#input_bank_amount').focus();
+                return;
+            }
+
+            var rem = Math.max(0, Math.round((pending - payAmount) * 100) / 100);
+            var confirmMsg = rem > 0.009
+                ? ('Confirm receiving PARTIAL Bank/Online payment of ₹ ' + payAmount.toFixed(2) + '? (Remaining balance: ₹ ' + rem.toFixed(2) + ')')
+                : ('Confirm receiving FULL Bank/Online payment of ₹ ' + payAmount.toFixed(2) + '?');
+
+            if (confirm(confirmMsg)) {
+                $('#btn_update1').prop('disabled', true);
+                $('#btn_update2').prop('disabled', true);
                 $.post('<?= base_url('Opd/confirm_payment') ?>', {
                     "mode": "2",
                     "oid": oid,
+                    "pay_amount": payAmount.toFixed(2),
                     "cbo_pay_type": $('#cbo_pay_type').val(),
                     "input_card_tran": $('#input_card_tran').val(),
                     "spid": spid,
@@ -507,13 +681,16 @@ if ($rawOpdBookDate !== '' && ($bookTs = strtotime($rawOpdBookDate)) !== false) 
                         if (typeof notify === 'function') {
                             notify('error', 'Please Attention', data.error_text);
                         }
-                        setTimeout(enable_btn, 5000);
+                        enable_btn();
                     } else {
+                        if (typeof notify === 'function' && data.showcontent) {
+                            notify('success', 'Payment Recorded', data.showcontent);
+                        }
                         reloadCurrentInvoice();
                     }
-                }, 'json');
-            } else {
-                setTimeout(enable_btn, 5000);
+                }, 'json').fail(function() {
+                    enable_btn();
+                });
             }
         });
 

@@ -5735,8 +5735,9 @@ class Opd extends BaseController
         $query = $this->db->query($sql);
         $chkPayment = $query->getResult();
 
-        $paidAmount = (float) ($chkPayment[0]->opd_pay ?? 0);
-        $pendingAmt = (float) $opdMaster[0]->opd_fee_amount - $paidAmount;
+        $paidAmount = round((float) ($chkPayment[0]->opd_pay ?? 0), 2);
+        $netFeeAmount = round((float) $opdMaster[0]->opd_fee_amount, 2);
+        $pendingAmt = round($netFeeAmount - $paidAmount, 2);
         $alreadyPaid = (int) ($opdMaster[0]->payment_status ?? 0) === 1;
 
         $payRemark = '';
@@ -5753,7 +5754,7 @@ class Opd extends BaseController
         $paymentModel = new PaymentModel();
         $opdModel = new OpdModel();
 
-        if ($alreadyPaid && in_array($mode, [1, 2, 4], true)) {
+        if ($alreadyPaid && $pendingAmt <= 0.009 && in_array($mode, [1, 2, 4], true)) {
             return $this->response->setJSON([
                 'update' => 1,
                 'showcontent' => (string) ($opdMaster[0]->payment_mode_desc ?? 'Paid'),
@@ -5761,6 +5762,48 @@ class Opd extends BaseController
                 'csrfHash' => csrf_hash(),
             ]);
         }
+
+        $resolveCollectAmount = function () use ($pendingAmt): array {
+            $rawPayAmount = trim((string) $this->request->getPost('pay_amount'));
+            if ($rawPayAmount === '') {
+                return [round($pendingAmt, 2), null];
+            }
+            if (!is_numeric($rawPayAmount)) {
+                return [0.0, 'Please enter a valid payment amount.'];
+            }
+            $requested = round((float) $rawPayAmount, 2);
+            if ($requested <= 0) {
+                return [0.0, 'Payment amount must be greater than zero.'];
+            }
+            if ($requested > ($pendingAmt + 0.009)) {
+                return [0.0, 'Payment amount (₹ ' . number_format($requested, 2, '.', '') . ') cannot exceed pending balance (₹ ' . number_format($pendingAmt, 2, '.', '') . ').'];
+            }
+            return [min($requested, round($pendingAmt, 2)), null];
+        };
+
+        $resolveModeSummary = function (int $opdId, string $fallbackDesc): string {
+            $rows = $this->db->table('payment_history')
+                ->select('DISTINCT payment_mode', false)
+                ->where('payof_type', 1)
+                ->where('payof_id', $opdId)
+                ->where('credit_debit', 0)
+                ->where('amount >', 0)
+                ->get()
+                ->getResult();
+            $modes = [];
+            foreach ($rows as $r) {
+                $m = (int) ($r->payment_mode ?? 0);
+                if ($m === 1) {
+                    $modes['cash'] = 'Cash';
+                } elseif ($m === 2) {
+                    $modes['bank'] = 'Bank/Online';
+                }
+            }
+            if (empty($modes)) {
+                return $fallbackDesc;
+            }
+            return implode(' + ', array_values($modes));
+        };
 
         if ($mode === 0) {
             if ($alreadyPaid && $pendingAmt <= 0) {
@@ -5794,13 +5837,23 @@ class Opd extends BaseController
         }
 
         if ($mode === 1 && $pendingAmt > 0) {
+            [$collectAmount, $amountErr] = $resolveCollectAmount();
+            if ($amountErr !== null) {
+                return $this->response->setJSON([
+                    'update' => 0,
+                    'error_text' => $amountErr,
+                    'csrfName' => csrf_token(),
+                    'csrfHash' => csrf_hash(),
+                ]);
+            }
+
             $paydata = [
                 'payment_mode' => '1',
                 'payof_type' => '1',
                 'payof_id' => $oid,
                 'payof_code' => $opdMaster[0]->opd_code,
                 'credit_debit' => '0',
-                'amount' => $opdMaster[0]->opd_fee_amount,
+                'amount' => $collectAmount,
                 'payment_date' => date('Y-m-d H:i:s'),
                 'remark' => $payRemark,
                 'update_by' => $userNameInfo . ' [' . $userId . ']',
@@ -5825,28 +5878,49 @@ class Opd extends BaseController
                 $insertId = $paymentModel->insertPayment($paydata);
             }
 
+            $newPaidAmount = round($paidAmount + $collectAmount, 2);
+            $newPendingAmt = round($netFeeAmount - $newPaidAmount, 2);
+            $isFullyPaid = $newPendingAmt <= 0.009;
+            $modeDesc = $resolveModeSummary($oid, 'Cash');
+
             $data = [
                 'payment_mode' => '1',
-                'payment_status' => '1',
-                'payment_mode_desc' => 'Cash',
+                'payment_status' => $isFullyPaid ? '1' : '0',
+                'payment_mode_desc' => $isFullyPaid ? $modeDesc : ('Partial (' . $modeDesc . ')'),
                 'payment_id' => $insertId,
-                'confirm_pay_opd' => date('Y-m-d H:i:s'),
                 'prepared_by_id' => $userId,
             ];
+            if ($isFullyPaid) {
+                $data['confirm_pay_opd'] = date('Y-m-d H:i:s');
+            }
 
             $this->db->table('opd_master')->where('opd_id', $oid)->update($data);
 
-            $this->autoCreateOpdQueue($oid);
+            if ($isFullyPaid) {
+                $this->autoCreateOpdQueue($oid);
+            }
 
             return $this->response->setJSON([
                 'update' => 1,
-                'showcontent' => 'CASH',
+                'partial' => $isFullyPaid ? 0 : 1,
+                'pending_amount' => max(0.0, $newPendingAmt),
+                'showcontent' => $isFullyPaid ? $modeDesc : ('Partial Cash ₹ ' . number_format($collectAmount, 2, '.', '') . ' received'),
                 'csrfName' => csrf_token(),
                 'csrfHash' => csrf_hash(),
             ]);
         }
 
         if ($mode === 2 && $pendingAmt > 0) {
+            [$collectAmount, $amountErr] = $resolveCollectAmount();
+            if ($amountErr !== null) {
+                return $this->response->setJSON([
+                    'update' => 0,
+                    'error_text' => $amountErr,
+                    'csrfName' => csrf_token(),
+                    'csrfHash' => csrf_hash(),
+                ]);
+            }
+
             $cardTran = trim((string) $this->request->getPost('input_card_tran'));
             if ($cardTran === '' || strlen($cardTran) < 3 || strlen($cardTran) > 15) {
                 return $this->response->setJSON([
@@ -5863,7 +5937,7 @@ class Opd extends BaseController
                 'payof_id' => $oid,
                 'payof_code' => $opdMaster[0]->opd_code,
                 'credit_debit' => '0',
-                'amount' => $opdMaster[0]->opd_fee_amount,
+                'amount' => $collectAmount,
                 'payment_date' => date('Y-m-d H:i:s'),
                 'remark' => $payRemark,
                 'update_by' => $userNameInfo . ' [' . $userId . ']',
@@ -5890,22 +5964,33 @@ class Opd extends BaseController
                 $insertId = $paymentModel->insertPayment($paydata);
             }
 
+            $newPaidAmount = round($paidAmount + $collectAmount, 2);
+            $newPendingAmt = round($netFeeAmount - $newPaidAmount, 2);
+            $isFullyPaid = $newPendingAmt <= 0.009;
+            $modeDesc = $resolveModeSummary($oid, 'Bank/Online');
+
             $data = [
                 'payment_mode' => '2',
-                'payment_status' => '1',
-                'payment_mode_desc' => 'Bank/Online',
-                'confirm_pay_opd' => date('Y-m-d H:i:s'),
+                'payment_status' => $isFullyPaid ? '1' : '0',
+                'payment_mode_desc' => $isFullyPaid ? $modeDesc : ('Partial (' . $modeDesc . ')'),
                 'payment_id' => $insertId,
                 'prepared_by_id' => $userId,
             ];
+            if ($isFullyPaid) {
+                $data['confirm_pay_opd'] = date('Y-m-d H:i:s');
+            }
 
             $this->db->table('opd_master')->where('opd_id', $oid)->update($data);
 
-            $this->autoCreateOpdQueue($oid);
+            if ($isFullyPaid) {
+                $this->autoCreateOpdQueue($oid);
+            }
 
             return $this->response->setJSON([
                 'update' => 1,
-                'showcontent' => 'Bank Card',
+                'partial' => $isFullyPaid ? 0 : 1,
+                'pending_amount' => max(0.0, $newPendingAmt),
+                'showcontent' => $isFullyPaid ? $modeDesc : ('Partial Bank/Online ₹ ' . number_format($collectAmount, 2, '.', '') . ' received'),
                 'csrfName' => csrf_token(),
                 'csrfHash' => csrf_hash(),
             ]);
