@@ -311,7 +311,7 @@
                                                     <div class="form-group">
                                                         <label class="form-label">Relative Name <span class="text-danger">*</span></label>
                                                         <input class="form-control" name="input_relative_name"
-                                                            id="input_relative_name" placeholder="Father / Husband / Guardian name" type="text"
+                                                            id="input_relative_name" placeholder="Father / Husband name" type="text"
                                                             onchange="onchange_relative_name()"
                                                             autocomplete="off" required>
                                                         <div class="invalid-feedback">Please enter relative name.</div>

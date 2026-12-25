@@ -164,10 +164,10 @@ if ($rawOpdBookDate !== '' && ($bookTs = strtotime($rawOpdBookDate)) !== false) 
                                         </h2>
                                         <div id="collapseCard" class="accordion-collapse collapse" aria-labelledby="headingCard" data-bs-parent="#accordionPayment">
                                             <div class="accordion-body">
-                                                <div class="row">
+                                                <div class="row g-3 align-items-end">
                                                     <div class="col-md-4">
                                                         <div class="form-group">
-                                                            <label>Payment By</label>
+                                                            <label class="form-label small fw-semibold">Payment By</label>
                                                             <select class="form-select" name="cbo_pay_type" id="cbo_pay_type">
                                                                 <?php foreach ($bank_data as $row) : ?>
                                                                     <option value="<?= esc($row->id ?? '') ?>"><?= esc($row->pay_type ?? '') ?> [<?= esc($row->bank_name ?? '') ?>]</option>
@@ -177,14 +177,16 @@ if ($rawOpdBookDate !== '' && ($bookTs = strtotime($rawOpdBookDate)) !== false) 
                                                     </div>
                                                     <div class="col-md-4">
                                                         <div class="form-group">
-                                                            <label>Tran. ID/Ref.</label>
-                                                            <input class="form-control" id="input_card_tran" placeholder="Card Tran.ID." type="text" autocomplete="off">
+                                                            <label class="form-label small fw-semibold">Tran. ID / Ref.</label>
+                                                            <input class="form-control" id="input_card_tran" placeholder="Card / UPI Tran. ID" type="text" autocomplete="off">
                                                         </div>
                                                     </div>
                                                     <div class="col-md-4">
                                                         <div class="form-group">
-                                                            <label>Payment Confirm By Bank/Online</label>
-                                                            <button type="button" class="btn btn-primary" id="btn_update2">Confirm Payment</button>
+                                                            <label class="form-label small fw-semibold d-block">Confirm Bank / Online Payment</label>
+                                                            <button type="button" class="btn btn-primary w-100" id="btn_update2">
+                                                                <i class="bi bi-check2-circle me-1"></i>Confirm Payment
+                                                            </button>
                                                         </div>
                                                     </div>
                                                 </div>

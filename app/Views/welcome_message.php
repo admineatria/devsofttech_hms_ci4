@@ -34,7 +34,7 @@
     <link href="<?= base_url('assets/vendor/select2/select2-bootstrap4.min.css') ?>" rel="stylesheet">
 
     <link href="<?= base_url('assets/css/style.css') ?>" rel="stylesheet">
-    <link href="<?= base_url('assets/css/custom-theme-dark-borders.css') ?>" rel="stylesheet">
+    <link href="<?= base_url('assets/css/custom-theme-dark-borders.css?v=26122502') ?>" rel="stylesheet">
 
     <style>
         /* Sticky footer layout: keeps footer pinned to the bottom on all screen sizes */

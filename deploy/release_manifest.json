@@ -1,13 +1,11 @@
 {
-  "version": "26.12.25.01",
-  "released_at": "2026-12-25 12:25:00",
-  "summary": "OPD Invoice Date Fix, Patient Registration Validation Labels & UI Polish",
+  "version": "26.12.25.02",
+  "released_at": "2026-12-25 12:50:00",
+  "summary": "Global Select Dropdown Height & Double-Caret Fix + OPD Online Payment Row Alignment",
   "highlights": [
-    "Fixed corrupted OPD appointment date display (time injected inside date) by stripping time in MysqlDate_to_str()",
-    "Replaced raw technical field names (e.g. input_relative_name) with clear human-readable labels in Patient Registration and Edit validation errors",
-    "Positioned notification toasts below the top header bar with clean multiline formatting and warning/info styling",
-    "Redesigned New Patient Registration form with grouped sections, required (*) indicators, logical defaults (Mr. / S/o), clean select styling, and an Existing Patient Check panel",
-    "Polished Patient Profile (modern SVG avatar placeholder, clean Blood Group/Email/Address formatting), OPD Invoice card layout & status badges, PDF address formatting, Dashboard equal-height cards & 2x2 table grid, and guarded TinyMCE initialization on login"
+    "Fixed global <select class='form-select'> 62px double-height and bottom-left extra triangle caret bug across Chromium browsers by hiding ::picker-icon and enforcing consistent 38px height matching .form-control",
+    "Aligned the Credit/Debit Card/UPI/Online payment row on OPD Invoice so Payment By, Tran. ID/Ref., and Confirm Payment sit cleanly on the same baseline",
+    "Added cache-busting query string on custom-theme-dark-borders.css and shortened Relative Name placeholder to prevent clipping"
   ],
   "run_migrations": false,
   "clear_cache": true
