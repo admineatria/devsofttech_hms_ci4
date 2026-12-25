@@ -85,6 +85,42 @@
         </tbody>
     </table>
 
+    <?php $printPayRows = is_array($payment_history_rows ?? null) ? $payment_history_rows : []; ?>
+    <?php if (!empty($printPayRows)) : ?>
+        <h5>Payment / Transaction Details</h5>
+        <table class="table table-bordered table-condensed">
+            <thead>
+            <tr>
+                <th>Payment ID</th>
+                <th>Date &amp; Time</th>
+                <th>Mode</th>
+                <th>Tran. / Ref. ID</th>
+                <th>Type</th>
+                <th class="text-right">Amount</th>
+            </tr>
+            </thead>
+            <tbody>
+            <?php foreach ($printPayRows as $pRow) : ?>
+                <?php
+                    $isRef = (int) ($pRow->credit_debit ?? 0) === 1;
+                    $mLbl = trim((string) ($pRow->payment_mode_str ?? ''));
+                    if (!empty($pRow->bank_source_label)) {
+                        $mLbl .= ' (' . trim((string) $pRow->bank_source_label) . ')';
+                    }
+                ?>
+                <tr>
+                    <td>#<?= esc((string) ($pRow->id ?? '')) ?></td>
+                    <td><?= esc((string) ($pRow->payment_date ?? $pRow->insert_time ?? '')) ?></td>
+                    <td><?= esc($mLbl) ?></td>
+                    <td><?= !empty($pRow->card_tran_id) ? esc((string) $pRow->card_tran_id) : '-' ?></td>
+                    <td><?= $isRef ? 'Refund' : 'Received' ?></td>
+                    <td class="text-right"><?= $isRef ? '-' : '' ?>Rs. <?= number_format((float) ($pRow->amount ?? 0), 2) ?></td>
+                </tr>
+            <?php endforeach; ?>
+            </tbody>
+        </table>
+    <?php endif; ?>
+
     <?php if ((int) ($opd_master[0]->opd_status ?? 0) === 3) : ?>
         <strong>OPD Cancelled</strong><br>
         <?= esc($opd_master[0]->opd_status_remark ?? '') ?>

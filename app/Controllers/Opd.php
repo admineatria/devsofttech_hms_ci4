@@ -2066,6 +2066,43 @@ class Opd extends BaseController
             $data['case_master'] = [];
         }
 
+        $paymentRows = [];
+        $paidAmount = 0.0;
+        if ($this->db->tableExists('payment_history')) {
+            $hasBankSource = $this->db->tableExists('hospital_bank_payment_source') && $this->db->tableExists('hospital_bank');
+            if ($hasBankSource) {
+                $paySql = "SELECT p.id, p.payment_date, p.insert_time, p.payment_mode, p.credit_debit, p.amount, p.card_tran_id, p.remark,
+                    (CASE p.payment_mode WHEN 0 THEN 'Zero Amount' WHEN 1 THEN 'Cash' WHEN 2 THEN 'Bank/Online' WHEN 3 THEN 'Return Cash' WHEN 4 THEN 'Bank Return' ELSE 'Other' END) AS payment_mode_str,
+                    TRIM(CONCAT(COALESCE(s.pay_type, ''), IF(COALESCE(b.bank_name, '') != '', CONCAT(' [', b.bank_name, ']'), ''))) AS bank_source_label
+                    FROM payment_history p
+                    LEFT JOIN hospital_bank_payment_source s ON s.id = p.pay_bank_id
+                    LEFT JOIN hospital_bank b ON b.id = s.bank_id
+                    WHERE p.payof_type = 1 AND p.payof_id = " . (int) $opdId . "
+                      AND NOT (p.payment_mode = 0 AND COALESCE(p.amount, 0) = 0)
+                    ORDER BY p.id ASC";
+            } else {
+                $paySql = "SELECT p.id, p.payment_date, p.insert_time, p.payment_mode, p.credit_debit, p.amount, p.card_tran_id, p.remark,
+                    (CASE p.payment_mode WHEN 0 THEN 'Zero Amount' WHEN 1 THEN 'Cash' WHEN 2 THEN 'Bank/Online' WHEN 3 THEN 'Return Cash' WHEN 4 THEN 'Bank Return' ELSE 'Other' END) AS payment_mode_str,
+                    '' AS bank_source_label
+                    FROM payment_history p
+                    WHERE p.payof_type = 1 AND p.payof_id = " . (int) $opdId . "
+                      AND NOT (p.payment_mode = 0 AND COALESCE(p.amount, 0) = 0)
+                    ORDER BY p.id ASC";
+            }
+            $payQuery = $this->db->query($paySql);
+            $paymentRows = is_object($payQuery) ? $payQuery->getResult() : [];
+            foreach ($paymentRows as $pr) {
+                $amt = (float) ($pr->amount ?? 0);
+                $paidAmount += ((int) ($pr->credit_debit ?? 0) === 1) ? -$amt : $amt;
+            }
+        }
+
+        $paidAmount = round($paidAmount, 2);
+        $netFee = round((float) ($opdRow->opd_fee_amount ?? 0), 2);
+        $data['payment_history_rows'] = $paymentRows;
+        $data['paid_amount'] = $paidAmount;
+        $data['balance_amount'] = ((int) ($opdRow->payment_mode ?? 0) === 4) ? 0.0 : max(0.0, round($netFee - $paidAmount, 2));
+
         return $data;
     }
 

@@ -1,11 +1,10 @@
 {
-  "version": "26.12.25.03",
-  "released_at": "2026-12-25 13:00:00",
-  "summary": "OPD Partial & Split Payment Support (Cash + Bank/UPI) with Editable Amount UI",
+  "version": "26.12.25.04",
+  "released_at": "2026-12-25 13:12:00",
+  "summary": "OPD Invoice PDF Payment Breakdown (Cash/Bank Split, Payment IDs & Transaction Ref)",
   "highlights": [
-    "Added full partial & split payment support on OPD invoices (e.g. part Cash + part UPI/Card), recording each tender separately in payment_history and keeping the invoice open as Partially Paid until Balance Due reaches ₹ 0.00",
-    "Redesigned the OPD Payment Mode panel with a live Net / Paid / Balance Due header strip, editable Cash and Bank/Online amount fields, live remaining-balance feedback, and dynamic amount labels on confirmation buttons",
-    "Automatically records combined payment mode summary (e.g. Cash + Bank/Online) on opd_master once the final balance is settled"
+    "Added a Payment / Transaction Details table to OPD Invoice PDF and HTML print views showing every Payment ID, Date & Time, Payment Mode (including Bank/UPI source), Transaction/Ref ID, Type, and Amount",
+    "Displayed Payment Breakdown summary (e.g. Cash Rs. 500.00 | Bank/Online Rs. 400.00), Total Paid, Balance Due (for partial payments), and all Payment IDs in the invoice header"
   ],
   "run_migrations": false,
   "clear_cache": true

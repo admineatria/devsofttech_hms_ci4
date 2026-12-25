@@ -29,9 +29,37 @@ $description = trim((string) ($opd->opd_fee_desc ?? ''));
 $grossAmount = (float) ($opd->opd_fee_gross_amount ?? $opd->opd_fee_amount ?? 0);
 $discount = (float) ($opd->opd_discount ?? 0);
 $netAmount = (float) ($opd->opd_fee_amount ?? 0);
+$paymentHistoryRows = is_array($payment_history_rows ?? null) ? $payment_history_rows : [];
+$paidAmountTotal = round((float) ($paid_amount ?? 0), 2);
+$balanceAmountTotal = round((float) ($balance_amount ?? max(0.0, $netAmount - $paidAmountTotal)), 2);
 $paymentMode = trim((string) ($opd->payment_mode_desc ?? $opd->Payment_type_str ?? ''));
 $printedOn = date('d-m-Y h:i:s A');
-$invoiceStatus = ((int) ($opd->opd_status ?? 0) === 3) ? 'Cancelled' : (($paymentMode !== '' && strtolower($paymentMode) !== 'pending') ? 'Paid' : 'Pending');
+
+if ((int) ($opd->opd_status ?? 0) === 3) {
+    $invoiceStatus = 'Cancelled';
+} elseif ((int) ($opd->payment_status ?? 0) === 1 || ((int) ($opd->payment_mode ?? 0) === 4)) {
+    $invoiceStatus = 'Paid';
+} elseif ($paidAmountTotal > 0 && $balanceAmountTotal > 0.009) {
+    $invoiceStatus = 'Partially Paid';
+} elseif ($paymentMode !== '' && strtolower($paymentMode) !== 'pending') {
+    $invoiceStatus = 'Paid';
+} else {
+    $invoiceStatus = 'Pending';
+}
+
+$paymentIdList = [];
+$modeTotals = [];
+foreach ($paymentHistoryRows as $pRow) {
+    if (!empty($pRow->id)) {
+        $paymentIdList[] = (string) $pRow->id;
+    }
+    $isRefundRow = (int) ($pRow->credit_debit ?? 0) === 1;
+    if (! $isRefundRow) {
+        $mLabel = trim((string) ($pRow->payment_mode_str ?? 'Other'));
+        $modeTotals[$mLabel] = ($modeTotals[$mLabel] ?? 0.0) + (float) ($pRow->amount ?? 0);
+    }
+}
+$paymentNoDisplay = !empty($paymentIdList) ? implode(', ', $paymentIdList) : (string) ($opd->payment_id ?? '');
 $currencyPrefix = 'Rs.';
 
 $logoPathCandidates = [];
@@ -94,6 +122,10 @@ $qrPackageAvailable = class_exists('\\Mpdf\\QrCode\\QrCode');
         .charges { width: 100%; border-collapse: collapse; margin-top: 8px; }
         .charges th { background: #edf3f9; border: 1px solid #c5d1de; font-size: 10px; padding: 7px 6px; text-align: left; text-transform: uppercase; }
         .charges td { border: 1px solid #d3dde8; padding: 7px 6px; }
+        .pay-section-title { font-size: 10px; font-weight: 700; color: #1f2d3a; text-transform: uppercase; margin-top: 10px; margin-bottom: 4px; }
+        .pay-table { width: 100%; border-collapse: collapse; }
+        .pay-table th { background: #f4f7fb; border: 1px solid #c5d1de; font-size: 9.5px; padding: 5px 6px; text-align: left; text-transform: uppercase; color: #1f2d3a; }
+        .pay-table td { border: 1px solid #d3dde8; font-size: 9.8px; padding: 5px 6px; }
         .amount { text-align: right; white-space: nowrap; }
         .totals-wrap { width: 100%; margin-top: 10px; }
         .totals-left { width: 58%; vertical-align: top; font-size: 9.6px; color: #4b5968; }
@@ -169,7 +201,7 @@ $qrPackageAvailable = class_exists('\\Mpdf\\QrCode\\QrCode');
                 <div class="line"><span class="label">Date:</span> <?= esc($appointmentDate) ?></div>
                 <div class="line"><span class="label">Doctor:</span> <?= esc($doctorName !== '' ? ('Dr. ' . $doctorName) : '') ?></div>
                 <div class="line"><span class="label">Department:</span> <?= esc($department) ?></div>
-                <div class="line"><span class="label">Payment No:</span> <?= esc((string) ($opd->payment_id ?? '')) ?></div>
+                <div class="line"><span class="label">Payment No:</span> <?= esc($paymentNoDisplay) ?></div>
                 <div class="line"><span class="label">Visit Count:</span> <?= esc((string) ($opd->no_visit ?? '')) ?></div>
             </td>
             <td>
@@ -236,9 +268,66 @@ $qrPackageAvailable = class_exists('\\Mpdf\\QrCode\\QrCode');
         </tbody>
     </table>
 
+    <?php if (!empty($paymentHistoryRows)) : ?>
+        <div class="pay-section-title">Payment / Transaction Details</div>
+        <table class="pay-table">
+            <thead>
+                <tr>
+                    <th style="width:12%;">Payment ID</th>
+                    <th style="width:20%;">Date &amp; Time</th>
+                    <th style="width:28%;">Payment Mode</th>
+                    <th style="width:18%;">Tran. / Ref. ID</th>
+                    <th style="width:10%;">Type</th>
+                    <th style="width:12%;" class="amount">Amount</th>
+                </tr>
+            </thead>
+            <tbody>
+                <?php foreach ($paymentHistoryRows as $pRow) : ?>
+                    <?php
+                        $isRefundRow = (int) ($pRow->credit_debit ?? 0) === 1;
+                        $rawPayDate = trim((string) ($pRow->payment_date ?? ''));
+                        if ($rawPayDate === '') {
+                            $rawPayDate = trim((string) ($pRow->insert_time ?? ''));
+                        }
+                        $payDateDisplay = $rawPayDate;
+                        if ($rawPayDate !== '' && ($pTs = strtotime($rawPayDate)) !== false) {
+                            $payDateDisplay = date('d-m-Y h:i A', $pTs);
+                        }
+                        $modeLabel = trim((string) ($pRow->payment_mode_str ?? ''));
+                        $bankSrc = trim((string) ($pRow->bank_source_label ?? ''));
+                        if ($bankSrc !== '') {
+                            $modeLabel .= ' (' . $bankSrc . ')';
+                        }
+                        $tranRef = trim((string) ($pRow->card_tran_id ?? ''));
+                        $rowAmt = (float) ($pRow->amount ?? 0);
+                    ?>
+                    <tr>
+                        <td>#<?= esc((string) ($pRow->id ?? '')) ?></td>
+                        <td><?= esc($payDateDisplay) ?></td>
+                        <td><?= esc($modeLabel) ?></td>
+                        <td><?= $tranRef !== '' ? esc($tranRef) : '-' ?></td>
+                        <td><?= $isRefundRow ? 'Refund' : 'Received' ?></td>
+                        <td class="amount"><?= $isRefundRow ? '-' : '' ?><?= esc($currencyPrefix) ?> <?= number_format($rowAmt, 2) ?></td>
+                    </tr>
+                <?php endforeach; ?>
+            </tbody>
+        </table>
+    <?php endif; ?>
+
     <table class="totals-wrap" cellspacing="0" cellpadding="0">
         <tr>
-            <td class="totals-left">Amount is collected against OPD consultation and related visit charges.</td>
+            <td class="totals-left">
+                <?php if (!empty($modeTotals)) : ?>
+                    <?php
+                        $breakdownParts = [];
+                        foreach ($modeTotals as $mName => $mAmt) {
+                            $breakdownParts[] = $mName . ': ' . $currencyPrefix . ' ' . number_format($mAmt, 2);
+                        }
+                    ?>
+                    <div style="margin-bottom:4px; color:#1f2d3a;"><strong>Payment Breakdown:</strong> <?= esc(implode(' | ', $breakdownParts)) ?></div>
+                <?php endif; ?>
+                <div>Amount is collected against OPD consultation and related visit charges.</div>
+            </td>
             <td class="totals-right">
                 <table class="summary" cellspacing="0" cellpadding="0">
                     <tr>
@@ -253,6 +342,18 @@ $qrPackageAvailable = class_exists('\\Mpdf\\QrCode\\QrCode');
                         <td class="key">Net Amount</td>
                         <td class="val"><?= esc($currencyPrefix) ?> <?= number_format($netAmount, 2) ?></td>
                     </tr>
+                    <?php if ($paidAmountTotal > 0 || !empty($paymentHistoryRows)) : ?>
+                        <tr>
+                            <td class="key">Total Paid</td>
+                            <td class="val"><?= esc($currencyPrefix) ?> <?= number_format($paidAmountTotal, 2) ?></td>
+                        </tr>
+                    <?php endif; ?>
+                    <?php if ($balanceAmountTotal > 0.009) : ?>
+                        <tr>
+                            <td class="key">Balance Due</td>
+                            <td class="val"><?= esc($currencyPrefix) ?> <?= number_format($balanceAmountTotal, 2) ?></td>
+                        </tr>
+                    <?php endif; ?>
                 </table>
             </td>
         </tr>
