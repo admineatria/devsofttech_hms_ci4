@@ -57,7 +57,7 @@ DB_PORT="${DB_PORT:-3306}"
 ADMIN_USER="${ADMIN_USER:-admin}"
 ADMIN_EMAIL="${ADMIN_EMAIL:-admin@example.com}"
 ADMIN_PASS="${ADMIN_PASS:-Admin@12345}"
-REPO_URL="${REPO_URL:-https://git.e-atria.net/d_s_bisht/devsofttech_hms_ci4.git}"
+REPO_URL="${REPO_URL:-https://github.com/admineatria/devsofttech_hms_ci4.git}"
 SSL_CERT="${SSL_CERT:-/etc/letsencrypt/live/e-atria.net/fullchain.pem}"
 SSL_KEY="${SSL_KEY:-/etc/letsencrypt/live/e-atria.net/privkey.pem}"
 
@@ -198,18 +198,8 @@ database.default.DBDebug = false
 
 setup.dbToolsKey = yourStrongSetupKey123
 
-snomed.csnotk.baseUrl = https://csnotk.e-atria.in/csnoserv
-snomed.csnotk.enabled = true
-snomed.csnotk.timeoutSec = 10
-
-ABDM_BRIDGE_PUBLIC_URL=https://abdm-bridge.e-atria.in
-abdm.connector = dreamsoft
-abdm.directBaseUrl = https://dev.abdm.gov.in/api/v3
-abdm.directTimeoutSec = 30
-BRIDGE_SYNC_URL = https://csnotk.e-atria.in/api/bridge
-ABDM_BRIDGE_URL = https://abdm-bridge.e-atria.in/api/v1/bridge
-BRIDGE_SYNC_TIMEOUT = 20
-BRIDGE_SYNC_PROVIDER = bridge
+# Note: ABDM Bridge URL, API Key, and HFR ID are configured via Admin Panel -> ABDM Gateway Config.
+# SNOMED CT terminology runs locally from MySQL tables.
 EOF
 
 chown www-data:www-data "$INSTALL_DIR/.env"

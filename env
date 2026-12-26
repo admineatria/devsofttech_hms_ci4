@@ -72,46 +72,15 @@
 # logger.threshold = 4
 
 #--------------------------------------------------------------------
-# ABDM / EKA CONNECTOR
+# ABDM GATEWAY & FHIR ENCRYPTION (OPTIONAL)
 #--------------------------------------------------------------------
+# Note: ABDM Bridge URL, API Key, and HFR ID are managed from
+# Admin Panel -> ABDM Gateway Config (hospital_setting table).
+# SNOMED CT terminology runs 100% locally from MySQL tables.
 
-# Use "eka" to route ABDM/NHCX queue events to Eka, "bridge" to keep legacy bridge route.
-# ABDM_SYNC_PROVIDER = eka
+# Connector adapter (default: eatria_bridge)
+# abdm.connector = eatria_bridge
 
-# Optional global override for all queue events.
-# BRIDGE_SYNC_PROVIDER = bridge
-
-# Legacy bridge endpoint settings.
-# BRIDGE_SYNC_URL =
-# BRIDGE_SYNC_TOKEN =
-# BRIDGE_SOURCE_CODE =
-
-# Eka dispatch settings.
-# EKA_BASE_URL = https://api.eka.care
-# EKA_BEARER_TOKEN =
-# EKA_API_KEY =
-# EKA_CLIENT_ID =
-
-# Optional JSON map to override default event->path mapping.
-# Example: {"abdm.abha.validate":"/user-app/abdm-connect/abha/verify"}
-# EKA_EVENT_ENDPOINTS_JSON =
-
-# Webhook signature verification secret for callback endpoints.
-# If empty, signature validation is skipped.
-# EKA_WEBHOOK_SECRET =
-
-#--------------------------------------------------------------------
-# SNOMED / CSNOTK TERMINOLOGY (OPTIONAL)
-#--------------------------------------------------------------------
-
-# Enable CSNOtk lookup support. HMS also auto-enables when a base URL is configured.
-snomed.csnotk.enabled = true
-
-# Preferred key used in code.
-snomed.csnotk.baseUrl = https://csnotk.e-atria.in
-
-# Backward-compatible alternative key.
-CSNOTK_BASE_URL = https://csnotk.e-atria.in
-
-# Request timeout in seconds.
-snomed.csnotk.timeoutSec = 8
+# 64-char hex key for AES-256-GCM encryption of stored FHIR bundles (production)
+# Generate: php -r "echo bin2hex(random_bytes(32));"
+# ABDM_FHIR_ENCRYPTION_KEY =

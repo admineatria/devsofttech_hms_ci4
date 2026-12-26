@@ -1813,7 +1813,7 @@ class EAtriaBridgeConnector implements AbdmConnectorInterface
         // Gateway does not yet expose an NHCX endpoint — queue via bridge dispatch
         throw new \RuntimeException(
             'EAtriaBridgeConnector::nhcxClaimCreate() — NHCX endpoint not yet available on gateway. '
-            . 'Use DreamsoftConnector or direct NHCX integration.'
+            . 'Use direct NHCX integration.'
         );
     }
 

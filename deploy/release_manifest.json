@@ -1,10 +1,10 @@
 {
-  "version": "26.12.25.05",
-  "released_at": "2026-12-25 19:37:00",
-  "summary": "Fix ABDM Task Board HTTP 500 DatabaseException on legacy client schemas",
+  "version": "26.12.26.01",
+  "released_at": "2026-12-26 14:56:00",
+  "summary": "Remove legacy Dreamsoft connector and stale CSNOtk/Bridge env defaults",
   "highlights": [
-    "Guarded optional patient_doc.created_at and file_upload_data columns in ABDM Task Board health document backfill to prevent HTTP 500 DatabaseException on upgraded legacy HMS databases",
-    "Added dynamic column checks across ABDM Task Board queries (invoices, wellness, OPD consults, health_records, record_links) and isolated backfill errors with logging"
+    "Removed unused DreamsoftConnector and all legacy dreamsoft references from ABDM connector configuration and factory",
+    "Cleaned README.md, env template, Ubuntu installation guide, and install_ubuntu.sh to remove stale CSNOtk and hardcoded ABDM Bridge URLs (managed via Admin Panel) and point clone URLs to GitHub"
   ],
   "run_migrations": false,
   "clear_cache": true

@@ -531,23 +531,23 @@ class BridgeSyncService
         }
 
         // 3. Config\AbdmConnector PHP config file (editable without DB access)
-        static $dreamsoftConfigMap = null;
-        if ($dreamsoftConfigMap === null) {
+        static $bridgeConfigMap = null;
+        if ($bridgeConfigMap === null) {
             try {
                 $cfg = config('AbdmConnector');
-                $dreamsoftConfigMap = [
-                    'BRIDGE_SYNC_URL'    => trim((string) ($cfg->dreamsoftBridgeUrl   ?? '')),
-                    'BRIDGE_SYNC_TOKEN'  => trim((string) ($cfg->dreamsoftBridgeToken  ?? '')),
+                $bridgeConfigMap = [
+                    'BRIDGE_SYNC_URL'    => trim((string) ($cfg->bridgeSyncUrl   ?? '')),
+                    'BRIDGE_SYNC_TOKEN'  => trim((string) ($cfg->bridgeSyncToken  ?? '')),
                     'ABDM_BRIDGE_URL'    => trim((string) ($cfg->abdmBridgeUrl        ?? '')),
                     'ABDM_BRIDGE_TOKEN'  => trim((string) ($cfg->abdmBridgeToken      ?? '')),
-                    'BRIDGE_SOURCE_CODE' => trim((string) ($cfg->dreamsoftSourceCode   ?? '')),
+                    'BRIDGE_SOURCE_CODE' => trim((string) ($cfg->bridgeSourceCode   ?? '')),
                 ];
             } catch (\Throwable $e) {
-                $dreamsoftConfigMap = [];
+                $bridgeConfigMap = [];
             }
         }
-        if (isset($dreamsoftConfigMap[$name]) && $dreamsoftConfigMap[$name] !== '') {
-            return $dreamsoftConfigMap[$name];
+        if (isset($bridgeConfigMap[$name]) && $bridgeConfigMap[$name] !== '') {
+            return $bridgeConfigMap[$name];
         }
 
         // 4. hospital_setting DB table (lowest priority — runtime admin panel)

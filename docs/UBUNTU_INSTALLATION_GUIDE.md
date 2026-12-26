@@ -89,7 +89,7 @@ sudo systemctl restart apache2
 ### Step 2: Clone the Application
 ```bash
 sudo mkdir -p /var/www/html/eatria_client/johrihospital
-sudo git clone https://git.e-atria.net/d_s_bisht/devsofttech_hms_ci4.git /var/www/html/eatria_client/johrihospital
+sudo git clone https://github.com/admineatria/devsofttech_hms_ci4.git /var/www/html/eatria_client/johrihospital
 
 cd /var/www/html/eatria_client/johrihospital
 
@@ -134,18 +134,8 @@ database.default.DBDebug = false
 
 setup.dbToolsKey = yourStrongSetupKey123
 
-snomed.csnotk.baseUrl = https://csnotk.e-atria.in/csnoserv
-snomed.csnotk.enabled = true
-snomed.csnotk.timeoutSec = 10
-
-ABDM_BRIDGE_PUBLIC_URL=https://abdm-bridge.e-atria.in
-abdm.connector = dreamsoft
-abdm.directBaseUrl = https://dev.abdm.gov.in/api/v3
-abdm.directTimeoutSec = 30
-BRIDGE_SYNC_URL = https://csnotk.e-atria.in/api/bridge
-ABDM_BRIDGE_URL = https://abdm-bridge.e-atria.in/api/v1/bridge
-BRIDGE_SYNC_TIMEOUT = 20
-BRIDGE_SYNC_PROVIDER = bridge
+# Note: ABDM Bridge URL, API Key, and HFR ID are configured via Admin Panel -> ABDM Gateway Config.
+# SNOMED CT terminology runs locally from MySQL tables.
 EOF
 
 sudo chmod 640 .env

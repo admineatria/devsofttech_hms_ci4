@@ -32,7 +32,7 @@
 5. [Database Architecture & Starter Masters](#5-database-architecture--starter-masters)
 6. [Comprehensive Medical Templates Library Seeding](#6-comprehensive-medical-templates-library-seeding)
 7. [Web Server & SSL Configuration (Apache / Nginx)](#7-web-server--ssl-configuration-apache--nginx)
-8. [File Permissions & Directory Hardening](#8-file-permissions--directory-hardening)
+8. [File Permissions, Writable Folders & Directory Hardening](#8-file-permissions-writable-folders--directory-hardening)
 9. [Automated Background Cron Jobs](#9-automated-background-cron-jobs)
 10. [First Login & Hospital Customization](#10-first-login--hospital-customization)
 11. [Updating an Existing Installation](#11-updating-an-existing-installation)
@@ -109,7 +109,7 @@ For fresh Ubuntu servers (20.04, 22.04, or 24.04 LTS), the repository includes a
 # 1. Clone repository to server
 sudo mkdir -p /var/www/html/eatria_client
 cd /var/www/html/eatria_client
-sudo git clone https://git.e-atria.net/d_s_bisht/devsofttech_hms_ci4.git hospital
+sudo git clone https://github.com/admineatria/devsofttech_hms_ci4.git hospital
 
 # 2. Run automated installation script
 cd hospital
@@ -145,7 +145,7 @@ sudo systemctl restart apache2
 ### Step 2: Clone Repository & Install Dependencies
 ```bash
 sudo mkdir -p /var/www/html/eatria_client/hospital
-sudo git clone https://git.e-atria.net/d_s_bisht/devsofttech_hms_ci4.git /var/www/html/eatria_client/hospital
+sudo git clone https://github.com/admineatria/devsofttech_hms_ci4.git /var/www/html/eatria_client/hospital
 
 cd /var/www/html/eatria_client/hospital
 composer install --no-dev --optimize-autoloader
@@ -214,24 +214,16 @@ database.default.DBDebug  = false
 setup.dbToolsKey = yourSecureKey2026
 
 #--------------------------------------------------------------------
-# SNOMED CT CSNOTK TERMINOLOGY SERVICE
+# ABDM FHIR RECORD ENCRYPTION (RECOMMENDED FOR PRODUCTION)
 #--------------------------------------------------------------------
-snomed.csnotk.baseUrl = https://csnotk.e-atria.in/csnoserv
-snomed.csnotk.enabled = true
-snomed.csnotk.timeoutSec = 10
-
-#--------------------------------------------------------------------
-# ABDM BRIDGE GATEWAY CONNECTOR
-#--------------------------------------------------------------------
-ABDM_BRIDGE_PUBLIC_URL = https://abdm-bridge.e-atria.in
-abdm.connector = dreamsoft
-abdm.directBaseUrl = https://dev.abdm.gov.in/api/v3
-abdm.directTimeoutSec = 30
-BRIDGE_SYNC_URL = https://csnotk.e-atria.in/api/bridge
-ABDM_BRIDGE_URL = https://abdm-bridge.e-atria.in/api/v1/bridge
-BRIDGE_SYNC_TIMEOUT = 20
-BRIDGE_SYNC_PROVIDER = bridge
+# 64-char hex key for AES-256-GCM encryption of stored FHIR bundles.
+# Generate with: php -r "echo bin2hex(random_bytes(32));"
+# ABDM_FHIR_ENCRYPTION_KEY =
 ```
+
+> **Note on ABDM Bridge & SNOMED CT Configuration:**
+> - **ABDM Bridge Gateway** (`EATRIA_BRIDGE_URL`, API Key, HFR ID) is configured directly inside the application via **Admin Panel → ABDM Gateway Config** (`hospital_setting` table). You do **not** need to put bridge URLs or tokens in `.env`.
+> - **SNOMED CT Terminology** searches run **100% locally** from the MySQL database (`snomed_description` / `snomed_concept`) — no external CSNOtk terminology server URL is required.
 
 Generate application encryption key:
 ```bash
@@ -465,6 +457,7 @@ Add the following background tasks using `sudo crontab -e`:
 3. Once logged in:
    - Go to **Setting → Hospital Profile** (`/setting/admin/hospital-profile`) to customize your Hospital Name, Address, Contact details, GSTIN, and upload your high-resolution Hospital Logo and branded Login Wallpaper.
    - Go to **Setting → Medical Templates** (`/setting/template`) to review or customize your pre-loaded Pathology, Radiology, and Discharge layouts.
+   - Go to **Admin → ABDM Gateway Config** to configure your E-Atria ABDM Bridge URL, Hospital API Key, and HFR ID (if using ABDM M1/M2/M3).
 
 ---
 

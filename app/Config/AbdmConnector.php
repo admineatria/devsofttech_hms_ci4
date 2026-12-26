@@ -8,78 +8,42 @@ use CodeIgniter\Config\BaseConfig;
  * ABDM Connector Configuration
  *
  * Controls which adapter the AbdmConnectorFactory instantiates.
+ * Runtime gateway URL, API key, and HFR ID are managed from
+ * Admin Panel -> ABDM Gateway Config (`hospital_setting` table).
  *
- * Override via .env:
- *   abdm.connector            = dreamsoft   # or direct_abdm
- *   abdm.directClientId       = <M3 client id>
- *   abdm.directClientSecret   = <M3 client secret>
- *   abdm.directBaseUrl        = https://dev.abdm.gov.in/api/v3
- *   abdm.directTimeoutSec     = 30
+ * Optional .env overrides:
+ *   abdm.connector            = eatria_bridge   # or direct_abdm
+ *   EATRIA_BRIDGE_URL         = https://abdm-bridge.e-atria.in/api
+ *   EATRIA_BRIDGE_TOKEN       = <api-key from gateway admin panel>
+ *   EATRIA_BRIDGE_TIMEOUT     = 30
  */
 class AbdmConnector extends BaseConfig
 {
     /**
      * Which adapter to use.
-     * 'dreamsoft'     -> DreamsoftConnector    (async queue via Dreamsoft bridge)
      * 'eatria_bridge' -> EAtriaBridgeConnector (sync HTTP to abdm-bridge.e-atria.in — recommended)
      * 'direct_abdm'   -> DirectAbdmConnector   (calls NHA ABDM APIs directly — future)
      */
     public string $connector = 'eatria_bridge';
 
     // ------------------------------------------------------------------
-    // DreamsoftConnector settings
-    // These are used by BridgeSyncService when routing through the
-    // Dreamsoft bridge middleware.
-    //
-    // Priority order for each setting (highest wins):
-    //   1. Environment variable  (.env or server env)
-    //   2. PHP constant          (define() in a bootstrap file)
-    //   3. This config file      (edit values below)
-    //   4. hospital_setting DB   (runtime admin panel)
-    //
-    // Override via .env:
-    //   BRIDGE_SYNC_URL         = https://your-dreamsoft-server.com/api/bridge
-    //   BRIDGE_SYNC_TOKEN       = your-bearer-token
-    //   BRIDGE_SOURCE_CODE      = HOSP001
-    //   BRIDGE_SYNC_PROVIDER    = bridge
+    // Legacy BridgeSyncService fallback settings (optional)
+    // Used only if an async queue route is configured in hospital_setting or .env.
     // ------------------------------------------------------------------
+    public string $bridgeSyncUrl = '';
+    public string $bridgeSyncToken = '';
+    public string $bridgeSourceCode = '';
+    public int $bridgeTimeoutSec = 20;
 
     /**
-     * Dreamsoft bridge server URL.
-     * Example: https://bridge.dreamsofttech.in/api/v1/bridge
-     * Set in .env: BRIDGE_SYNC_URL = https://...
-     */
-    public string $dreamsoftBridgeUrl = 'https://csnotk.e-atria.in/api/bridge';
-
-    /**
-     * Bearer token for Dreamsoft bridge authentication.
-     * Set in .env: BRIDGE_SYNC_TOKEN = your-token
-     * Do NOT commit real tokens to source control.
-     */
-    public string $dreamsoftBridgeToken = '';
-
-    /**
-     * Hospital/source code sent to the Dreamsoft bridge with every event.
-     * Identifies this HMS instance on the bridge server.
-     * Set in .env: BRIDGE_SOURCE_CODE = HOSP001
-     */
-    public string $dreamsoftSourceCode = '';
-
-    /**
-     * HTTP timeout in seconds for Dreamsoft bridge calls.
-     * Set in .env: BRIDGE_SYNC_TIMEOUT = 20
-     */
-    public int $dreamsoftTimeoutSec = 20;
-
-    /**
-     * ABDM bridge server URL for ABDM/NHCX events.
-     * Set in .env: ABDM_BRIDGE_URL = https://...
+     * Legacy ABDM bridge URL fallback.
+     * Prefer Admin Panel -> ABDM Gateway Config (EATRIA_BRIDGE_URL).
      */
     public string $abdmBridgeUrl = 'https://abdm-bridge.e-atria.in/api/v1/bridge';
 
     /**
-     * Bearer token for ABDM bridge authentication.
-     * Set in .env: ABDM_BRIDGE_TOKEN = your-token
+     * Legacy ABDM bridge token fallback.
+     * Prefer Admin Panel -> ABDM Gateway Config (EATRIA_BRIDGE_TOKEN).
      */
     public string $abdmBridgeToken = '';
 
@@ -115,7 +79,7 @@ class AbdmConnector extends BaseConfig
 
     // ------------------------------------------------------------------
     // DirectAbdmConnector settings
-    // Unused when $connector = 'dreamsoft' or 'eatria_bridge'.
+    // Unused when $connector = 'eatria_bridge'.
     // ------------------------------------------------------------------
 
     /** ABDM M3 base URL. Sandbox: https://dev.abdm.gov.in/api/v3 */

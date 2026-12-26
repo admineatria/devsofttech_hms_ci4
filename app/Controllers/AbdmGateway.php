@@ -105,7 +105,7 @@ class AbdmGateway extends BaseController
                 'ok' => 1,
                 'message' => 'Bridge test queued successfully.',
                 'connector' => $this->connector->getConnectorName(),
-                'bridge_url' => (string) ($cfg->dreamsoftBridgeUrl ?? ''),
+                'bridge_url' => (string) ($cfg->eatriaBridgeUrl ?? ''),
                 'queue_id' => $result['queue_id'] ?? null,
                 'result' => $result,
             ]);

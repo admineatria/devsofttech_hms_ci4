@@ -9,8 +9,8 @@ namespace App\Libraries\Abdm;
  * Switch adapters via Config\AbdmConnector::$connector (or env abdm.connector).
  *
  * Available adapters:
- *   'dreamsoft'   -> DreamsoftConnector   (routes through Dreamsoft bridge — current)
- *   'direct_abdm' -> DirectAbdmConnector  (calls ABDM APIs directly — future)
+ *   'eatria_bridge' -> EAtriaBridgeConnector (E-Atria ABDM Bridge Gateway — default)
+ *   'direct_abdm'   -> DirectAbdmConnector   (calls ABDM APIs directly — future)
  *
  * All methods return a uniform response array:
  *   Success:  ['ok' => 1, 'queue_id' => int|null, 'status' => string, ...]
@@ -22,7 +22,7 @@ namespace App\Libraries\Abdm;
  */
 interface AbdmConnectorInterface
 {
-    /** Human-readable adapter name: 'dreamsoft' | 'direct_abdm' */
+    /** Human-readable adapter name: 'eatria_bridge' | 'direct_abdm' */
     public function getConnectorName(): string;
 
     // -------------------------------------------------------------------------
