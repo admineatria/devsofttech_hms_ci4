@@ -1,11 +1,11 @@
 {
-  "version": "26.12.26.01",
-  "released_at": "2026-12-26 14:56:00",
-  "summary": "Remove legacy Dreamsoft connector and stale CSNOtk/Bridge env defaults",
+  "version": "26.12.28.01",
+  "released_at": "2026-12-28 11:40:00",
+  "summary": "Fix empty IPD Current Admissions list when ipd_discharg_status master rows are missing",
   "highlights": [
-    "Removed unused DreamsoftConnector and all legacy dreamsoft references from ABDM connector configuration and factory",
-    "Cleaned README.md, env template, Ubuntu installation guide, and install_ubuntu.sh to remove stale CSNOtk and hardcoded ABDM Bridge URLs (managed via Admin Panel) and point clone URLs to GitHub"
+    "Changed IpdBillingModel::baseIpdListQuery() to use LEFT JOIN on ipd_discharg_status so active IPD admissions are never hidden if discharge status lookup rows are missing",
+    "Added idempotent migration (2026-12-28-000001_SeedIpdDischargeStatusMaster) to ensure standard IPD discharge status master rows (0-7) exist on all hospital databases"
   ],
-  "run_migrations": false,
+  "run_migrations": true,
   "clear_cache": true
 }

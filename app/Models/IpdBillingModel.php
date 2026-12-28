@@ -818,7 +818,7 @@ class IpdBillingModel extends Model
         $builder = $this->db->table('ipd_master i');
 
         $builder->join('patient_master p', 'i.p_id = p.id');
-        $builder->join('ipd_discharg_status d', 'i.discarge_patient_status = d.id');
+        $builder->join('ipd_discharg_status d', 'i.discarge_patient_status = d.id', 'left');
         $builder->join(
             '(organization_case_master o join hc_insurance in_master on in_master.id = o.insurance_id'
                 . ' join org_approved_status s on o.org_approved_status_id = s.id)',
