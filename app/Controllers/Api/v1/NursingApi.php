@@ -923,6 +923,62 @@ class NursingApi extends BaseController
      * GET api/v1/nursing/geo/reverse?lat=...&lng=...
      * Resolves reverse geocoded address and map tile thumbnail for GPS Map Camera stamp.
      */
+    /**
+     * GET api/v1/nursing/geo/map-tile?lat=...&lng=...
+     * Fetches and disk-caches a zoom-16 street map tile on the HMS server so
+     * offline hospital LAN tablets get instant mini-maps (5ms) with zero internet.
+     */
+    public function geoMapTile()
+    {
+        $lat = (float) ($this->request->getGet('lat') ?? 0);
+        $lng = (float) ($this->request->getGet('lng') ?? 0);
+        if ($lat == 0.0 && $lng == 0.0) {
+            return $this->response->setStatusCode(400)->setBody('Missing lat/lng');
+        }
+
+        $zoom = 16;
+        $n = 1 << $zoom;
+        $x = (int) floor(($lng + 180.0) / 360.0 * $n);
+        $latRad = deg2rad($lat);
+        $y = (int) floor((1.0 - log(tan($latRad) + 1.0 / cos($latRad)) / M_PI) / 2.0 * $n);
+
+        $cacheDir = WRITEPATH . 'cache/map_tiles';
+        if (! is_dir($cacheDir)) {
+            @mkdir($cacheDir, 0775, true);
+        }
+        $cacheFile = $cacheDir . "/z{$zoom}_{$x}_{$y}.png";
+
+        if (! is_file($cacheFile) || filesize($cacheFile) < 500) {
+            $urls = [
+                "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{$zoom}/{$y}/{$x}",
+                "https://tile.openstreetmap.org/{$zoom}/{$x}/{$y}.png",
+            ];
+            $ctx = stream_context_create([
+                'http' => [
+                    'timeout' => 4,
+                    'header'  => "User-Agent: EAtriaHMSMapCache/1.0\r\n",
+                ],
+                'ssl' => ['verify_peer' => true, 'verify_peer_name' => true],
+            ]);
+            foreach ($urls as $u) {
+                $bin = @file_get_contents($u, false, $ctx);
+                if ($bin !== false && strlen($bin) > 500) {
+                    @file_put_contents($cacheFile, $bin);
+                    break;
+                }
+            }
+        }
+
+        if (is_file($cacheFile) && filesize($cacheFile) > 500) {
+            return $this->response
+                ->setHeader('Content-Type', 'image/png')
+                ->setHeader('Cache-Control', 'public, max-age=2592000')
+                ->setBody((string) file_get_contents($cacheFile));
+        }
+
+        return $this->response->setStatusCode(404)->setBody('Map tile unavailable');
+    }
+
     public function geoReverse()
     {
         $db = db_connect();

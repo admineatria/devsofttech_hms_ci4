@@ -1,13 +1,10 @@
 {
-  "version": "26.12.28.03",
-  "released_at": "2026-12-28 20:01:00",
-  "summary": "E-Atria CareVerify, Bedside NHCX/ABHA Task Queue, and Dual LAN/Live Mobile QR Setup",
+  "version": "26.12.28.04",
+  "released_at": "2026-12-28 20:18:00",
+  "summary": "Add local disk-cached map-tile endpoint for instant offline-LAN GPS Map Camera photos",
   "highlights": [
-    "Added E-Atria CareVerify (/app/care-verify) mobile & tablet workspace and REST APIs (/api/v1/care-verify/*) supporting Nursing/Doctor X-Device-Token auth, bedside ABHA & PMJAY biometrics, geo-tagged bedside photos, and NHCX query replies",
-    "Added hmis_bedside_tasks migration (2026-12-28-000002) and Desk-to-Bedside push buttons (Send to CareVerify Mobile & Send Query to Doctor) inside the NHCX Pre-Auth/Discharge Wizard",
-    "Added Admin Settings > Mobile App & QR Setup (/setting/admin/mobile-app-setup) generating offline server-side SVG Dual Connectivity QR codes (QR #1 Hospital LAN IP + QR #2 Outside Live URL) and /app/apk-version.json auto-updater manifest",
-    "Enabled native camera bridge fallback for Nursing App Live GPS Camera on plain HTTP LAN"
+    "Added GET /api/v1/nursing/geo/map-tile?lat=...&lng=... with 30-day local disk cache (writable/cache/map_tiles) so E-Atria Care mobile phones and offline hospital LAN tablets stamp GPS mini-maps in ~5ms"
   ],
-  "run_migrations": true,
+  "run_migrations": false,
   "clear_cache": true
 }

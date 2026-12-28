@@ -1908,6 +1908,7 @@ $routes->group('api/v1', ['namespace' => 'App\Controllers\Api\v1', 'filter' => '
     $routes->post('nursing/ipd/scan/save/(:num)', 'NursingApi::saveIpdScan/$1');
     $routes->get('nursing/ipd/documents/(:num)', 'NursingApi::ipdDocuments/$1');
     $routes->get('nursing/geo/reverse', 'NursingApi::geoReverse');
+    $routes->get('nursing/geo/map-tile', 'NursingApi::geoMapTile');
     $routes->get('nursing/patient/search', 'NursingApi::searchPatient');
     $routes->post('nursing/patient/wellness/save', 'NursingApi::savePatientWellness');
     $routes->get('nursing/patient/wellness/history/(:num)', 'NursingApi::getPatientWellnessHistory/$1');
