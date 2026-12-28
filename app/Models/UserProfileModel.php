@@ -39,7 +39,7 @@ class UserProfileModel extends Model
      */
     public function getProfile(int $userId): ?array
     {
-        if ($userId <= 0) {
+        if ($userId <= 0 || ! $this->db->tableExists($this->table)) {
             return null;
         }
 
@@ -51,7 +51,7 @@ class UserProfileModel extends Model
      */
     public function saveProfile(int $userId, array $data): bool
     {
-        if ($userId <= 0) {
+        if ($userId <= 0 || ! $this->db->tableExists($this->table)) {
             return false;
         }
 
@@ -69,18 +69,19 @@ class UserProfileModel extends Model
         if (isset($data['avatar'])) {
             $fields['avatar'] = trim((string) $data['avatar']);
         }
-        if (array_key_exists('notify_google_email', $data)) {
+        $hasNotifyCols = $this->db->fieldExists('notify_google_email', $this->table);
+        if ($hasNotifyCols && array_key_exists('notify_google_email', $data)) {
             $emailVal = trim((string) ($data['notify_google_email'] ?? ''));
             $fields['notify_google_email'] = $emailVal !== '' ? strtolower($emailVal) : null;
         }
-        if (array_key_exists('notify_role', $data)) {
+        if ($hasNotifyCols && array_key_exists('notify_role', $data)) {
             $roleVal = strtolower(trim((string) ($data['notify_role'] ?? 'staff')));
             $fields['notify_role'] = in_array($roleVal, ['admin', 'doctor', 'staff'], true) ? $roleVal : 'staff';
         }
-        if (array_key_exists('notify_enabled', $data)) {
+        if ($hasNotifyCols && array_key_exists('notify_enabled', $data)) {
             $fields['notify_enabled'] = ! empty($data['notify_enabled']) ? 1 : 0;
         }
-        if (array_key_exists('notify_synced_at', $data)) {
+        if ($hasNotifyCols && array_key_exists('notify_synced_at', $data)) {
             $fields['notify_synced_at'] = $data['notify_synced_at'] ?: null;
         }
 
@@ -97,7 +98,7 @@ class UserProfileModel extends Model
      */
     public function saveNotifySettings(int $userId, array $data): bool
     {
-        if ($userId <= 0 || ! $this->db->fieldExists('notify_google_email', $this->table)) {
+        if ($userId <= 0 || ! $this->db->tableExists($this->table) || ! $this->db->fieldExists('notify_google_email', $this->table)) {
             return false;
         }
 
@@ -135,7 +136,7 @@ class UserProfileModel extends Model
      */
     public function deleteProfile(int $userId): bool
     {
-        if ($userId <= 0) {
+        if ($userId <= 0 || ! $this->db->tableExists($this->table)) {
             return false;
         }
 
@@ -147,22 +148,45 @@ class UserProfileModel extends Model
      */
     public function getUsersList(array $filters = []): array
     {
-        $hasNotifyCols = $this->db->fieldExists('notify_google_email', 'user_profiles');
+        $hasProfiles = $this->db->tableExists('user_profiles');
+        $hasNotifyCols = $hasProfiles && $this->db->fieldExists('notify_google_email', 'user_profiles');
+        $hasDoctors = $hasProfiles && $this->db->tableExists('doctor_master');
+        $hasDoctorReg = $hasDoctors && $this->db->fieldExists('doctor_reg_no', 'doctor_master');
+        $hasNurses = $hasProfiles && $this->db->tableExists('nurse_master');
 
         $builder = $this->db->table('users u')
             ->select('u.id, u.username, u.active, u.status, u.created_at, u.deleted_at')
-            ->select('p.full_name, p.phone_no, p.doctor_id, p.nurse_id, p.department, p.designation, p.employee_code, p.avatar')
             ->select('ai.secret as email, ai.force_reset')
-            ->select('(CASE WHEN p.doctor_id IS NOT NULL AND d.id IS NOT NULL THEN TRIM(CONCAT(COALESCE(d.p_title, "Dr."), " ", COALESCE(d.p_fname, ""), " ", COALESCE(d.p_lname, ""))) ELSE NULL END) as linked_doctor_name')
-            ->select('d.doctor_reg_no as linked_doctor_reg')
-            ->select('(CASE WHEN p.nurse_id IS NOT NULL AND n.id IS NOT NULL THEN n.name ELSE NULL END) as linked_nurse_name, n.nurse_code as linked_nurse_code')
-            ->join('user_profiles p', 'p.user_id = u.id', 'left')
-            ->join('auth_identities ai', 'ai.user_id = u.id AND ai.type = "email_password"', 'left')
-            ->join('doctor_master d', 'd.id = p.doctor_id', 'left')
-            ->join('nurse_master n', 'n.id = p.nurse_id', 'left');
+            ->join('auth_identities ai', 'ai.user_id = u.id AND ai.type = "email_password"', 'left');
 
-        if ($hasNotifyCols) {
-            $builder->select('p.notify_google_email, p.notify_role, p.notify_enabled, p.notify_synced_at');
+        if ($hasProfiles) {
+            $builder->select('p.full_name, p.phone_no, p.doctor_id, p.nurse_id, p.department, p.designation, p.employee_code, p.avatar')
+                ->join('user_profiles p', 'p.user_id = u.id', 'left');
+
+            if ($hasNotifyCols) {
+                $builder->select('p.notify_google_email, p.notify_role, p.notify_enabled, p.notify_synced_at');
+            }
+        } else {
+            $builder->select('NULL as full_name, NULL as phone_no, NULL as doctor_id, NULL as nurse_id, NULL as department, NULL as designation, NULL as employee_code, NULL as avatar', false);
+        }
+
+        if ($hasDoctors) {
+            $builder->select('(CASE WHEN p.doctor_id IS NOT NULL AND d.id IS NOT NULL THEN TRIM(CONCAT(COALESCE(d.p_title, "Dr."), " ", COALESCE(d.p_fname, ""), " ", COALESCE(d.p_lname, ""))) ELSE NULL END) as linked_doctor_name', false)
+                ->join('doctor_master d', 'd.id = p.doctor_id', 'left');
+            if ($hasDoctorReg) {
+                $builder->select('d.doctor_reg_no as linked_doctor_reg');
+            } else {
+                $builder->select('NULL as linked_doctor_reg', false);
+            }
+        } else {
+            $builder->select('NULL as linked_doctor_name, NULL as linked_doctor_reg', false);
+        }
+
+        if ($hasNurses) {
+            $builder->select('(CASE WHEN p.nurse_id IS NOT NULL AND n.id IS NOT NULL THEN n.name ELSE NULL END) as linked_nurse_name, n.nurse_code as linked_nurse_code', false)
+                ->join('nurse_master n', 'n.id = p.nurse_id', 'left');
+        } else {
+            $builder->select('NULL as linked_nurse_name, NULL as linked_nurse_code', false);
         }
 
         // By default show non-deleted users
@@ -180,12 +204,14 @@ class UserProfileModel extends Model
             $s = trim((string) $filters['search']);
             $builder->groupStart()
                 ->like('u.username', $s)
-                ->orLike('p.full_name', $s)
-                ->orLike('p.phone_no', $s)
-                ->orLike('ai.secret', $s)
-                ->orLike('p.employee_code', $s)
-                ->orLike('p.department', $s)
-                ->groupEnd();
+                ->orLike('ai.secret', $s);
+            if ($hasProfiles) {
+                $builder->orLike('p.full_name', $s)
+                    ->orLike('p.phone_no', $s)
+                    ->orLike('p.employee_code', $s)
+                    ->orLike('p.department', $s);
+            }
+            $builder->groupEnd();
         }
 
         $builder->orderBy('u.id', 'ASC');
@@ -222,8 +248,13 @@ class UserProfileModel extends Model
             return [];
         }
 
+        $select = 'id, p_title, p_fname, p_lname, email1, mphone1, active';
+        if ($this->db->fieldExists('doctor_reg_no', 'doctor_master')) {
+            $select .= ', doctor_reg_no';
+        }
+
         return $this->db->table('doctor_master')
-            ->select('id, p_title, p_fname, p_lname, email1, mphone1, doctor_reg_no, active')
+            ->select($select)
             ->where('active', '1')
             ->orWhere('active', 1)
             ->orderBy('p_fname', 'ASC')
@@ -253,7 +284,7 @@ class UserProfileModel extends Model
      */
     public function getByDoctorId(int $doctorId): ?array
     {
-        if ($doctorId <= 0) {
+        if ($doctorId <= 0 || ! $this->db->tableExists($this->table)) {
             return null;
         }
 
@@ -265,7 +296,7 @@ class UserProfileModel extends Model
      */
     public function getByNurseId(int $nurseId): ?array
     {
-        if ($nurseId <= 0) {
+        if ($nurseId <= 0 || ! $this->db->tableExists($this->table)) {
             return null;
         }
 

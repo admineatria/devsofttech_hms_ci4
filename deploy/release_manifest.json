@@ -1,11 +1,10 @@
 {
-  "version": "26.12.28.01",
-  "released_at": "2026-12-28 11:40:00",
-  "summary": "Fix empty IPD Current Admissions list when ipd_discharg_status master rows are missing",
+  "version": "26.12.28.02",
+  "released_at": "2026-12-28 18:08:00",
+  "summary": "Fix HTTP 500 DatabaseException in Admin User Management when nurse_master or optional profile tables are missing",
   "highlights": [
-    "Changed IpdBillingModel::baseIpdListQuery() to use LEFT JOIN on ipd_discharg_status so active IPD admissions are never hidden if discharge status lookup rows are missing",
-    "Added idempotent migration (2026-12-28-000001_SeedIpdDischargeStatusMaster) to ensure standard IPD discharge status master rows (0-7) exist on all hospital databases"
+    "Guarded nurse_master, user_profiles, doctor_master, doctor_reg_no, and notify_google_email joins/columns in UserProfileModel::getUsersList() and helper methods so User Management loads cleanly on all upgraded HMS databases"
   ],
-  "run_migrations": true,
+  "run_migrations": false,
   "clear_cache": true
 }
