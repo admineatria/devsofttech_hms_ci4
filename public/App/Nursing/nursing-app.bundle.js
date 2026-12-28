@@ -958,6 +958,13 @@ function NursingApp() {
     const modeToUse = modeOverride || facingMode;
     stopLiveCamera();
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      if (window.EAtriaNative && typeof window.EAtriaNative.captureGeoPhoto === 'function') {
+        window.onEAtriaNativePhotoResult = (dataUrl) => {
+          if (dataUrl) setCropSrc(dataUrl);
+        };
+        window.EAtriaNative.captureGeoPhoto(JSON.stringify({ source: 'nursing_gps_camera' }));
+        return;
+      }
       alert('Live camera preview requires HTTPS or localhost. Please use the "Take Photo / Camera App" button below.');
       return;
     }

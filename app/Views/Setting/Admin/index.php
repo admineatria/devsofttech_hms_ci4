@@ -109,6 +109,12 @@
                 </a>
             </div>
             <div class="col-6 col-md-2 col-lg-2">
+                <a class="admin-tile" href="javascript:openAdminSubPage('<?= base_url('setting/admin/mobile-app-setup') ?>','Mobile App & QR Setup');">
+                    <i class="bi bi-qr-code-scan" style="color:#0891b2"></i>
+                    <span>Mobile App &amp; QR</span>
+                </a>
+            </div>
+            <div class="col-6 col-md-2 col-lg-2">
                 <a class="admin-tile" href="javascript:openAdminSubPage('<?= base_url('setting/admin/hospital-profile') ?>','Hospital Profile');">
                     <i class="bi bi-building"></i>
                     <span>Hospital Profile</span>

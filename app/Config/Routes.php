@@ -1678,6 +1678,10 @@ $routes->group('setting', static function($routes) {
     $routes->post('admin/opd-queue-tv/upload-banner', 'Setting\\OpdQueueSetting::uploadBanner');
     $routes->post('admin/opd-queue-tv/delete-banner', 'Setting\\OpdQueueSetting::deleteBanner');
     $routes->post('admin/opd-queue-tv/save-ip-security', 'Setting\\OpdQueueSetting::saveIpSecurity');
+
+    // Mobile App & Dual Connectivity QR Setup (LAN IP + Outside Live)
+    $routes->get('admin/mobile-app-setup', 'Setting\\MobileAppSetup::index');
+    $routes->post('admin/mobile-app-setup/save', 'Setting\\MobileAppSetup::save');
     $routes->get('admin/medical-store', 'Setting\\MedicalStoreAdmin::index');
     $routes->post('admin/medical-store/save', 'Setting\\MedicalStoreAdmin::save');
     $routes->post('admin/medical-store/delete', 'Setting\\MedicalStoreAdmin::delete');
@@ -2019,6 +2023,21 @@ $routes->get('MedicalStore', 'Api\v1\MedicalStoreApi::pwaIndex');
 $routes->get('MedicalStore/(:any)', 'Api\v1\MedicalStoreApi::pwaIndex/$1');
 $routes->get('app/medical-store', 'Api\v1\MedicalStoreApi::pwaIndex');
 $routes->get('app/medical-store/(:any)', 'Api\v1\MedicalStoreApi::pwaIndex/$1');
+
+// E-Atria CareVerify & Unified Bedside Verification / NHCX Query Hub
+$routes->get('app/care-verify', 'Api\v1\CareVerifyApi::index');
+$routes->get('app/apk-version.json', 'Setting\MobileAppSetup::apkVersionJson');
+$routes->group('api/v1/care-verify', static function ($routes) {
+    $routes->get('health', 'Api\v1\CareVerifyApi::health');
+    $routes->post('login', 'Api\v1\CareVerifyApi::mobileLogin');
+    $routes->post('logout', 'Api\v1\CareVerifyApi::mobileLogout');
+    $routes->get('tasks', 'Api\v1\CareVerifyApi::tasks');
+    $routes->post('tasks/create', 'Api\v1\CareVerifyApi::createTask');
+    $routes->post('tasks/(:num)/complete', 'Api\v1\CareVerifyApi::completeTask/$1');
+    $routes->post('tasks/(:num)/cancel', 'Api\v1\CareVerifyApi::cancelTask/$1');
+    $routes->get('patients', 'Api\v1\CareVerifyApi::patients');
+    $routes->post('photo/upload', 'Api\v1\CareVerifyApi::uploadBedsidePhoto');
+});
 
 
 

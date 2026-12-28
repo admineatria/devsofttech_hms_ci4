@@ -342,6 +342,8 @@ $nhcxCsrfHash            = csrf_hash();
                                     </div>
                                     <div class="d-flex flex-wrap gap-2">
                                         <button type="button" class="btn btn-sm btn-primary" id="nhcxBtnBioStart"><i class="bi bi-shield-check me-1"></i>Authenticate Beneficiary</button>
+                                        <button type="button" class="btn btn-sm btn-outline-info" id="nhcxBtnPushCareVerify" title="Send bedside biometric / photo task to E-Atria CareVerify Mobile"><i class="bi bi-phone-vibrate me-1"></i>Send to CareVerify Mobile</button>
+                                        <button type="button" class="btn btn-sm btn-outline-warning text-dark" id="nhcxBtnPushDoctorQuery" title="Push payer clinical query to Doctor Mobile/Tablet"><i class="bi bi-chat-dots me-1"></i>Send Query to Doctor</button>
                                         <button type="button" class="btn btn-sm btn-outline-secondary" id="nhcxBtnBioConsentToggle"><i class="bi bi-file-earmark-check me-1"></i>Upload Consent Fallback (<span id="nhcxBioConsentCodeLbl">100024</span>)</button>
                                     </div>
                                 </div>
@@ -5335,6 +5337,88 @@ $nhcxCsrfHash            = csrf_hash();
     }
 
     (function bindPmjayBiometricUi() {
+        var pushCareVerifyBtn = document.getElementById('nhcxBtnPushCareVerify');
+        if (pushCareVerifyBtn) {
+            pushCareVerifyBtn.addEventListener('click', function () {
+                if (!state.caseId) {
+                    setBioFeedback('Save draft case first before sending to CareVerify Mobile.', 'warning');
+                    return;
+                }
+                var stage = bioState.stage || 'preauth';
+                var taskType = (stage === 'discharge') ? 'nhcx_discharge_kyc' : 'nhcx_preauth_kyc';
+                var pName = (document.getElementById('nhcxWizPatientName') && document.getElementById('nhcxWizPatientName').textContent) || '';
+                var abhaVal = (document.getElementById('nhcx_abha_number') && document.getElementById('nhcx_abha_number').value) || '';
+                pushCareVerifyBtn.disabled = true;
+                setBioFeedback('Sending bedside KYC task to E-Atria CareVerify Mobile...', 'info');
+                fetch('<?= base_url('api/v1/care-verify/tasks/create') ?>', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                    credentials: 'same-origin',
+                    body: JSON.stringify({
+                        task_type: taskType,
+                        nhcx_case_id: String(state.caseId),
+                        patient_id: state.patientId || 0,
+                        patient_name: pName.trim(),
+                        abha_number: abhaVal.trim(),
+                        stage: stage,
+                        target_role: 'careverify',
+                        priority: 'urgent',
+                        instructions: 'Complete bedside PMJAY ' + stage + ' biometric authentication via Mantra MFS110/MIS100V2 OTG.'
+                    })
+                }).then(function (r) { return r.json(); }).then(function (res) {
+                    if (res && res.status == 1) {
+                        setBioFeedback('Sent to E-Atria CareVerify Mobile (Task #' + res.task_id + '). Bedside staff can now scan and verify.', 'success');
+                    } else {
+                        setBioFeedback((res && res.message) ? res.message : 'Unable to send task to CareVerify Mobile.', 'danger');
+                    }
+                }).catch(function (err) {
+                    setBioFeedback((err && err.message) ? err.message : 'Network error sending task.', 'danger');
+                }).finally(function () {
+                    pushCareVerifyBtn.disabled = false;
+                });
+            });
+        }
+
+        var pushDocQueryBtn = document.getElementById('nhcxBtnPushDoctorQuery');
+        if (pushDocQueryBtn) {
+            pushDocQueryBtn.addEventListener('click', function () {
+                if (!state.caseId) {
+                    setBioFeedback('Save draft case first before sending a query to Doctor Mobile.', 'warning');
+                    return;
+                }
+                var queryText = window.prompt('Enter NHCX / Payer query details for the Doctor to answer on Mobile/Tablet:');
+                if (!queryText || !queryText.trim()) return;
+                var pName = (document.getElementById('nhcxWizPatientName') && document.getElementById('nhcxWizPatientName').textContent) || '';
+                pushDocQueryBtn.disabled = true;
+                setBioFeedback('Pushing NHCX query to Doctor Mobile / Tablet...', 'info');
+                fetch('<?= base_url('api/v1/care-verify/tasks/create') ?>', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                    credentials: 'same-origin',
+                    body: JSON.stringify({
+                        task_type: 'nhcx_query_reply',
+                        nhcx_case_id: String(state.caseId),
+                        patient_id: state.patientId || 0,
+                        patient_name: pName.trim(),
+                        target_role: 'doctor',
+                        priority: 'urgent',
+                        title: 'NHCX Payer Query — Case #' + state.caseId,
+                        instructions: queryText.trim()
+                    })
+                }).then(function (r) { return r.json(); }).then(function (res) {
+                    if (res && res.status == 1) {
+                        setBioFeedback('Query pushed to Doctor Mobile/Tablet (Task #' + res.task_id + ').', 'success');
+                    } else {
+                        setBioFeedback((res && res.message) ? res.message : 'Unable to send query.', 'danger');
+                    }
+                }).catch(function (err) {
+                    setBioFeedback((err && err.message) ? err.message : 'Network error.', 'danger');
+                }).finally(function () {
+                    pushDocQueryBtn.disabled = false;
+                });
+            });
+        }
+
         var methodGroup = document.getElementById('nhcxBioMethodGroup');
         if (methodGroup) {
             methodGroup.addEventListener('click', function (e) {

@@ -1,10 +1,13 @@
 {
-  "version": "26.12.28.02",
-  "released_at": "2026-12-28 18:08:00",
-  "summary": "Fix HTTP 500 DatabaseException in Admin User Management when nurse_master or optional profile tables are missing",
+  "version": "26.12.28.03",
+  "released_at": "2026-12-28 20:01:00",
+  "summary": "E-Atria CareVerify, Bedside NHCX/ABHA Task Queue, and Dual LAN/Live Mobile QR Setup",
   "highlights": [
-    "Guarded nurse_master, user_profiles, doctor_master, doctor_reg_no, and notify_google_email joins/columns in UserProfileModel::getUsersList() and helper methods so User Management loads cleanly on all upgraded HMS databases"
+    "Added E-Atria CareVerify (/app/care-verify) mobile & tablet workspace and REST APIs (/api/v1/care-verify/*) supporting Nursing/Doctor X-Device-Token auth, bedside ABHA & PMJAY biometrics, geo-tagged bedside photos, and NHCX query replies",
+    "Added hmis_bedside_tasks migration (2026-12-28-000002) and Desk-to-Bedside push buttons (Send to CareVerify Mobile & Send Query to Doctor) inside the NHCX Pre-Auth/Discharge Wizard",
+    "Added Admin Settings > Mobile App & QR Setup (/setting/admin/mobile-app-setup) generating offline server-side SVG Dual Connectivity QR codes (QR #1 Hospital LAN IP + QR #2 Outside Live URL) and /app/apk-version.json auto-updater manifest",
+    "Enabled native camera bridge fallback for Nursing App Live GPS Camera on plain HTTP LAN"
   ],
-  "run_migrations": false,
+  "run_migrations": true,
   "clear_cache": true
 }
