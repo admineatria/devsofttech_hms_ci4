@@ -1,12 +1,13 @@
 {
-  "version": "26.12.30.01",
-  "released_at": "2026-12-30 13:47:00",
-  "summary": "Fix IPD Discharge HTML editor templates, Other Advice truncation, and PDF print rendering",
+  "version": "26.12.30.02",
+  "released_at": "2026-12-30 15:33:00",
+  "summary": "Speed up Patient List by splitting ABHA Management, adding Top Bar shortcuts, and optimizing search/session locking",
   "highlights": [
-    "Widened ipd_discharge_instructions.comp_report from VARCHAR(200) to LONGTEXT with migration and runtime guard to stop JSON/HTML truncation",
-    "Fixed parseInstructionMetaPayload and renderStoredHtmlFragment to prevent literal <\\/p>\\r\\n tags and dangling brackets in preview and PDF printouts, including recovery of legacy truncated rows",
-    "Upgraded IPD Discharge Template Master, Load Template, and Save as Template modals to use CKEditor and formatted HTML previews for rich-text sections (Other Advice and Discharge Summary)",
-    "Synced Other Advice live preview and dietary autosave with CKEditor and fixed duplicate 'Days' text on the Review After print line"
+    "Split ABHA Management into a dedicated page (/billing/patient/abha) and lazy-loaded biometric modal for New Person, shrinking Patient List payload by ~86%",
+    "Added 1-click ABHA Management and ABDM OPD Queue shortcut icons in Top Bar, sidebar, and right side of the Patient Management tab bar",
+    "Deduplicated abdm_rd_service_js so it renders only once per request instead of 3 times",
+    "Released PHP file session locks early on read-only endpoints (auth/session-status, Patient List, search) and cached master dropdowns to eliminate intermittent lag",
+    "Added database indexes on patient_master (last_visit, mphone1, abha_id, abha_address) and optimized 30-day search_ajax SQL to use index_merge instead of full table scans"
   ],
   "run_migrations": true,
   "clear_cache": true

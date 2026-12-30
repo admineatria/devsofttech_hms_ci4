@@ -1,4 +1,8 @@
 <?php
+if (! empty($GLOBALS['__abdm_rd_service_js_rendered'])) {
+    return;
+}
+$GLOBALS['__abdm_rd_service_js_rendered'] = true;
 /**
  * Shared UIDAI Registered Device (RD) Service 2.0 Discovery & Capture Helper.
  *

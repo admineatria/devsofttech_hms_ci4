@@ -6,7 +6,12 @@ class AuthSession extends BaseController
 {
     public function status()
     {
-        if (! function_exists('auth') || ! auth()->loggedIn()) {
+        $loggedIn = function_exists('auth') && auth()->loggedIn();
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            @session_write_close();
+        }
+
+        if (! $loggedIn) {
             return $this->response->setStatusCode(401)->setJSON([
                 'active' => false,
                 'login_url' => base_url('login'),

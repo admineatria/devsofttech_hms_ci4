@@ -235,6 +235,12 @@ if (! $canChargesSettings && $user && method_exists($user, 'inGroup')) {
             <span>Patient List</span>
         </a>
     </li>
+    <li class="nav-item">
+        <a class="nav-link collapsed" href="javascript:load_form('<?= base_url('/billing/patient/abha') ?>','ABHA Management')">
+            <i class="bi bi-person-vcard-fill"></i>
+            <span>ABHA Management</span>
+        </a>
+    </li>
     <?php } ?>
     <?php if ($canOpdInvoice) { ?>
     <li class="nav-item">

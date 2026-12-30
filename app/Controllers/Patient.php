@@ -16,6 +16,37 @@ class Patient extends BaseController
     // starts a fresh consent request instead of resuming a request that will never resolve.
     private const ABDM_PENDING_STALE_SECONDS = 3600;
 
+    private function releaseSessionLock(): void
+    {
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            @session_write_close();
+        }
+    }
+
+    private function getCachedPatientMasterFields(): array
+    {
+        $cacheKey = 'patient_master_field_names_v1';
+        try {
+            $cached = cache($cacheKey);
+            if (is_array($cached) && ! empty($cached)) {
+                return $cached;
+            }
+        } catch (\Throwable $e) {
+            // Fall through to DB lookup
+        }
+
+        $fields = $this->db->getFieldNames('patient_master') ?? [];
+        if (! empty($fields)) {
+            try {
+                cache()->save($cacheKey, $fields, 600);
+            } catch (\Throwable $e) {
+                // Ignore cache write errors
+            }
+        }
+
+        return $fields;
+    }
+
     public function index()
     {
         if (! $this->request->isAJAX()) {
@@ -26,30 +57,81 @@ class Patient extends BaseController
         }
 
         $user = auth()->user();
+        $this->releaseSessionLock();
 
-        $bloodGroupModel = new BloodGroupModel();
-        $data['blood_group'] = $bloodGroupModel
-            ->orderBy('id', 'ASC')
-            ->findAll();
-        
-        $data['user'] = $user;
-
-        $data['india_states'] = [];
-        if ($this->db->tableExists('india_state')) {
-            $data['india_states'] = $this->db->table('india_state')
-                ->select('id, state_name')
-                ->orderBy('state_name', 'ASC')
-                ->get()
-                ->getResultArray();
+        $masterCacheKey = 'patient_index_masters_v1';
+        $masters = null;
+        try {
+            $masters = cache($masterCacheKey);
+        } catch (\Throwable $e) {
+            $masters = null;
         }
 
-		$data['refer_master'] = $this->getActiveReferMasters();
+        if (! is_array($masters)) {
+            $bloodGroupModel = new BloodGroupModel();
+            $bloodGroups = $bloodGroupModel
+                ->orderBy('id', 'ASC')
+                ->findAll();
+
+            $indiaStates = [];
+            if ($this->db->tableExists('india_state')) {
+                $indiaStates = $this->db->table('india_state')
+                    ->select('id, state_name')
+                    ->orderBy('state_name', 'ASC')
+                    ->get()
+                    ->getResultArray();
+            }
+
+            $referMasters = $this->getActiveReferMasters();
+
+            $masters = [
+                'blood_group' => $bloodGroups,
+                'india_states' => $indiaStates,
+                'refer_master' => $referMasters,
+            ];
+
+            try {
+                cache()->save($masterCacheKey, $masters, 600);
+            } catch (\Throwable $e) {
+                // Ignore cache write errors
+            }
+        }
+
+        $data['blood_group'] = $masters['blood_group'] ?? [];
+        $data['india_states'] = $masters['india_states'] ?? [];
+        $data['refer_master'] = $masters['refer_master'] ?? [];
+        $data['user'] = $user;
 
         return view('billing/Patient_V', $data);
     }
 
+    public function abha_management()
+    {
+        if (! $this->request->isAJAX()) {
+            return view('welcome_message', [
+                'initial_route' => base_url('billing/patient/abha'),
+                'initial_title' => 'ABHA Management',
+            ]);
+        }
+
+        $this->releaseSessionLock();
+
+        return view('billing/Abha_Management_V', [
+            'user' => auth()->user(),
+        ]);
+    }
+
+    public function abha_biometric_modal()
+    {
+        $this->releaseSessionLock();
+
+        return view('partials/abha_biometric_modal');
+    }
+
     public function search_opd()
 	{
+		$this->releaseSessionLock();
+
 		$sql = "SELECT p.*, 
 					Date_Format(o.apointment_date,'%d-%m-%Y')  AS opd_Visit,o.doc_name,o.doc_spec,o.opd_code,i.short_name
 					FROM (patient_master p join opd_master o on p.id =o.p_id)
@@ -780,6 +862,7 @@ class Patient extends BaseController
 
 	public function search_ajax()
 	{
+		$this->releaseSessionLock();
 		$request = $this->request->getGet();
 		
 		// Get search value from DataTables search box or from initial search_query
@@ -808,8 +891,8 @@ class Patient extends BaseController
 			$advAgeToleranceInt = 20;
 		}
 
-		// Detect ABHA and legacy UHID columns in patient_master
-		$pmFields  = $this->db->getFieldNames('patient_master') ?? [];
+		// Detect ABHA and legacy UHID columns in patient_master (cached)
+		$pmFields  = $this->getCachedPatientMasterFields();
 		$abhaIdCols = array_values(array_intersect(['abha_id', 'abha_no', 'abha'], $pmFields));
 		$hasAbhaAddress = in_array('abha_address', $pmFields, true);
 		$abhaField = $abhaIdCols[0] ?? ($hasAbhaAddress ? 'abha_address' : null);
@@ -1025,32 +1108,26 @@ class Patient extends BaseController
 
 		$useLatestThirtyOnly = ($initialSearch === '' && $dtSearch === '' && ! $hasAdvancedFilters);
 		if ($useLatestThirtyOnly) {
+			$thirtyDaysAgo = date('Y-m-d', strtotime('-30 days'));
+			$escapedThirty = $this->db->escape($thirtyDaysAgo);
 			$searchString .= " and (
-				(
-					p.last_visit IS NOT NULL
-					AND p.last_visit != '0000-00-00'
-					AND DATE(p.last_visit) >= DATE_SUB(CURDATE(), INTERVAL 30 DAY)
-				)
+				(p.last_visit >= {$escapedThirty})
 				OR
-				(
-					p.insert_date IS NOT NULL
-					AND p.insert_date != '0000-00-00'
-					AND DATE(p.insert_date) >= DATE_SUB(CURDATE(), INTERVAL 30 DAY)
-				)
+				(p.insert_date >= {$escapedThirty})
 			)";
 		}
 
-		// Count total records (without filtering)
-		$totalSql = "SELECT COUNT(DISTINCT p.id) as total FROM patient_master p";
+		// Count total records (without filtering; p.id is PRIMARY KEY)
+		$totalSql = "SELECT COUNT(*) as total FROM patient_master p";
 		$totalData = (int) $this->db->query($totalSql)->getRow()->total;
 
 		// Count filtered records
-		$filteredSql = "SELECT COUNT(DISTINCT p.id) as total FROM patient_master p WHERE $searchString";
+		$filteredSql = "SELECT COUNT(*) as total FROM patient_master p WHERE $searchString";
 		$totalFiltered = (int) $this->db->query($filteredSql)->getRow()->total;
 
 		// Get pagination and sorting parameters
-		$start = isset($request['start']) ? (int) $request['start'] : 0;
-		$length = isset($request['length']) ? (int) $request['length'] : 10;
+		$start = isset($request['start']) ? max(0, (int) $request['start']) : 0;
+		$length = isset($request['length']) ? max(1, min(200, (int) $request['length'])) : 10;
 		
 		// Columns for ordering
 		$columns = ['', 'p.p_code', 'p.p_fname', 'p.age', 'p.last_visit', 'p.insurance_id', ''];
@@ -1065,13 +1142,39 @@ class Patient extends BaseController
 			$orderDir = strtoupper($request['order'][0]['dir'] ?? 'DESC') === 'ASC' ? 'ASC' : 'DESC';
 		}
 
-		// Get data
-		$sql = "SELECT p.*, 
+		// Select only columns needed for the DataTable rows
+		$selectCols = [
+			'p.id',
+			'p.p_code',
+			'p.p_fname',
+			'p.p_rname',
+			'p.dob',
+			'p.age',
+			'p.age_in_month',
+			'p.estimate_dob',
+			'p.last_visit',
+			'p.insurance_id',
+		];
+		if (in_array('referby', $pmFields, true)) {
+			$selectCols[] = 'p.referby';
+		}
+		if ($oldUhidField !== null && $oldUhidField !== '') {
+			$selectCols[] = 'p.' . $oldUhidField;
+		}
+		if ($hasAbhaAddress) {
+			$selectCols[] = 'p.abha_address';
+		}
+		foreach ($abhaIdCols as $col) {
+			$selectCols[] = 'p.' . $col;
+		}
+		$selectList = implode(', ', array_unique($selectCols));
+
+		// Get data (p.id is PRIMARY KEY, so no GROUP BY needed)
+		$sql = "SELECT {$selectList},
 				Date_Format(p.last_visit,'%d-%m-%Y') AS Last_Visit,
 				IF(p.insurance_id = 0 OR p.insurance_id IS NULL, 'Self', 'Insuranced') as insurance_status
 				FROM patient_master p 
 				WHERE $searchString
-				GROUP BY p.id 
 				ORDER BY $orderColumn $orderDir
 				LIMIT $start, $length";
 

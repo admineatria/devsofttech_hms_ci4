@@ -120,6 +120,16 @@
                         <i class="bi bi-person-lines-fill fs-5"></i>
                     </a>
                 </li>
+                <li class="nav-item d-flex align-items-center" style="margin-right:14px;">
+                    <a class="nav-shortcut-icon text-decoration-none text-primary" href="javascript:load_form('<?= base_url('/billing/patient/abha') ?>','ABHA Management')" data-bs-toggle="tooltip" data-bs-placement="bottom" title="ABHA Management">
+                        <i class="bi bi-person-vcard-fill fs-5"></i>
+                    </a>
+                </li>
+                <li class="nav-item d-flex align-items-center" style="margin-right:14px;">
+                    <a class="nav-shortcut-icon text-decoration-none text-success" href="javascript:load_form('<?= base_url('AbdmOpdQueue') ?>','ABDM OPD Queue')" data-bs-toggle="tooltip" data-bs-placement="bottom" title="ABDM OPD Queue">
+                        <i class="bi bi-ticket-perforated-fill fs-5"></i>
+                    </a>
+                </li>
                 <?php } ?>
                 <?php if ($hdrCanIpdBilling) { ?>
                 <li class="nav-item d-flex align-items-center" style="margin-right:20px;">
