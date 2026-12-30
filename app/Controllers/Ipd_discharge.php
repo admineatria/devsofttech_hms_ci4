@@ -1830,7 +1830,10 @@ class Ipd_discharge extends BaseController
         $templateText = trim((string) $this->request->getPost('template_text'));
         $templateScope = strtolower(trim((string) $this->request->getPost('template_scope')));
 
-        if ($templateName === '' || $templateText === '') {
+        $plainTemplateText = trim(html_entity_decode(strip_tags($templateText), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+        $plainTemplateText = trim((string) preg_replace('/\x{00A0}+/u', ' ', $plainTemplateText));
+
+        if ($templateName === '' || $templateText === '' || $plainTemplateText === '') {
             return $this->response->setJSON(['update' => 0, 'error_text' => 'Template name and text are required']);
         }
 
@@ -2736,6 +2739,10 @@ class Ipd_discharge extends BaseController
             return nl2br(esc($value));
         }
 
+        if ($this->looksLikeMalformedDischargeHtml($value)) {
+            $value = $this->normalizeMalformedDischargeHtmlForMpdf($value);
+        }
+
         return $value;
     }
 
@@ -3314,15 +3321,20 @@ class Ipd_discharge extends BaseController
 
             $reviewAfter = trim((string) ($first['review_after'] ?? ''));
             if ($reviewAfter !== '') {
-                $reviewDate = '';
-                $dischargeDateRaw = trim((string) ($ipd->discharge_date ?? ''));
-                if ($dischargeDateRaw !== '' && is_numeric($reviewAfter)) {
-                    $reviewTs = strtotime($dischargeDateRaw . ' +' . (int) $reviewAfter . ' days');
-                    if ($reviewTs !== false) {
-                        $reviewDate = ' (' . date('d-m-Y', $reviewTs) . ')';
+                if (is_numeric($reviewAfter)) {
+                    $reviewDate = '';
+                    $dischargeDateRaw = trim((string) ($ipd->discharge_date ?? ''));
+                    if ($dischargeDateRaw !== '') {
+                        $reviewTs = strtotime($dischargeDateRaw . ' +' . (int) $reviewAfter . ' days');
+                        if ($reviewTs !== false) {
+                            $reviewDate = ' (' . date('d-m-Y', $reviewTs) . ')';
+                        }
                     }
+                    $reviewLabel = $reviewAfter . ' Days' . $reviewDate;
+                } else {
+                    $reviewLabel = $reviewAfter;
                 }
-                $html .= '<div class="discharge-footer">Review after ' . esc($reviewAfter) . ' Days' . esc($reviewDate) . ' days / as and when required</div>';
+                $html .= '<div class="discharge-footer">Review after ' . esc($reviewLabel) . ' / as and when required</div>';
             }
 
             $footerText = trim((string) ($first['footer_text'] ?? ''));
@@ -5456,6 +5468,28 @@ class Ipd_discharge extends BaseController
         return ['pain_value' => $painValue];
     }
 
+    private function ensureInstructionCompReportColumn(): void
+    {
+        static $checked = false;
+        if ($checked) {
+            return;
+        }
+        $checked = true;
+
+        try {
+            if (! $this->db->tableExists('ipd_discharge_instructions')) {
+                return;
+            }
+            $row = $this->db->query("SHOW COLUMNS FROM ipd_discharge_instructions LIKE 'comp_report'")->getRowArray();
+            $colType = strtolower((string) ($row['Type'] ?? ''));
+            if ($colType !== '' && str_starts_with($colType, 'varchar')) {
+                $this->db->query('ALTER TABLE ipd_discharge_instructions MODIFY COLUMN comp_report LONGTEXT NULL');
+            }
+        } catch (\Throwable $e) {
+            // Fail-safe
+        }
+    }
+
     private function buildInstructionMetaPayload(array $meta): string
     {
         $ids = $meta['food_ids'] ?? [];
@@ -5472,9 +5506,6 @@ class Ipd_discharge extends BaseController
         }
 
         $otherText = trim((string) ($meta['other_text'] ?? ''));
-        if (empty($cleanIds) && $otherText === '') {
-            return '';
-        }
 
         $nabh = $meta['nabh'] ?? [];
         if (! is_array($nabh)) {
@@ -5493,13 +5524,25 @@ class Ipd_discharge extends BaseController
             'women_related_problems' => trim((string) ($nabh['women_related_problems'] ?? '')),
         ];
 
+        $hasNabh = false;
+        foreach ($nabhPayload as $val) {
+            if ($val !== '') {
+                $hasNabh = true;
+                break;
+            }
+        }
+
+        if (empty($cleanIds) && $otherText === '' && ! $hasNabh) {
+            return '';
+        }
+
         $payload = [
             'food_ids' => array_values($cleanIds),
             'other_text' => $otherText,
             'nabh' => $nabhPayload,
         ];
 
-        return json_encode($payload, JSON_UNESCAPED_UNICODE) ?: '';
+        return json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '';
     }
 
     private function parseInstructionMetaPayload(string $raw): array
@@ -5515,15 +5558,33 @@ class Ipd_discharge extends BaseController
             if (preg_match('/"food_ids"\s*:\s*\[([^\]]*)\]/', $raw, $m)) {
                 $cleanIds = array_values(array_filter(array_map('intval', explode(',', $m[1]))));
             }
-            $extractKey = function (string $key) use ($raw): string {
-                if (preg_match('/"' . preg_quote($key, '/') . '"\s*:\s*"([^"]*)/', $raw, $m)) {
-                    return trim($m[1]);
+            $unescapeJsonFragment = static function (string $fragment, bool $stripIncompleteTrailingTag = false): string {
+                // Remove a dangling backslash at the very end caused by DB column truncation
+                $safe = rtrim($fragment, '\\');
+                $decodedStr = json_decode('"' . $safe . '"');
+                if (is_string($decodedStr)) {
+                    $value = $decodedStr;
+                } else {
+                    $value = str_replace(
+                        ['\\/', '\\r\\n', '\\n', '\\r', '\\t', '\\"', '\\\\'],
+                        ['/', "\n", "\n", '', "\t", '"', '\\'],
+                        $safe
+                    );
+                }
+                if ($stripIncompleteTrailingTag && str_contains($value, '<')) {
+                    $value = (string) preg_replace('/<[^>]*$/', '', $value);
+                }
+                return trim($value);
+            };
+            $extractKey = static function (string $key, bool $isHtml = false) use ($raw, $unescapeJsonFragment): string {
+                if (preg_match('/"' . preg_quote($key, '/') . '"\s*:\s*"((?:[^"\\\\]|\\\\.)*)/', $raw, $m)) {
+                    return $unescapeJsonFragment($m[1], $isHtml);
                 }
                 return '';
             };
             return [
                 'food_ids' => $cleanIds,
-                'other_text' => $extractKey('other_text'),
+                'other_text' => $extractKey('other_text', true),
                 'nabh' => [
                     'drug_allergy_status' => $extractKey('drug_allergy_status'),
                     'drug_allergy_details' => $extractKey('drug_allergy_details'),
@@ -6475,6 +6536,7 @@ class Ipd_discharge extends BaseController
                 ]);
 
                 if ($this->tableHasColumns('ipd_discharge_instructions', ['ipd_id'])) {
+                    $this->ensureInstructionCompReportColumn();
                     $savedAny = $this->upsertByIpd('ipd_discharge_instructions', $ipdId, [
                         'comp_report' => $instructionMeta,
                         'comp_remark' => (string) ($instructionRow['comp_remark'] ?? ''),
@@ -7728,6 +7790,7 @@ class Ipd_discharge extends BaseController
                 }
 
                 if ($instructionRemark !== '' || $reviewAfter !== '' || $instructionMeta !== '' || $this->tableHasColumns('ipd_discharge_instructions', ['ipd_id'])) {
+                    $this->ensureInstructionCompReportColumn();
                     $savedAny = $this->upsertByIpd('ipd_discharge_instructions', $ipdId, [
                         'comp_report' => $instructionMeta,
                         'comp_remark' => $instructionRemark,

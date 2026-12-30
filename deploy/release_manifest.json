@@ -1,10 +1,13 @@
 {
-  "version": "26.12.28.04",
-  "released_at": "2026-12-28 20:18:00",
-  "summary": "Add local disk-cached map-tile endpoint for instant offline-LAN GPS Map Camera photos",
+  "version": "26.12.30.01",
+  "released_at": "2026-12-30 13:47:00",
+  "summary": "Fix IPD Discharge HTML editor templates, Other Advice truncation, and PDF print rendering",
   "highlights": [
-    "Added GET /api/v1/nursing/geo/map-tile?lat=...&lng=... with 30-day local disk cache (writable/cache/map_tiles) so E-Atria Care mobile phones and offline hospital LAN tablets stamp GPS mini-maps in ~5ms"
+    "Widened ipd_discharge_instructions.comp_report from VARCHAR(200) to LONGTEXT with migration and runtime guard to stop JSON/HTML truncation",
+    "Fixed parseInstructionMetaPayload and renderStoredHtmlFragment to prevent literal <\\/p>\\r\\n tags and dangling brackets in preview and PDF printouts, including recovery of legacy truncated rows",
+    "Upgraded IPD Discharge Template Master, Load Template, and Save as Template modals to use CKEditor and formatted HTML previews for rich-text sections (Other Advice and Discharge Summary)",
+    "Synced Other Advice live preview and dietary autosave with CKEditor and fixed duplicate 'Days' text on the Review After print line"
   ],
-  "run_migrations": false,
+  "run_migrations": true,
   "clear_cache": true
 }

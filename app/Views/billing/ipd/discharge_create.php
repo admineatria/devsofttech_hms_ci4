@@ -1828,7 +1828,7 @@ $historyFields = [
                         <option value="append">Append to existing text</option>
                     </select>
                     <label class="form-label mt-2">Preview</label>
-                    <textarea class="form-control form-control-sm" id="ipd_narrative_template_preview" rows="6" readonly></textarea>
+                    <div class="form-control form-control-sm bg-light" id="ipd_narrative_template_preview" style="min-height:140px;max-height:260px;overflow:auto;"></div>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
@@ -1854,7 +1854,7 @@ $historyFields = [
                         <option value="master">Master Template (Visible to all users)</option>
                     </select>
                     <label class="form-label mt-2">Preview</label>
-                    <textarea class="form-control form-control-sm" id="ipd_narrative_template_save_preview" rows="6" readonly></textarea>
+                    <div class="form-control form-control-sm bg-light" id="ipd_narrative_template_save_preview" style="min-height:140px;max-height:260px;overflow:auto;"></div>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
@@ -3550,6 +3550,80 @@ $historyFields = [
                 }
             }
 
+            function isNarrativeRichTarget(target) {
+                if (!target) {
+                    return false;
+                }
+                if (window.CKEDITOR && CKEDITOR.instances && CKEDITOR.instances[target]) {
+                    return true;
+                }
+                return target === 'instruction_other' || target === 'instruction_remark';
+            }
+
+            function looksLikeHtmlMarkup(value) {
+                return /<(?:p|div|span|strong|b|i|em|u|ul|ol|li|br|table|tr|td|th|h[1-6])\b[^>]*>/i.test(String(value || ''));
+            }
+
+            function escapeHtmlText(text) {
+                return String(text || '')
+                    .replace(/&/g, '&amp;')
+                    .replace(/</g, '&lt;')
+                    .replace(/>/g, '&gt;')
+                    .replace(/"/g, '&quot;')
+                    .replace(/'/g, '&#39;');
+            }
+
+            function plainTextToRichHtml(text) {
+                var raw = String(text || '').trim();
+                if (!raw) {
+                    return '';
+                }
+                if (looksLikeHtmlMarkup(raw)) {
+                    return raw;
+                }
+                var lines = raw.replace(/\r\n?/g, '\n').split('\n');
+                return lines.map(function(line) {
+                    var trimmed = line.trim();
+                    return trimmed === '' ? '<p>&nbsp;</p>' : '<p>' + escapeHtmlText(line) + '</p>';
+                }).join('');
+            }
+
+            function stripHtmlToPlainText(html) {
+                var div = document.createElement('div');
+                div.innerHTML = String(html || '');
+                return String(div.textContent || div.innerText || '').replace(/\u00A0/g, ' ').trim();
+            }
+
+            function renderNarrativePreviewHtml(text, isRich) {
+                var raw = String(text || '').trim();
+                if (!raw) {
+                    return '<span class="text-muted">No content.</span>';
+                }
+                if (isRich || looksLikeHtmlMarkup(raw)) {
+                    return looksLikeHtmlMarkup(raw) ? raw : plainTextToRichHtml(raw);
+                }
+                return '<div style="white-space:pre-wrap;">' + escapeHtmlText(raw) + '</div>';
+            }
+
+            function getDischargeRichEditorConfig(height) {
+                return {
+                    height: height || 150,
+                    toolbar: [{
+                            name: 'basicstyles',
+                            items: ['Bold', 'Italic', 'Underline']
+                        },
+                        {
+                            name: 'paragraph',
+                            items: ['NumberedList', 'BulletedList']
+                        },
+                        {
+                            name: 'editing',
+                            items: ['Undo', 'Redo']
+                        }
+                    ]
+                };
+            }
+
             function getNarrativeFieldText(target) {
                 if (!target) {
                     return '';
@@ -3569,11 +3643,22 @@ $historyFields = [
 
                 var textValue = (value || '').toString();
                 if (window.CKEDITOR && CKEDITOR.instances && CKEDITOR.instances[target]) {
-                    CKEDITOR.instances[target].setData(textValue);
+                    var htmlValue = plainTextToRichHtml(textValue);
+                    CKEDITOR.instances[target].setData(htmlValue, function() {
+                        if (CKEDITOR.instances[target]) {
+                            CKEDITOR.instances[target].updateElement();
+                        }
+                        if (target === 'instruction_other') {
+                            document.dispatchEvent(new CustomEvent('ipd:instruction-other-updated'));
+                        }
+                    });
                     return;
                 }
 
                 $('#' + target).val(textValue);
+                if (target === 'instruction_other') {
+                    document.dispatchEvent(new CustomEvent('ipd:instruction-other-updated'));
+                }
             }
 
             // Course/Treatment autocomplete with SNOMED/ICD code display
@@ -3806,8 +3891,9 @@ $historyFields = [
                         return;
                     }
 
+                    var isRich = isNarrativeRichTarget(target);
                     var text = getNarrativeFieldText(target).trim();
-                    if (!text) {
+                    if (!text || (isRich && !stripHtmlToPlainText(text))) {
                         setNarrativeStatus(section, 'Type text first, then save as template.', 'error');
                         return;
                     }
@@ -3823,7 +3909,7 @@ $historyFields = [
                     $('#ipdNarrativeTemplateSaveModalTitle').text('Save Template - ' + sectionLabel);
                     $('#ipd_narrative_template_save_name').val(section.replace(/_/g, ' '));
                     $('#ipd_narrative_template_save_scope').val('doctor');
-                    $('#ipd_narrative_template_save_preview').val(text);
+                    $('#ipd_narrative_template_save_preview').html(renderNarrativePreviewHtml(text, isRich));
 
                     showModalById('ipdNarrativeTemplateSaveModal');
                 });
@@ -3901,9 +3987,11 @@ $historyFields = [
                             $sel.append('<option value="' + idx + '">' + $('<div>').text(src + name).html() + '</option>');
                         });
 
+                        var isRich = isNarrativeRichTarget(target);
                         var existingText = getNarrativeFieldText(target).trim();
-                        $('#ipd_narrative_apply_mode').val(existingText ? 'append' : 'replace');
-                        $('#ipd_narrative_template_preview').val((rows[0] && rows[0].template_text) ? rows[0].template_text : '');
+                        var hasExisting = isRich ? stripHtmlToPlainText(existingText) !== '' : existingText !== '';
+                        $('#ipd_narrative_apply_mode').val(hasExisting ? 'append' : 'replace');
+                        $('#ipd_narrative_template_preview').html(renderNarrativePreviewHtml((rows[0] && rows[0].template_text) ? rows[0].template_text : '', isRich));
 
                         showModalById('ipdNarrativeTemplateModal');
                     }, 'json').fail(function() {
@@ -3914,7 +4002,8 @@ $historyFields = [
                 $('#ipd_narrative_template_select').on('change', function() {
                     var idx = parseInt($(this).val() || '0', 10);
                     var row = (narrativeTemplateLoadState.rows || [])[idx] || {};
-                    $('#ipd_narrative_template_preview').val(row.template_text || '');
+                    var isRich = isNarrativeRichTarget(narrativeTemplateLoadState.target || '');
+                    $('#ipd_narrative_template_preview').html(renderNarrativePreviewHtml(row.template_text || '', isRich));
                 });
 
                 $('#btn_apply_ipd_template_choice').on('click', function() {
@@ -3927,13 +4016,23 @@ $historyFields = [
                         return;
                     }
 
+                    var isRich = isNarrativeRichTarget(target);
                     var mode = ($('#ipd_narrative_apply_mode').val() || 'replace').toString();
                     var selectedText = (row.template_text || '').toString().trim();
                     var currentText = getNarrativeFieldText(target).trim();
-                    var finalText = selectedText;
+                    var finalText = isRich ? plainTextToRichHtml(selectedText) : selectedText;
 
-                    if (mode === 'append' && currentText !== '') {
-                        if (selectedText !== '' && currentText.toLowerCase() !== selectedText.toLowerCase()) {
+                    if (mode === 'append' && (isRich ? stripHtmlToPlainText(currentText) !== '' : currentText !== '')) {
+                        if (isRich) {
+                            var selectedHtml = plainTextToRichHtml(selectedText);
+                            var currentPlain = stripHtmlToPlainText(currentText).toLowerCase();
+                            var selectedPlain = stripHtmlToPlainText(selectedHtml).toLowerCase();
+                            if (selectedPlain !== '' && currentPlain !== selectedPlain) {
+                                finalText = plainTextToRichHtml(currentText) + selectedHtml;
+                            } else {
+                                finalText = currentText;
+                            }
+                        } else if (selectedText !== '' && currentText.toLowerCase() !== selectedText.toLowerCase()) {
                             finalText = currentText + '\n' + selectedText;
                         } else {
                             finalText = currentText;
@@ -3945,16 +4044,48 @@ $historyFields = [
                     hideModalById('ipdNarrativeTemplateModal');
                 });
 
+                function syncNarrativeTemplateMasterEditor(useRichEditor, initialValue) {
+                    var textareaId = 'ipd_narrative_template_master_text';
+                    var val = String(initialValue || '');
+                    if (window.CKEDITOR && CKEDITOR.instances && CKEDITOR.instances[textareaId]) {
+                        if (useRichEditor) {
+                            CKEDITOR.instances[textareaId].setData(plainTextToRichHtml(val));
+                            return;
+                        }
+                        CKEDITOR.instances[textareaId].destroy(true);
+                    }
+
+                    $('#' + textareaId).val(val);
+                    if (useRichEditor && window.CKEDITOR && document.getElementById(textareaId)) {
+                        var editor = CKEDITOR.replace(textareaId, getDischargeRichEditorConfig(150));
+                        if (editor) {
+                            editor.on('instanceReady', function() {
+                                editor.setData(plainTextToRichHtml(val));
+                            });
+                        }
+                    }
+                }
+
+                function getNarrativeTemplateMasterText(useRichEditor) {
+                    var textareaId = 'ipd_narrative_template_master_text';
+                    if (useRichEditor && window.CKEDITOR && CKEDITOR.instances && CKEDITOR.instances[textareaId]) {
+                        return String(CKEDITOR.instances[textareaId].getData() || '').trim();
+                    }
+                    return String($('#' + textareaId).val() || '').trim();
+                }
+
                 function resetNarrativeTemplateMasterForm() {
+                    var isRich = isNarrativeRichTarget(narrativeTemplateMasterState.target || '');
                     $('#ipd_narrative_template_master_id').val('0');
                     $('#ipd_narrative_template_master_scope').val('doctor').prop('disabled', false);
                     $('#ipd_narrative_template_master_name').val('');
-                    $('#ipd_narrative_template_master_text').val('');
+                    syncNarrativeTemplateMasterEditor(isRich, '');
                     $('#ipd_narrative_template_master_status').text('').attr('class', 'complaint-status text-muted mt-2');
                 }
 
                 function renderNarrativeTemplateMasterRows(rows) {
                     narrativeTemplateMasterState.rows = rows || [];
+                    var isRich = isNarrativeRichTarget(narrativeTemplateMasterState.target || '');
                     var $body = $('#ipd_narrative_template_master_rows');
                     $body.empty();
                     if (!narrativeTemplateMasterState.rows.length) {
@@ -3968,7 +4099,7 @@ $historyFields = [
                         var $tr = $('<tr>');
                         $tr.append($('<td>').append($('<span>').addClass('badge ' + scopeClass).text(scope)));
                         $tr.append($('<td>').text(row.template_name || ''));
-                        $tr.append($('<td>').addClass('text-break').text(row.template_text || ''));
+                        $tr.append($('<td>').addClass('text-break small').html(renderNarrativePreviewHtml(row.template_text || '', isRich)));
                         var $actions = $('<td>');
                         $actions.append($('<button type="button" class="btn btn-outline-primary btn-sm me-1 btn-edit-ipd-narrative-template">Edit</button>').attr('data-index', index));
                         $actions.append($('<button type="button" class="btn btn-outline-danger btn-sm btn-remove-ipd-narrative-template">Deactivate</button>').attr('data-index', index));
@@ -3996,9 +4127,9 @@ $historyFields = [
                         narrativeTemplateMasterState.target = ($(this).data('target') || '').toString();
                         narrativeTemplateMasterState.title = ($(this).data('title') || 'Narrative').toString();
                         $('#ipd_narrative_template_master_title').text(narrativeTemplateMasterState.title + ' Template Master');
+                        showModalById('ipdNarrativeTemplateMasterModal');
                         resetNarrativeTemplateMasterForm();
                         loadNarrativeTemplateMaster();
-                        showModalById('ipdNarrativeTemplateMasterModal');
                     })
                     .off('click.ipdNarrativeMaster', '#btn_ipd_narrative_template_master_new')
                     .on('click.ipdNarrativeMaster', '#btn_ipd_narrative_template_master_new', resetNarrativeTemplateMasterForm)
@@ -4008,18 +4139,20 @@ $historyFields = [
                         if (!row) {
                             return;
                         }
+                        var isRich = isNarrativeRichTarget(narrativeTemplateMasterState.target || '');
                         $('#ipd_narrative_template_master_id').val(row.id || '0');
                         $('#ipd_narrative_template_master_scope').val(parseInt(row.doc_id || '0', 10) === 0 ? 'master' : 'doctor').prop('disabled', true);
                         $('#ipd_narrative_template_master_name').val(row.template_name || '');
-                        $('#ipd_narrative_template_master_text').val(row.template_text || '');
+                        syncNarrativeTemplateMasterEditor(isRich, row.template_text || '');
                     })
                     .off('click.ipdNarrativeMaster', '#btn_ipd_narrative_template_master_save')
                     .on('click.ipdNarrativeMaster', '#btn_ipd_narrative_template_master_save', function() {
                         var form = getDischargeForm();
                         var section = (narrativeTemplateMasterState.section || '').toString();
+                        var isRich = isNarrativeRichTarget(narrativeTemplateMasterState.target || '');
                         var name = ($('#ipd_narrative_template_master_name').val() || '').toString().trim();
-                        var text = ($('#ipd_narrative_template_master_text').val() || '').toString().trim();
-                        if (!form || !name || !text) {
+                        var text = getNarrativeTemplateMasterText(isRich);
+                        if (!form || !name || !text || (isRich && !stripHtmlToPlainText(text))) {
                             $('#ipd_narrative_template_master_status').text('Template name and text are required.').attr('class', 'complaint-status text-danger mt-2');
                             return;
                         }
@@ -6218,7 +6351,7 @@ $historyFields = [
                     var payload = {
                         action: 'save_main',
                         dietary_autosave: '1',
-                        instruction_other: other ? String(other.value || '').trim() : ''
+                        instruction_other: getNarrativeFieldText('instruction_other').trim()
                     };
                     payload[csrf.name] = csrf.value;
 
@@ -6279,9 +6412,10 @@ $historyFields = [
                         lines.push('<div>' + line + '</div>');
                     });
 
-                    var otherText = other ? String(other.value || '').trim() : '';
-                    if (otherText !== '') {
-                        lines.push('<div><strong>Other:</strong> ' + otherText + '</div>');
+                    var otherText = getNarrativeFieldText('instruction_other').trim();
+                    if (otherText !== '' && stripHtmlToPlainText(otherText) !== '') {
+                        var otherHtml = looksLikeHtmlMarkup(otherText) ? otherText : ('<div style="white-space:pre-wrap;">' + escapeHtmlText(otherText) + '</div>');
+                        lines.push('<div><strong>Other:</strong> ' + otherHtml + '</div>');
                     }
 
                     preview.innerHTML = lines.length ? lines.join('') : '<span class="text-muted">No dietary advice selected.</span>';
@@ -6289,6 +6423,15 @@ $historyFields = [
 
                 function appendLinesToAdvice(lines) {
                     if (!remark || !Array.isArray(lines) || !lines.length) {
+                        return;
+                    }
+
+                    if (isNarrativeRichTarget('instruction_remark')) {
+                        var currentHtml = getNarrativeFieldText('instruction_remark').trim();
+                        var additionHtml = lines.map(function(line) {
+                            return plainTextToRichHtml(line);
+                        }).join('');
+                        setNarrativeFieldText('instruction_remark', currentHtml ? (plainTextToRichHtml(currentHtml) + additionHtml) : additionHtml);
                         return;
                     }
 
@@ -6328,8 +6471,8 @@ $historyFields = [
                             }
                         });
 
-                        var otherText = other ? String(other.value || '').trim() : '';
-                        if (otherText !== '') {
+                        var otherText = getNarrativeFieldText('instruction_other').trim();
+                        if (otherText !== '' && stripHtmlToPlainText(otherText) !== '') {
                             lines.push(otherText);
                         }
 
@@ -6362,6 +6505,17 @@ $historyFields = [
                 if (other && other.dataset.bound !== '1') {
                     other.dataset.bound = '1';
                     other.addEventListener('input', refreshInstructionPreview);
+                }
+
+                if (window.CKEDITOR && CKEDITOR.instances && CKEDITOR.instances['instruction_other']) {
+                    var otherEditor = CKEDITOR.instances['instruction_other'];
+                    otherEditor.on('change', refreshInstructionPreview);
+                    otherEditor.on('blur', refreshInstructionPreview);
+                }
+
+                if (section.dataset.otherUpdatedBound !== '1') {
+                    section.dataset.otherUpdatedBound = '1';
+                    document.addEventListener('ipd:instruction-other-updated', refreshInstructionPreview);
                 }
 
                 refreshInstructionPreview();
