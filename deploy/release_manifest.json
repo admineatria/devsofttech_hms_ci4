@@ -1,11 +1,10 @@
 {
-  "version": "26.12.30.03",
-  "released_at": "2026-12-30 16:17:00",
-  "summary": "Instant client-side filtering and Father/Relative Name search in Patient Search Results",
+  "version": "26.12.30.04",
+  "released_at": "2026-12-30 16:49:00",
+  "summary": "Lazy-load ABHA Management modals on demand and enable Apache Gzip compression",
   "highlights": [
-    "Added Smart Hybrid mode to Patient Search Results: searches with up to 1,500 matches load directly into client-side DataTables for instant 0ms filtering across Name, Father/Relative Name, UHID, Age, Last Visit, and Insurance",
-    "Automatically falls back to server-side paging above 1,500 matches and includes relative/father name (p_rname) in DataTable filter queries",
-    "Fixed the 'Show patients per page' dropdown width and included 30 in the page-length selector"
+    "Converted all 7 ABHA Management modals (Create, Verify, Biometric, Mobile, Aadhaar, QR, Patient Match) to on-demand lazy loading via /billing/patient/abha_modal/{key}, cutting initial ABHA Management payload from ~408 KB to ~86 KB",
+    "Added mod_deflate Gzip compression rules in public/.htaccess so Apache client servers compress HTML, JSON, CSS, JS, and SVG responses automatically (~75-80% smaller over the network)"
   ],
   "run_migrations": false,
   "clear_cache": true

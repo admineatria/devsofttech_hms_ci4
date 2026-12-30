@@ -683,6 +683,7 @@ $routes->group('billing', function($routes) {
     $routes->get('patient', 'Patient::index');
     $routes->get('patient/abha', 'Patient::abha_management');
     $routes->get('patient/abha_biometric_modal', 'Patient::abha_biometric_modal');
+    $routes->get('patient/abha_modal/(:segment)', 'Patient::abha_modal/$1');
     $routes->get('patient/search_opd', 'Patient::search_opd');
     $routes->post('patient/create', 'Patient::create');
     $routes->post('patient/search', 'Patient::search');

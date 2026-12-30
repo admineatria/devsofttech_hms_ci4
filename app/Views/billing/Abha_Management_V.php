@@ -27,13 +27,6 @@
     .abha-node.done   .abha-node-label { color:#28a745; }
     .abha-panel { border-left:3px solid #007bff; padding-left:16px; }
 </style>
-<?= view('partials/abha_patient_match_modal') ?>
-<?= view('partials/abha_verify_modal') ?>
-<?= view('partials/abha_biometric_modal') ?>
-<?= view('partials/abha_create_modal') ?>
-<?= view('partials/abha_qr_modal') ?>
-<?= view('partials/abha_mobile_modal') ?>
-<?= view('partials/abha_aadhaar_modal') ?>
 <section class="content">
     <div class="row">
         <div class="col-md-12">
@@ -503,6 +496,53 @@
             return $('input[name="<?= csrf_token() ?>"]').first().val() || '<?= csrf_hash() ?>';
         };
 
+        /* ===== ON-DEMAND LAZY LOADER FOR ABHA MODALS ===== */
+        window._abhaModalPromises = window._abhaModalPromises || {};
+        var abhaModalMeta = {
+            match:     { domId: 'abhaMatchModal',     globalName: 'AbhaPatientMatchModal' },
+            verify:    { domId: 'abhaVerifyModal',    globalName: 'AbhaVerifyModal' },
+            biometric: { domId: 'abhaBiometricModal', globalName: 'AbhaBiometricModal' },
+            create:    { domId: 'abhaCreateModal',    globalName: 'AbhaCreateModal' },
+            qr:        { domId: 'abhaQrModal',        globalName: 'AbhaQrModal' },
+            mobile:    { domId: 'abhaMobileModal',    globalName: 'AbhaMobileModal' },
+            aadhaar:   { domId: 'abhaAadhaarModal',   globalName: 'AbhaAadhaarModal' }
+        };
+
+        window.ensureAbhaModal = function(key) {
+            var meta = abhaModalMeta[key];
+            if (!meta) {
+                return Promise.resolve(null);
+            }
+            if (window[meta.globalName] && document.getElementById(meta.domId)) {
+                return Promise.resolve(window[meta.globalName]);
+            }
+            if (window._abhaModalPromises[key]) {
+                return window._abhaModalPromises[key];
+            }
+            window._abhaModalPromises[key] = $.get('<?= base_url('billing/patient/abha_modal') ?>/' + encodeURIComponent(key))
+                .then(function(html) {
+                    if (!document.getElementById(meta.domId)) {
+                        $('body').append(html);
+                    }
+                    return window[meta.globalName] || null;
+                })
+                .catch(function() {
+                    delete window._abhaModalPromises[key];
+                    return null;
+                });
+            return window._abhaModalPromises[key];
+        };
+
+        function openAbhaMatchModal(profile, candidates, onResolved) {
+            window.ensureAbhaModal('match').then(function(matchApi) {
+                if (matchApi) {
+                    matchApi.open(profile, candidates || [], onResolved);
+                } else if (typeof onResolved === 'function') {
+                    onResolved(profile);
+                }
+            });
+        }
+        /* ===== END ON-DEMAND LAZY LOADER ===== */
         function pickApiMessage(resp, fallbackText) {
             var r = resp || {};
             var candidates = [
@@ -679,7 +719,7 @@
                     if (resp && resp.ok == 1) {
                         txnId = resp.txn_id || txnId;
                         if (resp.need_confirmation) {
-                            window.AbhaPatientMatchModal.open(resp, resp.candidates || [], function(finalResp) {
+                            openAbhaMatchModal(resp, resp.candidates || [], function(finalResp) {
                                 renderWizardStep4Result(finalResp);
                             });
                         } else {
@@ -790,7 +830,7 @@
                     $('#abha_link_verify_otp_btn').prop('disabled', false);
                     if (resp && resp.ok == 1) {
                         if (resp.need_confirmation) {
-                            window.AbhaPatientMatchModal.open(resp, resp.candidates || [], function(finalResp) {
+                            openAbhaMatchModal(resp, resp.candidates || [], function(finalResp) {
                                 renderLinkResult(finalResp);
                             });
                         } else {
@@ -888,108 +928,119 @@
             };
 
             function openAbhaAadhaarVerification() {
-                if (!window.AbhaAadhaarModal) {
-                    alert('ABHA Aadhaar verification modal is unavailable. Reload the page and try again.');
-                    return;
-                }
-                window.AbhaAadhaarModal.open('', function(profile) {
-                    if (profile && profile.need_confirmation === false && Number(profile.patient_id || 0) > 0) {
-                        showRegResult(profile);
+                window.ensureAbhaModal('aadhaar').then(function(modalApi) {
+                    if (!modalApi) {
+                        alert('Unable to load ABHA Aadhaar verification modal. Please try again.');
                         return;
                     }
-                    window.AbhaPatientMatchModal.open(profile, profile.candidates || [], function(finalResponse) {
-                        showRegResult(finalResponse);
+                    modalApi.open('', function(profile) {
+                        if (profile && profile.need_confirmation === false && Number(profile.patient_id || 0) > 0) {
+                            showRegResult(profile);
+                            return;
+                        }
+                        openAbhaMatchModal(profile, profile.candidates || [], function(finalResponse) {
+                            showRegResult(finalResponse);
+                        });
                     });
                 });
             }
 
             function openAbhaMobileVerification() {
-                if (!window.AbhaMobileModal) {
-                    alert('ABHA mobile verification modal is unavailable. Reload the page and try again.');
-                    return;
-                }
-                window.AbhaMobileModal.open('', function(profile) {
-                    if (profile && profile.need_confirmation === false && Number(profile.patient_id || 0) > 0) {
-                        showRegResult(profile);
+                window.ensureAbhaModal('mobile').then(function(modalApi) {
+                    if (!modalApi) {
+                        alert('Unable to load ABHA mobile verification modal. Please try again.');
                         return;
                     }
-                    window.AbhaPatientMatchModal.open(profile, profile.candidates || [], function(finalResponse) {
-                        showRegResult(finalResponse);
+                    modalApi.open('', function(profile) {
+                        if (profile && profile.need_confirmation === false && Number(profile.patient_id || 0) > 0) {
+                            showRegResult(profile);
+                            return;
+                        }
+                        openAbhaMatchModal(profile, profile.candidates || [], function(finalResponse) {
+                            showRegResult(finalResponse);
+                        });
                     });
                 });
             }
 
             function openAbhaQrScan() {
-                if (!window.AbhaQrModal) {
-                    regAlert('abhareg_qr_result', 'danger', 'ABHA QR modal is unavailable. Reload the page and try again.');
-                    return;
-                }
-                window.AbhaQrModal.open(function(profile) {
-                    window.AbhaPatientMatchModal.open(profile, profile.candidates || [], function(finalResponse) {
-                        showRegResult(finalResponse);
+                window.ensureAbhaModal('qr').then(function(modalApi) {
+                    if (!modalApi) {
+                        regAlert('abhareg_qr_result', 'danger', 'Unable to load ABHA QR modal. Please try again.');
+                        return;
+                    }
+                    modalApi.open(function(profile) {
+                        openAbhaMatchModal(profile, profile.candidates || [], function(finalResponse) {
+                            showRegResult(finalResponse);
+                        });
                     });
                 });
             }
 
             function openAbhaAccountVerification(identifier, lookupResponse, lookupType) {
-                if (!window.AbhaVerifyModal) {
-                    regAlert('abhareg_num_stepA_alert', 'danger', 'ABHA verification modal is unavailable. Reload the page and try again.');
-                    return;
-                }
-                window.AbhaVerifyModal.open(identifier || '', lookupResponse || null, function(profile) {
-                    if (profile && profile.need_confirmation === false && Number(profile.patient_id || 0) > 0) {
-                        showRegResult(profile);
+                window.ensureAbhaModal('verify').then(function(modalApi) {
+                    if (!modalApi) {
+                        regAlert('abhareg_num_stepA_alert', 'danger', 'Unable to load ABHA verification modal. Please try again.');
                         return;
                     }
-                    window.AbhaPatientMatchModal.open(profile, profile.candidates || [], function(finalResponse) {
-                        showRegResult(finalResponse);
-                    });
-                }, lookupType || 'number');
-            }
-
-
-            window.openAbhaBiometricVerification = function(autoMode, abhaNumber, customCallback) {
-                if (!window.AbhaBiometricModal) {
-                    alert('ABHA biometric verification modal is unavailable. Reload the page and try again.');
-                    return;
-                }
-                window.AbhaBiometricModal.open({
-                    autoMode: autoMode || '',
-                    abhaNumber: abhaNumber || '',
-                    onVerified: function(profile) {
-                        if (typeof customCallback === 'function') {
-                            customCallback(profile);
-                            return;
-                        }
+                    modalApi.open(identifier || '', lookupResponse || null, function(profile) {
                         if (profile && profile.need_confirmation === false && Number(profile.patient_id || 0) > 0) {
                             showRegResult(profile);
                             return;
                         }
-                        if (window.AbhaPatientMatchModal) {
-                            window.AbhaPatientMatchModal.open(profile, profile.candidates || [], function(finalResponse) {
+                        openAbhaMatchModal(profile, profile.candidates || [], function(finalResponse) {
+                            showRegResult(finalResponse);
+                        });
+                    }, lookupType || 'number');
+                });
+            }
+
+            window.openAbhaBiometricVerification = function(autoMode, abhaNumber, customCallback) {
+                window.ensureAbhaModal('biometric').then(function(modalApi) {
+                    if (!modalApi) {
+                        alert('Unable to load ABHA biometric verification modal. Please try again.');
+                        return;
+                    }
+                    modalApi.open({
+                        autoMode: autoMode || '',
+                        abhaNumber: abhaNumber || '',
+                        onVerified: function(profile) {
+                            if (typeof customCallback === 'function') {
+                                customCallback(profile);
+                                return;
+                            }
+                            if (profile && profile.need_confirmation === false && Number(profile.patient_id || 0) > 0) {
+                                showRegResult(profile);
+                                return;
+                            }
+                            openAbhaMatchModal(profile, profile.candidates || [], function(finalResponse) {
                                 showRegResult(finalResponse);
                             });
-                        } else {
-                            showRegResult(profile);
                         }
-                    }
+                    });
                 });
             };
 
-$(document).off('click.abhaLauncher').on('click.abhaLauncher', '#abha_open_create_modal_btn', function() {
-                if (!window.AbhaCreateModal) {
-                    alert('ABHA create modal is unavailable. Reload the page and try again.');
-                    return;
-                }
-                window.AbhaCreateModal.open(function(profile) {
-                    if (profile && profile.need_confirmation === false && Number(profile.patient_id || 0) > 0) {
-                        if (typeof showRegResult === 'function') showRegResult(profile);
+            $(document).off('click.abhaLauncher').on('click.abhaLauncher', '#abha_open_create_modal_btn', function() {
+                var $btn = $(this);
+                var origHtml = $btn.html();
+                $btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-1"></span>Loading...');
+                window.ensureAbhaModal('create').then(function(modalApi) {
+                    $btn.prop('disabled', false).html(origHtml);
+                    if (!modalApi) {
+                        alert('Unable to load ABHA create modal. Please try again.');
                         return;
                     }
-                    window.AbhaPatientMatchModal.open(profile, profile.candidates || [], function(finalResponse) {
-                        if (typeof showRegResult === 'function') showRegResult(finalResponse);
-                    });
-                }, $('#input_mphone1').val(), $('#input_name').val());
+                    modalApi.open(function(profile) {
+                        if (profile && profile.need_confirmation === false && Number(profile.patient_id || 0) > 0) {
+                            if (typeof showRegResult === 'function') showRegResult(profile);
+                            return;
+                        }
+                        openAbhaMatchModal(profile, profile.candidates || [], function(finalResponse) {
+                            if (typeof showRegResult === 'function') showRegResult(finalResponse);
+                        });
+                    }, $('#input_mphone1').val(), $('#input_name').val());
+                });
             }).on('click.abhaLauncher', '#abha_open_verify_modal_btn', function() {
                 openAbhaAccountVerification('', null);
             });
@@ -1204,7 +1255,7 @@ $(document).off('click.abhaLauncher').on('click.abhaLauncher', '#abha_open_creat
                     $('#' + btnId).prop('disabled', false);
                     if (resp && resp.ok == 1) {
                         if (resp.need_confirmation) {
-                            window.AbhaPatientMatchModal.open(resp, resp.candidates || [], function(finalResp) {
+                            openAbhaMatchModal(resp, resp.candidates || [], function(finalResp) {
                                 showRegResult(finalResp);
                             });
                         } else {

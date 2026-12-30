@@ -123,9 +123,29 @@ class Patient extends BaseController
 
     public function abha_biometric_modal()
     {
+        return $this->abha_modal('biometric');
+    }
+
+    public function abha_modal(string $modalKey)
+    {
         $this->releaseSessionLock();
 
-        return view('partials/abha_biometric_modal');
+        $key = strtolower(trim($modalKey));
+        $map = [
+            'match'     => 'partials/abha_patient_match_modal',
+            'verify'    => 'partials/abha_verify_modal',
+            'biometric' => 'partials/abha_biometric_modal',
+            'create'    => 'partials/abha_create_modal',
+            'qr'        => 'partials/abha_qr_modal',
+            'mobile'    => 'partials/abha_mobile_modal',
+            'aadhaar'   => 'partials/abha_aadhaar_modal',
+        ];
+
+        if (! isset($map[$key])) {
+            return $this->response->setStatusCode(404)->setBody('Modal not found');
+        }
+
+        return view($map[$key]);
     }
 
     public function search_opd()
