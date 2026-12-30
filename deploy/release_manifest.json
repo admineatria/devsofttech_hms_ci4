@@ -1,14 +1,12 @@
 {
-  "version": "26.12.30.02",
-  "released_at": "2026-12-30 15:33:00",
-  "summary": "Speed up Patient List by splitting ABHA Management, adding Top Bar shortcuts, and optimizing search/session locking",
+  "version": "26.12.30.03",
+  "released_at": "2026-12-30 16:17:00",
+  "summary": "Instant client-side filtering and Father/Relative Name search in Patient Search Results",
   "highlights": [
-    "Split ABHA Management into a dedicated page (/billing/patient/abha) and lazy-loaded biometric modal for New Person, shrinking Patient List payload by ~86%",
-    "Added 1-click ABHA Management and ABDM OPD Queue shortcut icons in Top Bar, sidebar, and right side of the Patient Management tab bar",
-    "Deduplicated abdm_rd_service_js so it renders only once per request instead of 3 times",
-    "Released PHP file session locks early on read-only endpoints (auth/session-status, Patient List, search) and cached master dropdowns to eliminate intermittent lag",
-    "Added database indexes on patient_master (last_visit, mphone1, abha_id, abha_address) and optimized 30-day search_ajax SQL to use index_merge instead of full table scans"
+    "Added Smart Hybrid mode to Patient Search Results: searches with up to 1,500 matches load directly into client-side DataTables for instant 0ms filtering across Name, Father/Relative Name, UHID, Age, Last Visit, and Insurance",
+    "Automatically falls back to server-side paging above 1,500 matches and includes relative/father name (p_rname) in DataTable filter queries",
+    "Fixed the 'Show patients per page' dropdown width and included 30 in the page-length selector"
   ],
-  "run_migrations": true,
+  "run_migrations": false,
   "clear_cache": true
 }

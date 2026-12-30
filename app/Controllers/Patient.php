@@ -733,6 +733,8 @@ class Patient extends BaseController
 
 	public function search()
 	{
+		$this->releaseSessionLock();
+
 		$sdata = (string) $this->request->getPost('txtsearch');
 		$sdata = preg_replace('/[^A-Za-z0-9 _.@\/-]/', '', trim($sdata ?? ''));
 
@@ -751,8 +753,7 @@ class Patient extends BaseController
 			$advAgeToleranceInt = 20;
 		}
 
-		$data['search_query'] = $sdata;
-		$data['advanced_filters'] = [
+		$advancedFilters = [
 			'adv_search_by' => $advSearchBy,
 			'adv_search_value' => $advSearchValue,
 			'adv_age_mode' => $advAgeMode,
@@ -761,6 +762,24 @@ class Patient extends BaseController
 			'adv_age_to' => $advAgeTo,
 			'adv_age_tolerance' => (string) $advAgeToleranceInt,
 		];
+
+		$clientModeLimit = 1500;
+		$prefetch = $this->runPatientSearchQuery(array_merge($advancedFilters, [
+			'search_query' => $sdata,
+			'dt_search' => '',
+			'start' => 0,
+			'length' => $clientModeLimit,
+		]), $clientModeLimit);
+
+		$useClientMode = ($prefetch['recordsFiltered'] <= $clientModeLimit);
+
+		$data['search_query'] = $sdata;
+		$data['advanced_filters'] = $advancedFilters;
+		$data['client_mode'] = $useClientMode;
+		$data['client_rows'] = $useClientMode ? $prefetch['data'] : [];
+		$data['records_filtered'] = $prefetch['recordsFiltered'];
+		$data['client_mode_limit'] = $clientModeLimit;
+
 		return view('billing/Patient_Search_V', $data);
 	}
 
@@ -864,6 +883,18 @@ class Patient extends BaseController
 	{
 		$this->releaseSessionLock();
 		$request = $this->request->getGet();
+		$result = $this->runPatientSearchQuery($request, null);
+
+		return $this->response->setJSON([
+			'draw' => isset($request['draw']) ? (int) $request['draw'] : 0,
+			'recordsTotal' => $result['recordsTotal'],
+			'recordsFiltered' => $result['recordsFiltered'],
+			'data' => $result['data'],
+		]);
+	}
+
+	private function runPatientSearchQuery(array $request, ?int $clientModeLimit = null): array
+	{
 		
 		// Get search value from DataTables search box or from initial search_query
 		$dtSearch = trim((string) ($request['dt_search'] ?? ($request['search']['value'] ?? '')));
@@ -998,7 +1029,7 @@ class Patient extends BaseController
 			}
 		}
 
-		$buildTokenClause = function (string $searchValue) use ($abhaField, $oldUhidField, $abhaIdCols, $hasAbhaAddress): string {
+		$buildTokenClause = function (string $searchValue, bool $includeRelativeName = false) use ($abhaField, $oldUhidField, $abhaIdCols, $hasAbhaAddress): string {
 			$searchClause = '';
 			$sdateArray = explode(' ', $searchValue);
 
@@ -1043,6 +1074,9 @@ class Patient extends BaseController
 						"p.email1 = " . $escapedValue,
 						"SUBSTRING_INDEX(p.p_fname, ' ', 1) SOUNDS LIKE " . $escapedValue,
 					];
+					if ($includeRelativeName) {
+						$alphaClauses[] = "p.p_rname LIKE " . $escapedLike;
+					}
 					if ($hasAbhaAddress) {
 						$alphaClauses[] = "p.abha_address LIKE " . $escapedLike;
 					}
@@ -1063,6 +1097,9 @@ class Patient extends BaseController
 						"p.p_fname LIKE " . $escapedLike,
 						"p.email1 = " . $escapedValue,
 					];
+					if ($includeRelativeName) {
+						$mixedClauses[] = "p.p_rname LIKE " . $escapedLike;
+					}
 
 					foreach ($abhaIdCols as $col) {
 						if ($is14Digit) {
@@ -1097,11 +1134,11 @@ class Patient extends BaseController
 		// Build WHERE clause using base filters first; DataTable search only narrows those results.
 		$searchString = ' 1=1 ';
 		if ($initialSearch !== '') {
-			$searchString .= $buildTokenClause($initialSearch);
+			$searchString .= $buildTokenClause($initialSearch, false);
 		}
 
 		if ($dtSearch !== '') {
-			$searchString .= $buildTokenClause($dtSearch);
+			$searchString .= $buildTokenClause($dtSearch, true);
 		}
 
 		$searchString .= $advancedClause;
@@ -1117,17 +1154,31 @@ class Patient extends BaseController
 			)";
 		}
 
-		// Count total records (without filtering; p.id is PRIMARY KEY)
-		$totalSql = "SELECT COUNT(*) as total FROM patient_master p";
-		$totalData = (int) $this->db->query($totalSql)->getRow()->total;
-
-		// Count filtered records
+		// Count filtered records first
 		$filteredSql = "SELECT COUNT(*) as total FROM patient_master p WHERE $searchString";
 		$totalFiltered = (int) $this->db->query($filteredSql)->getRow()->total;
 
+		// In client-mode prefetch: if result set exceeds limit, skip fetching rows and let DataTables use server-side paging
+		if ($clientModeLimit !== null && $totalFiltered > $clientModeLimit) {
+			return [
+				'recordsTotal' => $totalFiltered,
+				'recordsFiltered' => $totalFiltered,
+				'data' => [],
+			];
+		}
+
+		// Count total records (without filtering; only needed for server-side DataTable metadata)
+		$totalData = $totalFiltered;
+		if ($clientModeLimit === null) {
+			$totalSql = "SELECT COUNT(*) as total FROM patient_master p";
+			$totalData = (int) $this->db->query($totalSql)->getRow()->total;
+		}
+
 		// Get pagination and sorting parameters
 		$start = isset($request['start']) ? max(0, (int) $request['start']) : 0;
-		$length = isset($request['length']) ? max(1, min(200, (int) $request['length'])) : 10;
+		$maxLen = $clientModeLimit !== null ? $clientModeLimit : 200;
+		$rawLen = isset($request['length']) ? (int) $request['length'] : 10;
+		$length = $rawLen === -1 ? $maxLen : max(1, min($maxLen, $rawLen));
 		
 		// Columns for ordering
 		$columns = ['', 'p.p_code', 'p.p_fname', 'p.age', 'p.last_visit', 'p.insurance_id', ''];
@@ -1221,12 +1272,11 @@ class Patient extends BaseController
 			];
 		}
 
-		return $this->response->setJSON([
-			'draw' => isset($request['draw']) ? (int) $request['draw'] : 0,
+		return [
 			'recordsTotal' => $totalData,
 			'recordsFiltered' => $totalFiltered,
-			'data' => $data
-		]);
+			'data' => $data,
+		];
 	}
 
 	public function person_record(int $pno, int $edit = 0)
