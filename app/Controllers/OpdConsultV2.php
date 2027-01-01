@@ -50,6 +50,29 @@ class OpdConsultV2 extends BaseController
             return $this->response->setStatusCode(404)->setBody('OPD visit #' . $opdId . ' not found.');
         }
 
+        // Non-blocking enqueue to priority pre-warm queue if patient memory isn't built yet
+        $pIdForQueue = (int) ($context['patient_id'] ?? 0);
+        if ($pIdForQueue > 0 && empty($context['ai_memory']) && $this->db->tableExists('opd_ai_prep_queue')) {
+            try {
+                $existingQ = $this->db->table('opd_ai_prep_queue')
+                    ->where('p_id', $pIdForQueue)
+                    ->whereIn('status', ['pending', 'processing'])
+                    ->countAllResults();
+                if ($existingQ === 0) {
+                    $nowQ = date('Y-m-d H:i:s');
+                    $this->db->table('opd_ai_prep_queue')->insert([
+                        'p_id'       => $pIdForQueue,
+                        'opd_id'     => $opdId,
+                        'job_type'   => 'patient_prewarm',
+                        'priority'   => 1,
+                        'status'     => 'pending',
+                        'created_at' => $nowQ,
+                        'updated_at' => $nowQ,
+                    ]);
+                }
+            } catch (\Throwable $e) {}
+        }
+
         // Load or create live opd_prescription session (exact same schema as legacy Consult)
         $prescRow = [];
         $sessionId = 0;

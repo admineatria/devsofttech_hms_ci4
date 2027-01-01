@@ -718,14 +718,31 @@ $nextVisitChips = [
     <!-- RIGHT-HAND DEDICATED AI CO-PILOT PANEL (Doctor Stays 100% in Control!) -->
     <aside class="v2-ai-rail-desktop">
         <div class="v2-ai-sticky">
-            <!-- AI Pre-Consult Brief -->
+            <!-- AI Pre-Consult Brief (Instant from Pre-Warmed Patient Memory!) -->
+            <?php $preBrief = $ctx['ai_memory']['pre_consult_brief'] ?? null; ?>
             <div class="v2-card ai-panel-card">
                 <div class="v2-card-header">
-                    <span>🧠 AI Co-Pilot Brief</span>
-                    <button type="button" id="v2BtnBrief" class="btn btn-outline-primary btn-sm py-0">Generate</button>
+                    <span>🧠 AI Co-Pilot Brief <?php if (! empty($preBrief)) : ?><span class="badge bg-success-subtle text-success-emphasis ms-1">⚡ Pre-Warmed</span><?php endif; ?></span>
+                    <button type="button" id="v2BtnBrief" class="btn btn-outline-primary btn-sm py-0"><?= ! empty($preBrief) ? 'Refresh' : 'Generate' ?></button>
                 </div>
                 <div class="v2-card-body py-2 small" id="v2BriefBox">
-                    <span class="text-muted">Click <strong>Generate</strong> or <strong>🎙 Listen</strong> for a quick summary from past visits &amp; scanned docs.</span>
+                    <?php if (! empty($preBrief) && is_array($preBrief)) : ?>
+                        <?php if (! empty($preBrief['headline'])) : ?>
+                            <div class="fw-semibold text-primary mb-1"><?= esc($preBrief['headline']) ?></div>
+                        <?php endif; ?>
+                        <?php if (! empty($preBrief['bullets'])) : ?>
+                            <ul class="mb-1 ps-3">
+                                <?php foreach ($preBrief['bullets'] as $blt) : ?>
+                                    <li><?= esc($blt) ?></li>
+                                <?php endforeach; ?>
+                            </ul>
+                        <?php endif; ?>
+                        <?php if (! empty($preBrief['alerts'])) : ?>
+                            <div class="alert alert-danger py-1 px-2 mb-0 mt-1"><strong>Alerts:</strong> <?= esc(implode(' | ', $preBrief['alerts'])) ?></div>
+                        <?php endif; ?>
+                    <?php else : ?>
+                        <span class="text-muted">Click <strong>Generate</strong> or <strong>🎙 Listen</strong> for a quick summary from past visits &amp; scanned docs.</span>
+                    <?php endif; ?>
                 </div>
             </div>
 
@@ -792,9 +809,21 @@ $nextVisitChips = [
         <?php else : ?>
             <?php foreach ($scans as $sc) : ?>
                 <div class="mb-2 pb-2 border-bottom">
-                    <div class="fw-semibold"><?= esc($sc['opd_date'] ?: 'Scan') ?> — <?= esc($sc['document_type'] ?: $sc['scan_type'] ?: 'Document') ?></div>
+                    <div class="d-flex justify-content-between align-items-center">
+                        <span class="fw-semibold"><?= esc($sc['opd_date'] ?: 'Scan') ?> — <?= esc($sc['document_type'] ?: $sc['scan_type'] ?: 'Document') ?></span>
+                        <?php if (! empty($sc['extraction_engine'])) : ?>
+                            <span class="badge bg-info-subtle text-info-emphasis"><?= esc($sc['extraction_engine']) ?></span>
+                        <?php endif; ?>
+                    </div>
                     <?php if (! empty($sc['ai_alert_text'])) : ?><div class="text-danger fw-semibold">⚠ <?= esc($sc['ai_alert_text']) ?></div><?php endif; ?>
                     <?php if (! empty($sc['report_text'])) : ?><div class="scan-snippet mt-1"><?= esc(mb_strimwidth($sc['report_text'], 0, 260, '...')) ?></div><?php endif; ?>
+                    <?php
+                    $sMeds = $sc['structured']['medications'] ?? [];
+                    if (! empty($sMeds) && is_array($sMeds)) :
+                        $medSummary = implode(', ', array_slice(array_map(static fn($m) => trim(($m['brand'] ?? $m['salt'] ?? '') . ' ' . ($m['freq'] ?? '')), $sMeds), 0, 5));
+                    ?>
+                        <div class="text-primary mt-1" style="font-size:0.76rem;"><strong>Rx:</strong> <?= esc($medSummary) ?></div>
+                    <?php endif; ?>
                 </div>
             <?php endforeach; ?>
         <?php endif; ?>

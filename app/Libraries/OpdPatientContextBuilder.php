@@ -57,6 +57,7 @@ class OpdPatientContextBuilder
         $scannedDocs = $this->fetchScannedDocuments($patientId, $opdId, 8);
         $remarks = $this->fetchPatientRemarks($patientId, 5);
         $recentIpd = $this->fetchRecentIpdAdmissions($patientId, 3);
+        $aiMemory = $this->fetchPreWarmedMemory($patientId);
 
         return [
             'opd_id' => $opdId,
@@ -78,6 +79,7 @@ class OpdPatientContextBuilder
             'scanned_documents' => $scannedDocs,
             'patient_remarks' => $remarks,
             'recent_ipd' => $recentIpd,
+            'ai_memory' => $aiMemory,
         ];
     }
 
@@ -300,8 +302,26 @@ class OpdPatientContextBuilder
         }
 
         $rows = $builder->get()->getResultArray();
+
+        // Overlay pre-processed structured document extractions from `patient_document_structured`
+        $structMap = [];
+        if (! empty($rows) && $this->db->tableExists('patient_document_structured')) {
+            $fileIds = array_values(array_filter(array_map(static fn($r) => (int) ($r['id'] ?? 0), $rows)));
+            if (! empty($fileIds)) {
+                $sRows = $this->db->table('patient_document_structured')
+                    ->whereIn('file_id', $fileIds)
+                    ->where('status', 'done')
+                    ->get()
+                    ->getResultArray();
+                foreach ($sRows as $sr) {
+                    $structMap[(int) ($sr['file_id'] ?? 0)] = $sr;
+                }
+            }
+        }
+
         $out = [];
         foreach ($rows as $row) {
+            $fid = (int) ($row['id'] ?? 0);
             $rawPath = str_replace('\\', '/', (string) ($row['full_path'] ?? ''));
             $publicPath = $rawPath;
             $pos = strpos($rawPath, '/uploads/');
@@ -309,26 +329,67 @@ class OpdPatientContextBuilder
                 $publicPath = substr($rawPath, $pos);
             }
 
+            $sr = $structMap[$fid] ?? null;
             $reportText = trim((string) ($row['content_description'] ?? ''));
-            if ($reportText === '') {
+            if ($sr !== null && trim((string) ($sr['summary_one_line'] ?? '')) !== '') {
+                $reportText = trim((string) $sr['summary_one_line']);
+            } elseif ($reportText === '') {
                 $reportText = trim((string) ($row['extracted_text'] ?? $row['extract_text'] ?? ''));
             }
 
+            $structuredData = $sr !== null ? (json_decode((string) ($sr['structured_json'] ?? '{}'), true) ?: []) : [];
+            $redFlags = $sr !== null ? (json_decode((string) ($sr['red_flags_json'] ?? '[]'), true) ?: []) : [];
+            $alertText = trim((string) ($row['ai_alert_text'] ?? ''));
+            if ($alertText === '' && ! empty($redFlags)) {
+                $alertText = implode('; ', array_slice($redFlags, 0, 3));
+            }
+
             $out[] = [
-                'id' => (int) ($row['id'] ?? 0),
+                'id' => $fid,
                 'opd_id' => (int) ($row['opd_id'] ?? 0),
                 'is_current_opd' => ((int) ($row['opd_id'] ?? 0)) === $currentOpdId,
                 'opd_date' => ! empty($row['apointment_date']) ? date('d-m-Y', strtotime((string) $row['apointment_date'])) : '',
                 'path' => $publicPath,
                 'scan_type' => trim((string) ($row['scan_type'] ?? '')),
-                'document_type' => trim((string) ($row['document_type'] ?? '')),
-                'ai_alert_flag' => (int) ($row['ai_alert_flag'] ?? 0),
-                'ai_alert_text' => trim((string) ($row['ai_alert_text'] ?? '')),
+                'document_type' => $sr !== null && ! empty($sr['doc_type']) ? (string) $sr['doc_type'] : trim((string) ($row['document_type'] ?? '')),
+                'extraction_engine' => $sr !== null ? (string) ($sr['extraction_engine'] ?? '') : '',
+                'ai_alert_flag' => (int) ($row['ai_alert_flag'] ?? 0) ?: (! empty($redFlags) ? 1 : 0),
+                'ai_alert_text' => $alertText,
                 'report_text' => $reportText,
+                'structured' => $structuredData,
             ];
         }
 
         return $out;
+    }
+
+    /**
+     * Read pre-warmed rolling clinical memory & instant Pre-Consult Brief (<50ms, 0 Gemini wait).
+     *
+     * @return array<string, mixed>|null
+     */
+    private function fetchPreWarmedMemory(int $patientId): ?array
+    {
+        if ($patientId <= 0 || ! $this->db->tableExists('patient_ai_clinical_memory')) {
+            return null;
+        }
+        try {
+            $row = $this->db->table('patient_ai_clinical_memory')
+                ->where('p_id', $patientId)
+                ->get(1)
+                ->getRowArray();
+            if (empty($row)) {
+                return null;
+            }
+            return [
+                'docs_count'        => (int) ($row['docs_count'] ?? 0),
+                'updated_at'        => (string) ($row['updated_at'] ?? ''),
+                'memory'            => json_decode((string) ($row['memory_json'] ?? '{}'), true) ?: [],
+                'pre_consult_brief' => json_decode((string) ($row['pre_consult_brief_json'] ?? 'null'), true),
+            ];
+        } catch (\Throwable $e) {
+            return null;
+        }
     }
 
     /**
