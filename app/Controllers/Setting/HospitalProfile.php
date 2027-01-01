@@ -123,19 +123,19 @@ class HospitalProfile extends BaseController
             ]);
         }
 
-        if ($hfrId !== '' && preg_match('/^[A-Z0-9\/-]{6,40}$/', $hfrId) !== 1) {
+        if ($hfrId !== '' && preg_match('/^[A-Z0-9\/_-]{6,40}$/', $hfrId) !== 1) {
             return $this->response->setJSON([
                 'update' => 0,
-                'error_text' => 'HFR ID format is invalid. Use alphanumeric characters with / or -',
+                'error_text' => 'HFR ID format is invalid. Use alphanumeric characters with /, -, or _',
                 'csrfName' => csrf_token(),
                 'csrfHash' => csrf_hash(),
             ]);
         }
 
-        if ($pharmacyHfrId !== '' && preg_match('/^[A-Z0-9\/-]{6,40}$/', $pharmacyHfrId) !== 1) {
+        if ($pharmacyHfrId !== '' && preg_match('/^[A-Z0-9\/_-]{6,40}$/', $pharmacyHfrId) !== 1) {
             return $this->response->setJSON([
                 'update' => 0,
-                'error_text' => 'Pharmacy ABDM HFR ID format is invalid. Use alphanumeric characters with / or -',
+                'error_text' => 'Pharmacy ABDM HFR ID format is invalid. Use alphanumeric characters with /, -, or _',
                 'csrfName' => csrf_token(),
                 'csrfHash' => csrf_hash(),
             ]);

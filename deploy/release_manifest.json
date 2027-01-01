@@ -1,10 +1,11 @@
 {
-  "version": "26.12.30.04",
-  "released_at": "2026-12-30 16:49:00",
-  "summary": "Lazy-load ABHA Management modals on demand and enable Apache Gzip compression",
+  "version": "27.01.01.01",
+  "released_at": "2027-01-01 12:55:00",
+  "summary": "Allow underscore in Hospital/Pharmacy HFR IDs, OPD Consult v2 with Live Ambient AI Scribe, and searchable Rx Groups",
   "highlights": [
-    "Converted all 7 ABHA Management modals (Create, Verify, Biometric, Mobile, Aadhaar, QR, Patient Match) to on-demand lazy loading via /billing/patient/abha_modal/{key}, cutting initial ABHA Management payload from ~408 KB to ~86 KB",
-    "Added mod_deflate Gzip compression rules in public/.htaccess so Apache client servers compress HTML, JSON, CSS, JS, and SVG responses automatically (~75-80% smaller over the network)"
+    "Updated Hospital Profile HFR ID and Pharmacy ABDM HFR ID validation to allow underscore (_) characters (e.g. IN0510003195_1)",
+    "Added parallel Live Ambient AI OPD Scribe (Beta) and Next-Gen OPD Consult v2 workspace",
+    "Made Rx Group templates searchable with Favorites and Most-Used ranking in OPD Consult v2"
   ],
   "run_migrations": false,
   "clear_cache": true
