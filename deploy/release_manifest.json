@@ -1,11 +1,11 @@
 {
-  "version": "27.01.01.05",
-  "released_at": "2027-01-01 19:06:00",
-  "summary": "Format {{complaint_list_compact}} with inline COMPLAINT heading and expose it in OPD Template Builder",
+  "version": "27.01.01.06",
+  "released_at": "2027-01-01 19:13:00",
+  "summary": "Fix .RxPlace overlapping <htmlpageheader> on multi-medicine prescriptions when pagination guard runs",
   "highlights": [
-    "Updated {{complaint_list_compact}} placeholder to include the inline COMPLAINT : heading (auto-hides when empty) and added it to the OPD Template Builder placeholder chips",
-    "Stopped Provisional Diagnosis chip sync from overwriting comma-separated single-line text into newline-separated lines on blur/save",
-    "Updated OPD PDF rendering of Provisional Diagnosis to preserve exact doctor formatting"
+    "Fixed applyOpdLongContentPaginationGuard() so .RxPlace { top: Xmm } is respected by raising @page margin-top when <htmlpageheader> is present, preventing body text from overlapping the header on Page 1 and Page 2+",
+    "Updated {{complaint_list_compact}} placeholder to include the inline COMPLAINT : heading and added it to the OPD Template Builder",
+    "Preserved doctor single-line/multi-line formatting in Provisional Diagnosis on save and PDF print"
   ],
   "run_migrations": false,
   "clear_cache": true

@@ -5049,14 +5049,38 @@ class Opd extends BaseController
                 $effectiveLeft = max(0.0, $rxLeftMm - $pageMarginLeftMm);
                 $flowProps[] = 'margin-left: ' . number_format($effectiveLeft, 2, '.', '') . 'mm !important';
             }
-            if ($hasBodyBeforeRxPlace || $hasPageHeader) {
+            if ($hasBodyBeforeRxPlace) {
                 $flowProps[] = 'padding-top: 0 !important';
                 $flowProps[] = 'margin-top: 2mm !important';
             } elseif ($rxTopMm !== null) {
-                // Pure pre-printed physical paper letterhead (no digital header or content above .RxPlace)
-                $effectiveTop = max(0.0, $rxTopMm - $pageMarginTopMm);
-                if ($effectiveTop > 0.0) {
-                    $flowProps[] = 'padding-top: ' . number_format($effectiveTop, 2, '.', '') . 'mm !important';
+                if ($hasPageHeader && $rxTopMm > $pageMarginTopMm) {
+                    // When <htmlpageheader> is present, @page margin-top is often smaller than
+                    // the header's bottom edge because the template relied on .RxPlace { top: Xmm }.
+                    // Raise @page margin-top to $rxTopMm so BOTH Page 1 and Page 2+ start cleanly
+                    // at $rxTopMm without overlapping the header.
+                    $newTopCss = number_format($rxTopMm, 2, '.', '') . 'mm';
+                    $html = (string) preg_replace_callback(
+                        '/@page\s*\{([^}]*)\}/is',
+                        static function (array $m) use ($newTopCss): string {
+                            $inner = (string) $m[1];
+                            if (preg_match('/margin-top\s*:\s*[^;]+/i', $inner) === 1) {
+                                $inner = (string) preg_replace('/margin-top\s*:\s*[^;]+/i', 'margin-top: ' . $newTopCss, $inner, 1);
+                            } else {
+                                $inner = "\nmargin-top: " . $newTopCss . ";\n" . $inner;
+                            }
+                            return '@page {' . $inner . '}';
+                        },
+                        $html,
+                        1
+                    );
+                    $flowProps[] = 'padding-top: 0 !important';
+                    $flowProps[] = 'margin-top: 0 !important';
+                } else {
+                    // Pure pre-printed physical paper letterhead (no digital header above .RxPlace)
+                    $effectiveTop = max(0.0, $rxTopMm - $pageMarginTopMm);
+                    if ($effectiveTop > 0.0) {
+                        $flowProps[] = 'padding-top: ' . number_format($effectiveTop, 2, '.', '') . 'mm !important';
+                    }
                 }
             }
             if ($rxWidthCss !== '') {
