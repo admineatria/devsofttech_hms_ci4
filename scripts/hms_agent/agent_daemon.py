@@ -282,9 +282,11 @@ def rebuild_patient_memory(conn: Any, cfg: Dict[str, Any], gw: Dict[str, str], p
         )
         doc_rows = cur.fetchall() or []
 
+        p_cols = _get_columns(conn, "opd_prescription") if _table_exists(conn, "opd_prescription") else []
+        opt_p_cols = ["complaints", "diagnosis", "Provisional_diagnosis", "drug_allergy_status", "drug_allergy_details", "medical_surgical_history", "Prescriber_Remarks"]
+        sel_p = ["o.opd_id", "o.apointment_date"] + [f"p.`{c}`" for c in opt_p_cols if c in p_cols]
         cur.execute(
-            "SELECT o.opd_id, o.apointment_date, p.complaints, p.diagnosis, p.Provisional_diagnosis, "
-            "p.drug_allergy_status, p.drug_allergy_details, p.medical_surgical_history "
+            f"SELECT {', '.join(sel_p)} "
             "FROM opd_master o LEFT JOIN opd_prescription p ON p.opd_id=o.opd_id "
             "WHERE o.p_id=%s ORDER BY o.opd_id DESC LIMIT 6",
             (p_id,),
