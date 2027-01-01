@@ -1623,19 +1623,143 @@
             });
         });
 
-        if ($('v2BtnApplyRxGroup')) {
-            $('v2BtnApplyRxGroup').addEventListener('click', async () => {
-                const rxGroupId = parseInt(($('v2RxGroupSelect') && $('v2RxGroupSelect').value) || '0', 10);
+        // ==================== SEARCHABLE RX GROUP TEMPLATES + FAVORITES & MOST-USED ====================
+        (function setupSearchableRxGroups() {
+            const allGroups = Array.isArray(cfg.rxGroups) ? cfg.rxGroups : [];
+            const searchInp = $('v2RxGroupSearch');
+            const menuEl = $('v2RxGroupMenu');
+            const hiddenId = $('v2RxGroupSelectedId');
+            const applyBtn = $('v2BtnApplyRxGroup');
+            const chipsBox = $('v2TopRxGroupChips');
+            if (!allGroups.length || !searchInp || !menuEl) return;
+
+            const docKey = String(cfg.doctorId || '0');
+            const FAV_KEY = 'v2_rx_grp_favs_' + docKey;
+            const USE_KEY = 'v2_rx_grp_usage_' + docKey;
+
+            const loadJson = (k, def) => {
+                try { return JSON.parse(localStorage.getItem(k) || '') || def; } catch (e) { return def; }
+            };
+            const saveJson = (k, v) => {
+                try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {}
+            };
+
+            let favSet = new Set(loadJson(FAV_KEY, []).map(String));
+            let usageMap = loadJson(USE_KEY, {});
+
+            function getSortedGroups(query) {
+                const q = String(query || '').trim().toLowerCase();
+                return allGroups
+                    .filter((g) => !q || String(g.name || '').toLowerCase().includes(q))
+                    .slice()
+                    .sort((a, b) => {
+                        const aFav = favSet.has(String(a.id)) ? 1 : 0;
+                        const bFav = favSet.has(String(b.id)) ? 1 : 0;
+                        if (aFav !== bFav) return bFav - aFav;
+                        const aUse = parseInt(usageMap[String(a.id)] || '0', 10);
+                        const bUse = parseInt(usageMap[String(b.id)] || '0', 10);
+                        if (aUse !== bUse) return bUse - aUse;
+                        return String(a.name || '').localeCompare(String(b.name || ''));
+                    });
+            }
+
+            async function applyRxGroupById(rxGroupId, groupName) {
                 if (!rxGroupId) return;
+                const key = String(rxGroupId);
+                usageMap[key] = (parseInt(usageMap[key] || '0', 10) || 0) + 1;
+                saveJson(USE_KEY, usageMap);
+                renderTopChips();
+
                 const res = await postForm('Opd_prescription/rx_group_apply_to_session', {
                     opd_id: opdId,
                     opd_session_id: sessionId,
                     rx_group_id: rxGroupId,
                 });
                 if (res.opd_session_id) sessionId = parseInt(res.opd_session_id, 10) || sessionId;
-                loadLiveRxList();
-                showBanner('Rx Template applied.', false);
+                await loadLiveRxList();
+                showBanner('Applied Rx Group: ' + (groupName || ('#' + rxGroupId)), false);
+            }
+
+            function renderTopChips() {
+                if (!chipsBox) return;
+                const top = getSortedGroups('').filter((g) => favSet.has(String(g.id)) || (usageMap[String(g.id)] || 0) > 0).slice(0, 6);
+                if (!top.length) {
+                    chipsBox.innerHTML = '';
+                    return;
+                }
+                chipsBox.innerHTML = '<span class="text-muted fw-semibold me-1">Top Rx Groups:</span>' + top.map((g) => {
+                    const isFav = favSet.has(String(g.id));
+                    const cnt = parseInt(usageMap[String(g.id)] || '0', 10);
+                    return '<span class="v2-qchip v2-qchip-recent v2-rx-top-chip" data-gid="' + esc(g.id) + '" data-gname="' + esc(g.name) + '">' +
+                        (isFav ? '★ ' : '') + esc(g.name) + (cnt > 0 ? ' <small class="opacity-75">(' + cnt + ')</small>' : '') + '</span>';
+                }).join('');
+                chipsBox.querySelectorAll('.v2-rx-top-chip').forEach((ch) => {
+                    ch.addEventListener('click', () => applyRxGroupById(parseInt(ch.dataset.gid, 10), ch.dataset.gname));
+                });
+            }
+
+            const nav = attachMenuKeyboardNav(searchInp, menuEl, (item) => {
+                const gid = parseInt(item.dataset.gid || '0', 10);
+                const gname = item.dataset.gname || '';
+                if (hiddenId) hiddenId.value = String(gid);
+                searchInp.value = gname;
+                menuEl.style.display = 'none';
+                applyRxGroupById(gid, gname);
             });
-        }
+
+            function renderMenu() {
+                const list = getSortedGroups(searchInp.value);
+                if (!list.length) {
+                    menuEl.innerHTML = '<div class="px-3 py-2 text-muted small">No matching Rx Group found.</div>';
+                    menuEl.style.display = 'block';
+                    return;
+                }
+                menuEl.innerHTML = list.slice(0, 25).map((g) => {
+                    const isFav = favSet.has(String(g.id));
+                    const cnt = parseInt(usageMap[String(g.id)] || '0', 10);
+                    return '<div class="v2-ac-item d-flex justify-content-between align-items-center gap-2" data-gid="' + esc(g.id) + '" data-gname="' + esc(g.name) + '">' +
+                        '<div>' + (isFav ? '<span class="text-warning me-1">★</span>' : '') + '<span>' + esc(g.name) + '</span>' +
+                        (cnt > 0 ? ' <span class="badge bg-info-subtle text-info-emphasis ms-1">Used ' + cnt + 'x</span>' : '') + '</div>' +
+                        '<button type="button" class="btn btn-link btn-sm p-0 text-decoration-none v2-rx-fav-toggle" data-fav-id="' + esc(g.id) + '" title="Pin / Unpin Favorite" style="font-size:1rem;color:' + (isFav ? '#f59e0b' : '#94a3b8') + ';">' + (isFav ? '★' : '☆') + '</button>' +
+                        '</div>';
+                }).join('');
+                menuEl.style.display = 'block';
+                nav.reset();
+            }
+
+            // Star toggle without selecting the row
+            menuEl.addEventListener('mousedown', (e) => {
+                const star = e.target.closest('.v2-rx-fav-toggle');
+                if (!star) return;
+                e.preventDefault();
+                e.stopPropagation();
+                const id = String(star.dataset.favId || '');
+                if (favSet.has(id)) favSet.delete(id);
+                else favSet.add(id);
+                saveJson(FAV_KEY, Array.from(favSet));
+                renderTopChips();
+                renderMenu();
+            }, true);
+
+            searchInp.addEventListener('focus', renderMenu);
+            searchInp.addEventListener('input', () => {
+                if (hiddenId) hiddenId.value = '0';
+                renderMenu();
+            });
+
+            if (applyBtn) {
+                applyBtn.addEventListener('click', () => {
+                    const gid = parseInt((hiddenId && hiddenId.value) || '0', 10);
+                    if (gid > 0) {
+                        applyRxGroupById(gid, searchInp.value.trim());
+                    } else {
+                        const first = getSortedGroups(searchInp.value)[0];
+                        if (first) applyRxGroupById(parseInt(first.id, 10), first.name);
+                    }
+                });
+            }
+
+            renderTopChips();
+        })();
     });
 })();

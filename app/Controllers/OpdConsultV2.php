@@ -87,7 +87,7 @@ class OpdConsultV2 extends BaseController
                 ->getRowArray() ?: null;
         }
 
-        // Load saved Rx Group templates for quick 1-click apply
+        // Load saved Rx Group templates (all up to 300, prioritizing current doctor's templates first)
         $rxGroups = [];
         if ($this->db->tableExists('opd_prescription_template')) {
             try {
@@ -96,10 +96,16 @@ class OpdConsultV2 extends BaseController
                     ? 'rx_group_name'
                     : (in_array('template_name', $tFields, true) ? 'template_name' : (in_array('name', $tFields, true) ? 'name' : null));
                 if ($nameCol !== null && in_array('id', $tFields, true)) {
-                    $rxGroups = $this->db->table('opd_prescription_template')
-                        ->select('id, ' . $nameCol . ' as name')
-                        ->orderBy($nameCol, 'ASC')
-                        ->limit(60)
+                    $sel = ['id', $nameCol . ' as name'];
+                    $hasDocId = in_array('doc_id', $tFields, true);
+                    if ($hasDocId) $sel[] = 'doc_id';
+                    $builder = $this->db->table('opd_prescription_template')->select(implode(',', $sel));
+                    if ($hasDocId && ! empty($context['doctor_id'])) {
+                        $docId = (int) $context['doctor_id'];
+                        $builder->orderBy("(CASE WHEN doc_id = {$docId} THEN 0 ELSE 1 END)", 'ASC', false);
+                    }
+                    $rxGroups = $builder->orderBy($nameCol, 'ASC')
+                        ->limit(300)
                         ->get()
                         ->getResultArray();
                 }

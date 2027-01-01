@@ -490,19 +490,21 @@ $nextVisitChips = [
         <section class="v2-card">
             <div class="v2-card-header">
                 <span>💊 Prescribed Medicines (Rx)</span>
-                <div class="d-flex flex-wrap align-items-center gap-2">
-                    <?php if (! empty($rxGroups)) : ?>
-                        <select id="v2RxGroupSelect" class="form-select form-select-sm" style="width:auto;">
-                            <option value="">Load Rx Group Template...</option>
-                            <?php foreach ($rxGroups as $grp) : ?>
-                                <option value="<?= (int) $grp['id'] ?>"><?= esc($grp['name']) ?></option>
-                            <?php endforeach; ?>
-                        </select>
-                        <button type="button" id="v2BtnApplyRxGroup" class="btn btn-outline-primary btn-sm py-0">Apply Group</button>
-                    <?php endif; ?>
-                </div>
+                <?php if (! empty($rxGroups)) : ?>
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        <div class="v2-ac-wrap" style="min-width: 260px;">
+                            <input type="text" id="v2RxGroupSearch" class="form-control form-control-sm" autocomplete="off" placeholder="🔍 Search Rx Group Template (↑ ↓ Enter)...">
+                            <input type="hidden" id="v2RxGroupSelectedId" value="0">
+                            <div class="v2-ac-menu" id="v2RxGroupMenu" style="min-width: 310px; right: 0; left: auto;"></div>
+                        </div>
+                        <button type="button" id="v2BtnApplyRxGroup" class="btn btn-outline-primary btn-sm py-1">Apply Group</button>
+                    </div>
+                <?php endif; ?>
             </div>
             <div class="v2-card-body">
+                <?php if (! empty($rxGroups)) : ?>
+                    <div id="v2TopRxGroupChips" class="mb-2 small"></div>
+                <?php endif; ?>
                 <!-- Fast Manual Medicine Entry -->
                 <div class="p-3 bg-light rounded-3 border mb-3">
                     <div class="row g-2 align-items-end">
@@ -830,10 +832,12 @@ window.OPD_CONSULT_V2_CONFIG = {
     patientContext: <?= json_encode($ctx, JSON_UNESCAPED_UNICODE) ?>,
     savedAiSession: <?= json_encode($savedAiPayload, JSON_UNESCAPED_UNICODE) ?>,
     savedComplaintsJson: <?= json_encode((string) ($rx['complaint_snomed_json'] ?? ''), JSON_UNESCAPED_UNICODE) ?>,
+    rxGroups: <?= json_encode($rxGroups, JSON_UNESCAPED_UNICODE) ?>,
+    doctorId: <?= (int) ($ctx['doctor_id'] ?? 0) ?>,
     csrfName: <?= json_encode(csrf_token()) ?>,
     csrfHash: <?= json_encode(csrf_hash()) ?>
 };
 </script>
-<script src="<?= esc(base_url('assets/js/opd_consult_v2.js?v=7')) ?>"></script>
+<script src="<?= esc(base_url('assets/js/opd_consult_v2.js?v=8')) ?>"></script>
 </body>
 </html>
