@@ -2124,3 +2124,21 @@ $routes->group('nabh-ims', static function ($routes) {
     $routes->get('ai-assistants', 'NabhIms::ai_assistants');
     $routes->post('ai-assistants/run', 'NabhIms::ai_assistants_run');
 });
+
+// ==================== Parallel Live Ambient AI OPD Scribe (Beta Shadow/Trial Mode) ====================
+// Strictly isolated from existing Opd_prescription routes — zero disruption to live consult workflow.
+$routes->group('opd-ai', static function ($routes) {
+    $routes->get('consult/(:num)',              'OpdAiScribe::consult/$1');
+    $routes->post('api/session/(:num)',         'OpdAiScribe::createSession/$1');
+    $routes->post('api/pre-consult-brief/(:num)', 'OpdAiScribe::preConsultBrief/$1');
+    $routes->post('api/ground-medicines',       'OpdAiScribe::groundMedicines');
+    $routes->post('api/finalize/(:num)',        'OpdAiScribe::finalizeRest/$1');
+    $routes->post('api/autosave/(:num)',        'OpdAiScribe::autosave/$1');
+    $routes->post('api/save-trial/(:num)',      'OpdAiScribe::saveTrial/$1');
+    $routes->get('trials',                      'OpdAiScribe::trials');
+    $routes->get('trials/(:num)',               'OpdAiScribe::trialDetail/$1');
+    $routes->post('api/rate-trial/(:num)',      'OpdAiScribe::rateTrial/$1');
+});
+
+// ==================== Parallel Next-Gen OPD Consult v2 (AI-Powered Full-Screen Panel) ====================
+$routes->get('opd-v2/consult/(:num)', 'OpdConsultV2::consult/$1');

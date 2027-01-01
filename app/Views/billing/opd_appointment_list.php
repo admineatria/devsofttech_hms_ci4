@@ -162,6 +162,12 @@ $mergedGroups = [
                                     <a class="btn btn-outline-primary btn-sm" href="javascript:load_form('/Opd_prescription/Prescription/<?= $opdId ?>','Consult');">
                                         Consult
                                     </a>
+                                    <a class="btn btn-primary btn-sm btn-opd-consult-v2" title="New Full-Screen OPD Consult v2 with AI (Tablet & Desktop Friendly)" href="<?= esc(base_url('opd-v2/consult/' . $opdId)) ?>" target="_blank" rel="noopener">
+                                        Consult v2 <span class="badge bg-light text-primary">AI</span>
+                                    </a>
+                                    <a class="btn btn-outline-dark btn-sm btn-opd-ai-consult" title="AI Consult (Beta Shadow Trial — Does not modify live Rx)" href="<?= esc(base_url('opd-ai/consult/' . $opdId)) ?>" target="_blank" rel="noopener">
+                                        AI Consult <span class="badge bg-warning text-dark">Beta</span>
+                                    </a>
                                 <?php endif; ?>
                                 <?php if ($showFullActions) : ?>
                                     <button type="button"
@@ -450,6 +456,12 @@ $mergedGroups = [
             var $consultBtn = $('<button type="button" class="btn btn-outline-primary btn-sm btn-opd-consult-open">Consult</button>');
             $consultBtn.attr('data-opdid', opdId);
             $actionCell.append($consultBtn).append(' ');
+        }
+        if (canOpenPrescription && $actionCell.find('.btn-opd-consult-v2').length === 0) {
+            $actionCell.append('<a class="btn btn-primary btn-sm btn-opd-consult-v2" title="New Full-Screen OPD Consult v2 with AI" href="<?= esc(base_url('opd-v2/consult')) ?>/' + opdId + '" target="_blank" rel="noopener">Consult v2 <span class="badge bg-light text-primary">AI</span></a> ');
+        }
+        if (canOpenPrescription && $actionCell.find('.btn-opd-ai-consult').length === 0) {
+            $actionCell.append('<a class="btn btn-outline-dark btn-sm btn-opd-ai-consult" title="AI Consult (Beta Shadow Trial — Does not modify live Rx)" href="<?= esc(base_url('opd-ai/consult')) ?>/' + opdId + '" target="_blank" rel="noopener">AI Consult <span class="badge bg-warning text-dark">Beta</span></a> ');
         }
 
         if ($actionCell.find('.btn-opd-vitals').length === 0) {

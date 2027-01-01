@@ -56,6 +56,9 @@ if ($authUser) {
                                 <a class="btn btn-outline-primary btn-sm" title="Consult" href="javascript:load_form('/Opd_prescription/Prescription/<?= esc((int) ($row->opd_id ?? 0)) ?>','Consult');">
                                     Consult
                                 </a>
+                                <a class="btn btn-outline-dark btn-sm" title="AI Consult (Beta Shadow Trial — Does not modify live Rx)" href="<?= esc(base_url('opd-ai/consult/' . (int) ($row->opd_id ?? 0))) ?>" target="_blank" rel="noopener">
+                                    AI Consult <span class="badge bg-warning text-dark">Beta</span>
+                                </a>
                             <?php endif; ?>
                             <?php if ($showFullActions) : ?>
                                 <button type="button" class="btn <?= $hasVitals ? 'btn-success' : 'btn-warning text-dark' ?> btn-sm btn-opd-vitals" title="<?= $hasVitals ? 'Vitals Filled' : 'Vitals' ?>" data-opdid="<?= esc((int) ($row->opd_id ?? 0)) ?>" data-patient="<?= esc(($row->P_name ?? '') . ' { ' . ($row->p_rname ?? '') . ' }') ?>">
