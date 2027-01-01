@@ -269,7 +269,7 @@ class Opd extends BaseController
             'diagnosis_json',
             'diagnosis_snomed_id', 'diagnosis_snomed_term', 'diagnosis_snomed_source',
             'provisional_diagnosis_snomed_id', 'provisional_diagnosis_snomed_term', 'provisional_diagnosis_snomed_source',
-            'complaint_list', 'diagnosis_list', 'provisional_diagnosis_list',
+            'complaint_list', 'complaint_list_compact', 'diagnosis_list', 'provisional_diagnosis_list',
             'medical', 'investigation', 'Prescriber_Remarks', 'advice', 'next_visit', 'refer_to',
             // Composed blocks
             'Rx', 'RxTable', 'RxFullBlock',
@@ -4232,7 +4232,8 @@ class Opd extends BaseController
                 $complaintTerms[] = $term;
             }
         }
-        $tokens['complaint_list_compact'] = implode(', ', array_values(array_unique($complaintTerms)));
+        $complaintCompactText = implode(', ', array_values(array_unique($complaintTerms)));
+        $tokens['complaint_list_compact'] = $formatBlock('Complaint', $escape($complaintCompactText), false);
         $tokens['diagnosis_list'] = $renderClinicalList($diagnosisItems, [
             'duration' => 'Duration',
             'date' => 'Date',

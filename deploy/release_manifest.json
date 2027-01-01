@@ -1,11 +1,11 @@
 {
-  "version": "27.01.01.04",
-  "released_at": "2027-01-01 18:56:00",
-  "summary": "Preserve doctor formatting (single-line comma-separated or multi-line) for Provisional Diagnosis on save and PDF print",
+  "version": "27.01.01.05",
+  "released_at": "2027-01-01 19:06:00",
+  "summary": "Format {{complaint_list_compact}} with inline COMPLAINT heading and expose it in OPD Template Builder",
   "highlights": [
+    "Updated {{complaint_list_compact}} placeholder to include the inline COMPLAINT : heading (auto-hides when empty) and added it to the OPD Template Builder placeholder chips",
     "Stopped Provisional Diagnosis chip sync from overwriting comma-separated single-line text into newline-separated lines on blur/save",
-    "Updated OPD PDF rendering of Provisional Diagnosis to preserve the doctor's exact inline/multi-line formatting instead of forcing bullet points for every comma",
-    "Added Hospital Profile feature toggles for OPD Consult v2 and AI Consult Beta (disabled by default)"
+    "Updated OPD PDF rendering of Provisional Diagnosis to preserve exact doctor formatting"
   ],
   "run_migrations": false,
   "clear_cache": true
