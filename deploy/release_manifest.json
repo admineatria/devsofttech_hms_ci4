@@ -1,11 +1,11 @@
 {
-  "version": "27.01.01.03",
-  "released_at": "2027-01-01 17:17:00",
-  "summary": "Add Admin feature toggles for OPD Consult v2 & AI Consult Beta and compact Consult v2 icon button",
+  "version": "27.01.01.04",
+  "released_at": "2027-01-01 18:56:00",
+  "summary": "Preserve doctor formatting (single-line comma-separated or multi-line) for Provisional Diagnosis on save and PDF print",
   "highlights": [
-    "Added Hospital Profile feature toggles for OPD Consult v2 (HMS_OPD_CONSULT_V2_ENABLED) and AI Consult Beta (HMS_OPD_AI_CONSULT_BETA_ENABLED), both disabled by default for all hospitals",
-    "Converted OPD Consult v2 action button in the Doctor Queue into a compact icon button matching Patient History",
-    "Resolved doctor Rx print template before ABDM FHIR finalization in Opd_prescription::opd_prescription_print()"
+    "Stopped Provisional Diagnosis chip sync from overwriting comma-separated single-line text into newline-separated lines on blur/save",
+    "Updated OPD PDF rendering of Provisional Diagnosis to preserve the doctor's exact inline/multi-line formatting instead of forcing bullet points for every comma",
+    "Added Hospital Profile feature toggles for OPD Consult v2 and AI Consult Beta (disabled by default)"
   ],
   "run_migrations": false,
   "clear_cache": true

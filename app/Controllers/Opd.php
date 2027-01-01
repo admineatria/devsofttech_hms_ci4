@@ -4296,11 +4296,9 @@ class Opd extends BaseController
             return nl2br($escape($value));
         };
 
-        $provisionalBlockValue = (string) ($tokens['provisional_diagnosis_list'] ?? '');
-        if ($provisionalBlockValue === '') {
-            $provisionalBlockValue = $renderMultilineText((string) ($tokens['Provisional_diagnosis_raw'] ?? ''));
-        }
-        $tokens['Provisional_diagnosis'] = $formatBlock('Provisional Diagnosis', $provisionalBlockValue, true);
+        $provisionalRaw = trim((string) ($tokens['Provisional_diagnosis_raw'] ?? ''));
+        $provisionalBlockValue = $renderMultilineText($provisionalRaw);
+        $tokens['Provisional_diagnosis'] = $formatBlock('Provisional Diagnosis', $provisionalBlockValue, false);
         $tokens['provisional_diagnosis'] = $tokens['Provisional_diagnosis'];
         $findingRaw = trim((string) ($tokens['Finding_Examinations_raw'] ?? ''));
         $findingItems = $splitClinicalText($findingRaw);

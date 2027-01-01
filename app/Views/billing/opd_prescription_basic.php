@@ -5120,7 +5120,8 @@
             return true;
         });
 
-        $('#provisional_diagnosis').val(parts.join('\n'));
+        // Do NOT overwrite $('#provisional_diagnosis').val() here so the doctor's
+        // exact formatting (single-line comma-separated vs multi-line) is preserved on blur/save.
         $box.empty();
         if (!parts.length) {
             $box.html('<span class="text-muted small">No provisional diagnosis selected</span>');
@@ -5139,27 +5140,37 @@
             return false;
         }
 
-        var parts = getClinicalTextParts($('#provisional_diagnosis').val());
+        var current = ($('#provisional_diagnosis').val() || '').toString();
+        var parts = getClinicalTextParts(current);
         var incomingParts = getClinicalTextParts(incoming);
         var seen = {};
-        var changed = false;
+        var addedParts = [];
         parts.forEach(function(part) {
             seen[complaintTextKey(part)] = true;
         });
         incomingParts.forEach(function(part) {
             var key = complaintTextKey(part);
             if (!seen[key]) {
-                parts.push(part);
+                addedParts.push(part);
                 seen[key] = true;
-                changed = true;
             }
         });
 
-        if (!changed) {
+        if (!addedParts.length) {
             return false;
         }
 
-        $('#provisional_diagnosis').val(parts.join('\n'));
+        var trimmedCurrent = current.trim();
+        var next;
+        if (trimmedCurrent === '') {
+            next = addedParts.join(', ');
+        } else if (trimmedCurrent.indexOf('\n') === -1) {
+            next = trimmedCurrent.replace(/[,\s]+$/, '') + ', ' + addedParts.join(', ');
+        } else {
+            next = trimmedCurrent.replace(/\s+$/, '') + '\n' + addedParts.join('\n');
+        }
+
+        $('#provisional_diagnosis').val(next);
         syncProvisionalDiagnosisChips();
         refreshCounters();
         markDirty('Provisional diagnosis added');
@@ -5172,10 +5183,12 @@
             return;
         }
 
-        var parts = getClinicalTextParts($('#provisional_diagnosis').val()).filter(function(part) {
+        var current = ($('#provisional_diagnosis').val() || '').toString();
+        var isSingleLine = current.trim().indexOf('\n') === -1;
+        var parts = getClinicalTextParts(current).filter(function(part) {
             return complaintTextKey(part) !== removeKey;
         });
-        $('#provisional_diagnosis').val(parts.join('\n'));
+        $('#provisional_diagnosis').val(parts.join(isSingleLine ? ', ' : '\n'));
 
         if (complaintTextKey($('#provisional_diagnosis_snomed_term').val()) === removeKey || !parts.length) {
             $('#provisional_diagnosis_snomed_id').val('');
