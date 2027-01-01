@@ -1,4 +1,7 @@
 <?php
+if (! function_exists('hospital_setting_value')) {
+    helper('common');
+}
 $canOpenPrescription = false;
 $authUser = function_exists('auth') ? auth()->user() : null;
 if ($authUser) {
@@ -6,6 +9,8 @@ if ($authUser) {
         $canOpenPrescription = true;
     }
 }
+$opdConsultV2Enabled = hospital_setting_value('HMS_OPD_CONSULT_V2_ENABLED', '0') === '1';
+$opdAiConsultBetaEnabled = hospital_setting_value('HMS_OPD_AI_CONSULT_BETA_ENABLED', '0') === '1';
 ?>
 <div class="table-responsive">
     <table class="table table-sm table-striped align-middle mb-0"<?= !empty($tableId) ? ' id="' . esc((string) $tableId, 'attr') . '"' : '' ?>>
@@ -56,9 +61,16 @@ if ($authUser) {
                                 <a class="btn btn-outline-primary btn-sm" title="Consult" href="javascript:load_form('/Opd_prescription/Prescription/<?= esc((int) ($row->opd_id ?? 0)) ?>','Consult');">
                                     Consult
                                 </a>
-                                <a class="btn btn-outline-dark btn-sm" title="AI Consult (Beta Shadow Trial — Does not modify live Rx)" href="<?= esc(base_url('opd-ai/consult/' . (int) ($row->opd_id ?? 0))) ?>" target="_blank" rel="noopener">
-                                    AI Consult <span class="badge bg-warning text-dark">Beta</span>
-                                </a>
+                                <?php if ($opdConsultV2Enabled) : ?>
+                                    <a class="btn btn-primary btn-sm btn-opd-consult-v2" title="OPD Consult v2 (AI Workspace)" aria-label="OPD Consult v2 (AI Workspace)" href="<?= esc(base_url('opd-v2/consult/' . (int) ($row->opd_id ?? 0))) ?>" target="_blank" rel="noopener">
+                                        <i class="bi bi-stars"></i>
+                                    </a>
+                                <?php endif; ?>
+                                <?php if ($opdAiConsultBetaEnabled) : ?>
+                                    <a class="btn btn-outline-dark btn-sm" title="AI Consult (Beta Shadow Trial — Does not modify live Rx)" href="<?= esc(base_url('opd-ai/consult/' . (int) ($row->opd_id ?? 0))) ?>" target="_blank" rel="noopener">
+                                        AI Consult <span class="badge bg-warning text-dark">Beta</span>
+                                    </a>
+                                <?php endif; ?>
                             <?php endif; ?>
                             <?php if ($showFullActions) : ?>
                                 <button type="button" class="btn <?= $hasVitals ? 'btn-success' : 'btn-warning text-dark' ?> btn-sm btn-opd-vitals" title="<?= $hasVitals ? 'Vitals Filled' : 'Vitals' ?>" data-opdid="<?= esc((int) ($row->opd_id ?? 0)) ?>" data-patient="<?= esc(($row->P_name ?? '') . ' { ' . ($row->p_rname ?? '') . ' }') ?>">

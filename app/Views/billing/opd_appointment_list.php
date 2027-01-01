@@ -1,4 +1,7 @@
 <?php
+if (! function_exists('hospital_setting_value')) {
+    helper('common');
+}
 $doc = $doc_master[0] ?? null;
 
 $canOpenPrescription = false;
@@ -6,6 +9,9 @@ $authUser = function_exists('auth') ? auth()->user() : null;
 if ($authUser && method_exists($authUser, 'can') && $authUser->can('opd.doctor-panel.access')) {
     $canOpenPrescription = true;
 }
+
+$opdConsultV2Enabled = hospital_setting_value('HMS_OPD_CONSULT_V2_ENABLED', '0') === '1';
+$opdAiConsultBetaEnabled = hospital_setting_value('HMS_OPD_AI_CONSULT_BETA_ENABLED', '0') === '1';
 
 $countBooked    = (int) ($doc->count_booking ?? 0);
 $countWaiting   = (int) ($doc->count_wait    ?? 0);
@@ -162,12 +168,16 @@ $mergedGroups = [
                                     <a class="btn btn-outline-primary btn-sm" href="javascript:load_form('/Opd_prescription/Prescription/<?= $opdId ?>','Consult');">
                                         Consult
                                     </a>
-                                    <a class="btn btn-primary btn-sm btn-opd-consult-v2" title="New Full-Screen OPD Consult v2 with AI (Tablet & Desktop Friendly)" href="<?= esc(base_url('opd-v2/consult/' . $opdId)) ?>" target="_blank" rel="noopener">
-                                        Consult v2 <span class="badge bg-light text-primary">AI</span>
-                                    </a>
-                                    <a class="btn btn-outline-dark btn-sm btn-opd-ai-consult" title="AI Consult (Beta Shadow Trial — Does not modify live Rx)" href="<?= esc(base_url('opd-ai/consult/' . $opdId)) ?>" target="_blank" rel="noopener">
-                                        AI Consult <span class="badge bg-warning text-dark">Beta</span>
-                                    </a>
+                                    <?php if ($opdConsultV2Enabled) : ?>
+                                        <a class="btn btn-primary btn-sm btn-opd-consult-v2" title="OPD Consult v2 (AI Workspace)" aria-label="OPD Consult v2 (AI Workspace)" href="<?= esc(base_url('opd-v2/consult/' . $opdId)) ?>" target="_blank" rel="noopener">
+                                            <i class="bi bi-stars"></i>
+                                        </a>
+                                    <?php endif; ?>
+                                    <?php if ($opdAiConsultBetaEnabled) : ?>
+                                        <a class="btn btn-outline-dark btn-sm btn-opd-ai-consult" title="AI Consult (Beta Shadow Trial — Does not modify live Rx)" href="<?= esc(base_url('opd-ai/consult/' . $opdId)) ?>" target="_blank" rel="noopener">
+                                            AI Consult <span class="badge bg-warning text-dark">Beta</span>
+                                        </a>
+                                    <?php endif; ?>
                                 <?php endif; ?>
                                 <?php if ($showFullActions) : ?>
                                     <button type="button"
@@ -264,6 +274,8 @@ $mergedGroups = [
     var opdDataTable = null;
     var activeStatusFilter = 'waiting';
     var canOpenPrescription = <?= $canOpenPrescription ? 'true' : 'false' ?>;
+    var opdConsultV2Enabled = <?= $opdConsultV2Enabled ? 'true' : 'false' ?>;
+    var opdAiConsultBetaEnabled = <?= $opdAiConsultBetaEnabled ? 'true' : 'false' ?>;
     var isUserUpdateInProgress = false;
     var liveDigest = '';
     var livePollInFlight = false;
@@ -457,10 +469,10 @@ $mergedGroups = [
             $consultBtn.attr('data-opdid', opdId);
             $actionCell.append($consultBtn).append(' ');
         }
-        if (canOpenPrescription && $actionCell.find('.btn-opd-consult-v2').length === 0) {
-            $actionCell.append('<a class="btn btn-primary btn-sm btn-opd-consult-v2" title="New Full-Screen OPD Consult v2 with AI" href="<?= esc(base_url('opd-v2/consult')) ?>/' + opdId + '" target="_blank" rel="noopener">Consult v2 <span class="badge bg-light text-primary">AI</span></a> ');
+        if (canOpenPrescription && opdConsultV2Enabled && $actionCell.find('.btn-opd-consult-v2').length === 0) {
+            $actionCell.append('<a class="btn btn-primary btn-sm btn-opd-consult-v2" title="OPD Consult v2 (AI Workspace)" aria-label="OPD Consult v2 (AI Workspace)" href="<?= esc(base_url('opd-v2/consult')) ?>/' + opdId + '" target="_blank" rel="noopener"><i class="bi bi-stars"></i></a> ');
         }
-        if (canOpenPrescription && $actionCell.find('.btn-opd-ai-consult').length === 0) {
+        if (canOpenPrescription && opdAiConsultBetaEnabled && $actionCell.find('.btn-opd-ai-consult').length === 0) {
             $actionCell.append('<a class="btn btn-outline-dark btn-sm btn-opd-ai-consult" title="AI Consult (Beta Shadow Trial — Does not modify live Rx)" href="<?= esc(base_url('opd-ai/consult')) ?>/' + opdId + '" target="_blank" rel="noopener">AI Consult <span class="badge bg-warning text-dark">Beta</span></a> ');
         }
 

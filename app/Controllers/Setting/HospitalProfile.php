@@ -67,6 +67,8 @@ class HospitalProfile extends BaseController
                 : '20',
             'nhcx_enabled' => $this->readSettingValue('HMS_NHCX_ENABLED') === '1' ? '1' : '0',
             'allow_image_preupload_edit' => $this->readSettingValue('ALLOW_IMAGE_PREUPLOAD_EDIT') === '1' ? '1' : '0',
+            'opd_consult_v2_enabled' => $this->readSettingValue('HMS_OPD_CONSULT_V2_ENABLED') === '1' ? '1' : '0',
+            'opd_ai_consult_beta_enabled' => $this->readSettingValue('HMS_OPD_AI_CONSULT_BETA_ENABLED') === '1' ? '1' : '0',
         ]);
     }
 
@@ -113,6 +115,8 @@ class HospitalProfile extends BaseController
         $idleLogoffMinutes = $idleLogoffRaw === '' ? 20 : max(0, min(240, (int) $idleLogoffRaw));
         $nhcxEnabled = $this->request->getPost('nhcx_enabled') === '1' ? '1' : '0';
         $allowImagePreuploadEdit = $this->request->getPost('allow_image_preupload_edit') === '1' ? '1' : '0';
+        $opdConsultV2Enabled = $this->request->getPost('opd_consult_v2_enabled') === '1' ? '1' : '0';
+        $opdAiConsultBetaEnabled = $this->request->getPost('opd_ai_consult_beta_enabled') === '1' ? '1' : '0';
 
         if ($name === '' || $address === '') {
             return $this->response->setJSON([
@@ -210,6 +214,12 @@ class HospitalProfile extends BaseController
             $savedCount++;
         }
         if ($this->upsertSettingValue('ALLOW_IMAGE_PREUPLOAD_EDIT', $allowImagePreuploadEdit)) {
+            $savedCount++;
+        }
+        if ($this->upsertSettingValue('HMS_OPD_CONSULT_V2_ENABLED', $opdConsultV2Enabled)) {
+            $savedCount++;
+        }
+        if ($this->upsertSettingValue('HMS_OPD_AI_CONSULT_BETA_ENABLED', $opdAiConsultBetaEnabled)) {
             $savedCount++;
         }
 
@@ -481,6 +491,8 @@ class HospitalProfile extends BaseController
             'H_Med_logo',
             'SIDEBAR_AUTO_HIDE_SECONDS',
             'ALLOW_IMAGE_PREUPLOAD_EDIT',
+            'HMS_OPD_CONSULT_V2_ENABLED',
+            'HMS_OPD_AI_CONSULT_BETA_ENABLED',
         ])->delete();
 
         if ($logo !== '') {

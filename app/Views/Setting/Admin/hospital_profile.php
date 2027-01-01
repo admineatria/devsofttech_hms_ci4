@@ -103,6 +103,22 @@
                 </div>
                 <div class="form-text">Applies to OPD Prescription PDFs, Custom Templates, and IPD Discharge Summaries.</div>
             </div>
+            <div class="col-md-6">
+                <label class="form-label d-block">OPD Consult v2 (AI Workspace) <span class="badge bg-primary-subtle text-primary">Feature Toggle</span></label>
+                <div class="form-check form-switch mt-2">
+                    <input class="form-check-input" type="checkbox" id="opd_consult_v2_enabled" <?= ($opd_consult_v2_enabled ?? '0') === '1' ? 'checked' : '' ?>>
+                    <label class="form-check-label" for="opd_consult_v2_enabled">Show compact Consult v2 icon button in OPD Doctor Queue</label>
+                </div>
+                <div class="form-text">Default: <strong>Disabled</strong>. Enable per hospital when doctors want to use the new full-screen OPD Consult v2 workspace.</div>
+            </div>
+            <div class="col-md-6">
+                <label class="form-label d-block">AI Consult (Beta / Ambient Scribe) <span class="badge bg-warning-subtle text-dark">Beta Toggle</span></label>
+                <div class="form-check form-switch mt-2">
+                    <input class="form-check-input" type="checkbox" id="opd_ai_consult_beta_enabled" <?= ($opd_ai_consult_beta_enabled ?? '0') === '1' ? 'checked' : '' ?>>
+                    <label class="form-check-label" for="opd_ai_consult_beta_enabled">Show AI Consult (Beta) button in OPD Doctor Queue</label>
+                </div>
+                <div class="form-text">Default: <strong>Disabled</strong>. Keep off for live hospitals until ready for shadow-trial testing.</div>
+            </div>
 
             <div class="col-md-7">
                 <label class="form-label">Hospital Logo</label>
@@ -275,6 +291,8 @@
         fd.append('idle_logoff_minutes', ($('#idle_logoff_minutes').val() || '20').trim());
         fd.append('nhcx_enabled', $('#nhcx_enabled').is(':checked') ? '1' : '0');
         fd.append('allow_image_preupload_edit', $('#allow_image_preupload_edit').is(':checked') ? '1' : '0');
+        fd.append('opd_consult_v2_enabled', $('#opd_consult_v2_enabled').is(':checked') ? '1' : '0');
+        fd.append('opd_ai_consult_beta_enabled', $('#opd_ai_consult_beta_enabled').is(':checked') ? '1' : '0');
         fd.append('pharmacy_name', ($('#pharmacy_name').val() || '').trim());
         fd.append('pharmacy_address', ($('#pharmacy_address').val() || '').trim());
         fd.append('pharmacy_phone', ($('#pharmacy_phone').val() || '').trim());
