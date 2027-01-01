@@ -1,11 +1,10 @@
 {
-  "version": "27.01.01.01",
-  "released_at": "2027-01-01 12:55:00",
-  "summary": "Allow underscore in Hospital/Pharmacy HFR IDs, OPD Consult v2 with Live Ambient AI Scribe, and searchable Rx Groups",
+  "version": "27.01.01.02",
+  "released_at": "2027-01-01 13:52:00",
+  "summary": "Resolve doctor Rx print template before ABDM FHIR finalization so custom templates are never dropped",
   "highlights": [
-    "Updated Hospital Profile HFR ID and Pharmacy ABDM HFR ID validation to allow underscore (_) characters (e.g. IN0510003195_1)",
-    "Added parallel Live Ambient AI OPD Scribe (Beta) and Next-Gen OPD Consult v2 workspace",
-    "Made Rx Group templates searchable with Favorites and Most-Used ranking in OPD Consult v2"
+    "Resolved doctor Rx print template before ABDM FHIR finalization in Opd_prescription::opd_prescription_print() so ABDM/MySQL errors never fall back to the default layout",
+    "Updated Hospital Profile HFR ID and Pharmacy ABDM HFR ID validation to allow underscore (_) characters (e.g. IN0510003195_1)"
   ],
   "run_migrations": false,
   "clear_cache": true

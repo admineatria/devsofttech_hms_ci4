@@ -15739,12 +15739,14 @@ OPD SNAPSHOT JSON: " . $payload;
 
     public function opd_prescription_print(int $opdId, int $opdSessionId, int $printType = 0)
     {
-        // Finalize FHIR records with latest medications and prescription PDF on print action
-        $this->finalizeOpdPrescriptionOnPrint($opdId, $opdSessionId);
-
+        // Resolve doctor's configured Rx print template BEFORE FHIR finalization so that
+        // any ABDM storage/sync error (e.g. MySQL max_allowed_packet) never drops the template.
         $printConfig = $this->resolvePrescriptionLayoutByDoctorField($opdId, $printType);
         $layoutMode = (string) ($printConfig['layout'] ?? 'content_only');
         $templateKey = (string) ($printConfig['template'] ?? '');
+
+        // Finalize FHIR records with latest medications and prescription PDF on print action
+        $this->finalizeOpdPrescriptionOnPrint($opdId, $opdSessionId);
 
         $url = base_url('Opd/opd_lettre_pdf/' . (int) $opdId)
             . '?session_id=' . (int) $opdSessionId
