@@ -1813,17 +1813,26 @@
                 const origText = btn.textContent;
                 btn.textContent = 'Adding...';
                 try {
-                    await addMedicineToLiveRx({
+                    const isScan = btn.dataset.medSource === 'scan';
+                    let medPayload = {
                         med_id: parseInt(btn.dataset.medId || '0', 10) || 0,
                         med_name: medName,
-                        med_type: btn.dataset.medType || 'TAB',
-                        dosage: btn.dataset.medDose || '1 Tab',
-                        dosage_freq: btn.dataset.medFreq || 'BD',
-                        no_of_days: btn.dataset.medDays || '5 Days',
+                        med_type: btn.dataset.medType || '',
+                        dosage: btn.dataset.medDose || '',
+                        dosage_freq: btn.dataset.medFreq || '',
+                        no_of_days: btn.dataset.medDays || '',
                         remark: btn.dataset.medRemark || '',
-                    });
+                        salt: btn.dataset.medSalt || '',
+                    };
+                    if (isScan) {
+                        const normRes = await postJson('opd-v2/normalize-history-meds', { medicines: [medPayload] });
+                        if (normRes && Array.isArray(normRes.medicines) && normRes.medicines.length) {
+                            medPayload = normRes.medicines[0];
+                        }
+                    }
+                    await addMedicineToLiveRx(medPayload);
                     btn.classList.add('added');
-                    btn.textContent = '✓ ' + medName.slice(0, 28);
+                    btn.textContent = '✓ ' + (medPayload.med_name || medName).slice(0, 28);
                 } catch (e) {
                     btn.disabled = false;
                     btn.textContent = origText;
@@ -1832,7 +1841,7 @@
             });
         });
 
-        // 1-Click Add All Extracted Medicines from a Scanned Prescription
+        // 1-Click Add All Extracted Medicines from a Scanned Prescription (normalized & master-grounded)
         document.querySelectorAll('.v2-btn-add-scan-all-meds').forEach((btn) => {
             btn.addEventListener('click', async () => {
                 const sIdx = parseInt(btn.dataset.scanIdx, 10);
@@ -1840,21 +1849,33 @@
                 const meds = (scan && scan.structured && Array.isArray(scan.structured.medications)) ? scan.structured.medications : [];
                 if (!meds.length) return;
                 btn.disabled = true;
-                btn.textContent = 'Adding...';
-                for (const m of meds) {
-                    const mName = String(m.brand || m.name || m.salt || '').trim();
-                    if (!mName) continue;
-                    await addMedicineToLiveRx({
-                        med_id: 0,
-                        med_name: mName,
-                        med_type: 'TAB',
-                        dosage: String(m.dose || m.dosage || '1 Tab'),
-                        dosage_freq: String(m.freq || m.frequency || 'BD'),
-                        no_of_days: String(m.duration || m.days || '5 Days'),
-                        remark: String(m.instructions || m.remark || ''),
-                    });
+                btn.textContent = 'Matching & Adding...';
+                try {
+                    const rawList = meds.map((m) => ({
+                        med_name: String(m.brand || m.name || m.salt || '').trim(),
+                        salt: String(m.salt || '').trim(),
+                        dosage: String(m.dose || m.dosage || '').trim(),
+                        dosage_freq: String(m.freq || m.frequency || '').trim(),
+                        dosage_when: String(m.when || '').trim(),
+                        no_of_days: String(m.duration || m.days || '').trim(),
+                        remark: String(m.instructions || m.remark || '').trim(),
+                    })).filter((m) => m.med_name !== '');
+
+                    let normalized = rawList;
+                    const normRes = await postJson('opd-v2/normalize-history-meds', { medicines: rawList });
+                    if (normRes && Array.isArray(normRes.medicines) && normRes.medicines.length) {
+                        normalized = normRes.medicines;
+                    }
+
+                    for (const nm of normalized) {
+                        await addMedicineToLiveRx(nm);
+                    }
+                    btn.textContent = '✓ Added All';
+                } catch (e) {
+                    btn.disabled = false;
+                    btn.textContent = '+ Add All';
+                    showBanner('Could not add medicines: ' + (e.message || e), true);
                 }
-                btn.textContent = '✓ Added All';
             });
         });
 

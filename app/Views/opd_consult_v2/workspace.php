@@ -891,11 +891,14 @@ $nextVisitChips = [
                                     $mLabel = trim($mBrand . ($mFreq !== '' ? ' · ' . $mFreq : ''));
                                 ?>
                                     <button type="button" class="v2-hist-med-chip v2-btn-add-hist-med"
+                                            data-med-source="scan"
                                             data-med-name="<?= esc($mBrand) ?>"
+                                            data-med-salt="<?= esc(trim((string) ($m['salt'] ?? ''))) ?>"
                                             data-med-dose="<?= esc($mDose) ?>"
                                             data-med-freq="<?= esc($mFreq) ?>"
                                             data-med-days="<?= esc($mDays) ?>"
-                                            title="Click to add <?= esc($mBrand) ?> to current Rx">
+                                            data-med-remark="<?= esc(trim((string) ($m['instructions'] ?? $m['remark'] ?? ''))) ?>"
+                                            title="Click to normalize &amp; add <?= esc($mBrand) ?> to current Rx">
                                         + <?= esc(mb_strimwidth($mLabel, 0, 42, '…')) ?>
                                     </button>
                                 <?php endforeach; ?>
@@ -999,6 +1002,6 @@ window.OPD_CONSULT_V2_CONFIG = {
     csrfHash: <?= json_encode(csrf_hash()) ?>
 };
 </script>
-<script src="<?= esc(base_url('assets/js/opd_consult_v2.js?v=10')) ?>"></script>
+<script src="<?= esc(base_url('assets/js/opd_consult_v2.js?v=11')) ?>"></script>
 </body>
 </html>

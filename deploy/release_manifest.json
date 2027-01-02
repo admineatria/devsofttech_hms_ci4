@@ -1,11 +1,10 @@
 {
-  "version": "27.01.02.03",
-  "released_at": "2027-01-02 15:43:00",
-  "summary": "Keep OPD in Waiting on scan upload (mark Visit Done only on button/Rx print) and limit AI scan OCR to last 30 days",
+  "version": "27.01.02.04",
+  "released_at": "2027-01-02 18:40:00",
+  "summary": "Normalize scanned Rx medicines (strip TAB./CAP. prefix, ground to hospital master, convert 1-0-1/रोज़/जब ज़रूरत to OD/BD/TDS/HS/SOS)",
   "highlights": [
-    "Stopped Opd::save_image() from auto-marking opd_status = 2 (Visit Done) when documents are scanned before consultation; Visit Done now triggers only via the Visit Done button or on Rx print",
-    "Limited eatria-hms-agent automatic scan digitization to OPDs from the last 30 days (1 month), reducing Gemini API token usage by ~85-90%",
-    "Added inline Edit (✎) button for prescribed medicines in OPD Consult v2"
+    "Added POST /opd-v2/normalize-history-meds to automatically strip TAB./CAP./SYP./INJ. prefixes into med_type, ground scanned medicines against opd_med_master, and convert external 1-0-0/1-0-1/0-0-1/1-1-1/रोज़/जब ज़रूरत patterns into HMS standard OD/BD/TDS/HS/SOS, timing, and route",
+    "Stopped Opd::save_image() from auto-marking Visit Done on scan upload and limited AI scan OCR to last 30 days"
   ],
   "run_migrations": false,
   "clear_cache": true
