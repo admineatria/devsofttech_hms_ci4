@@ -174,11 +174,37 @@ $nextVisitChips = [
         .vad-pulse.live { background: #22c55e; box-shadow: 0 0 0 4px rgba(34, 197, 94, 0.25); }
         .ai-panel-card { border: 1.5px solid #c4b5fd; background: linear-gradient(180deg, #faf5ff 0%, #ffffff 35%); }
         .scan-snippet { font-size: 0.8rem; background: #f8fafc; border-left: 3px solid #0ea5e9; padding: 6px 8px; border-radius: 4px; }
+        .v2-avatar-wrap { position: relative; display: inline-flex; }
         .v2-avatar-btn {
             position: relative; cursor: pointer; padding: 0; border: 2px solid rgba(255,255,255,0.28);
             overflow: visible; transition: transform 0.15s, border-color 0.15s;
         }
-        .v2-avatar-btn:hover { transform: scale(1.04); border-color: #38bdf8; }
+        .v2-avatar-btn:hover { transform: scale(1.05); border-color: #38bdf8; }
+        .v2-avatar-hover-preview {
+            position: absolute; top: calc(100% + 10px); left: 0; z-index: 1200;
+            width: 220px; background: #0f172a; border: 2px solid #38bdf8; border-radius: 12px;
+            box-shadow: 0 14px 36px rgba(0,0,0,0.55); padding: 6px;
+            opacity: 0; visibility: hidden; transform: translateY(-6px) scale(0.95);
+            transition: opacity 0.18s ease, transform 0.18s ease, visibility 0.18s;
+            pointer-events: none;
+        }
+        .v2-avatar-wrap.has-photo:hover .v2-avatar-hover-preview {
+            opacity: 1; visibility: visible; transform: translateY(0) scale(1);
+        }
+        .v2-avatar-hover-preview img {
+            width: 100%; height: 204px; object-fit: cover; border-radius: 8px; display: block; background: #1e293b;
+        }
+        .v2-crop-stage {
+            position: relative; width: 280px; height: 280px; margin: 0 auto;
+            overflow: hidden; border-radius: 12px; border: 2px solid #38bdf8;
+            background: #0f172a; cursor: grab; touch-action: none; user-select: none;
+        }
+        .v2-crop-stage:active { cursor: grabbing; }
+        .v2-crop-guide {
+            position: absolute; inset: 12px; border: 1.5px dashed rgba(255,255,255,0.55);
+            border-radius: 50%; pointer-events: none;
+            box-shadow: 0 0 0 9999px rgba(15, 23, 42, 0.35);
+        }
         .v2-avatar-cam-badge {
             position: absolute; right: -4px; bottom: -4px; width: 18px; height: 18px; border-radius: 50%;
             background: #0ea5e9; color: #fff; font-size: 10px; display: flex; align-items: center; justify-content: center;
@@ -210,16 +236,22 @@ $nextVisitChips = [
 <header class="v2-topbar">
     <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
         <div class="d-flex align-items-center gap-2">
-            <button type="button" id="v2PatientAvatarBtn" class="v2-avatar v2-avatar-btn" title="Click to capture or update patient photo">
-                <?php if ($patientPhotoUrl !== '') : ?>
-                    <img id="v2PatientAvatarImg" src="<?= esc($patientPhotoUrl) ?>" alt="<?= esc($patientName) ?>" style="width:100%;height:100%;object-fit:cover;border-radius:10px;">
-                    <span id="v2PatientAvatarInitials" class="d-none"><?= esc($initials) ?></span>
-                <?php else : ?>
-                    <img id="v2PatientAvatarImg" src="" alt="<?= esc($patientName) ?>" class="d-none" style="width:100%;height:100%;object-fit:cover;border-radius:10px;">
-                    <span id="v2PatientAvatarInitials"><?= esc($initials) ?></span>
-                <?php endif; ?>
-                <span class="v2-avatar-cam-badge" title="Capture Photo">📷</span>
-            </button>
+            <div id="v2PatientAvatarWrap" class="v2-avatar-wrap <?= $patientPhotoUrl !== '' ? 'has-photo' : '' ?>">
+                <button type="button" id="v2PatientAvatarBtn" class="v2-avatar v2-avatar-btn" title="Click to capture or update patient photo">
+                    <?php if ($patientPhotoUrl !== '') : ?>
+                        <img id="v2PatientAvatarImg" src="<?= esc($patientPhotoUrl) ?>" alt="<?= esc($patientName) ?>" style="width:100%;height:100%;object-fit:cover;border-radius:10px;">
+                        <span id="v2PatientAvatarInitials" class="d-none"><?= esc($initials) ?></span>
+                    <?php else : ?>
+                        <img id="v2PatientAvatarImg" src="" alt="<?= esc($patientName) ?>" class="d-none" style="width:100%;height:100%;object-fit:cover;border-radius:10px;">
+                        <span id="v2PatientAvatarInitials"><?= esc($initials) ?></span>
+                    <?php endif; ?>
+                    <span class="v2-avatar-cam-badge" title="Capture Photo">📷</span>
+                </button>
+                <div class="v2-avatar-hover-preview">
+                    <img id="v2PatientAvatarHoverImg" src="<?= esc($patientPhotoUrl) ?>" alt="<?= esc($patientName) ?>">
+                    <div class="text-center text-light small fw-semibold mt-1 text-truncate"><?= esc($patientName) ?></div>
+                </div>
+            </div>
             <div>
                 <div class="d-flex align-items-center flex-wrap gap-2">
                     <span class="fw-bold fs-6"><?= esc($patientName) ?></span>
@@ -1028,11 +1060,22 @@ $nextVisitChips = [
             <div class="modal-body text-center">
                 <div id="v2PhotoErr" class="alert alert-warning py-1 px-2 small d-none"></div>
                 <video id="v2PhotoVideo" autoplay playsinline style="width:100%;max-height:300px;border-radius:10px;background:#0f172a;"></video>
-                <canvas id="v2PhotoCanvas" class="d-none" style="width:100%;max-height:300px;border-radius:10px;"></canvas>
+                <div id="v2PhotoCropWrap" class="d-none">
+                    <div id="v2PhotoCropStage" class="v2-crop-stage">
+                        <canvas id="v2PhotoCanvas" width="280" height="280" style="display:block;width:280px;height:280px;"></canvas>
+                        <div class="v2-crop-guide"></div>
+                    </div>
+                    <div class="d-flex align-items-center justify-content-center gap-2 mt-2 px-3">
+                        <span class="small text-muted">Zoom:</span>
+                        <input type="range" id="v2PhotoZoomSlider" class="form-range" min="1" max="4" step="0.05" value="1" style="max-width:190px;">
+                        <span id="v2PhotoZoomLabel" class="badge bg-light text-dark border">1.0x</span>
+                    </div>
+                    <div class="text-muted" style="font-size:0.74rem;">Drag photo to center the face • Scroll or slide to zoom &amp; crop</div>
+                </div>
                 <div class="mt-2 d-flex justify-content-center gap-2 flex-wrap">
                     <button type="button" id="v2PhotoCaptureBtn" class="btn btn-primary btn-sm">📸 Capture Photo</button>
                     <button type="button" id="v2PhotoRetakeBtn" class="btn btn-outline-secondary btn-sm d-none">🔄 Retake</button>
-                    <button type="button" id="v2PhotoSaveBtn" class="btn btn-success btn-sm d-none">💾 Save to Profile</button>
+                    <button type="button" id="v2PhotoSaveBtn" class="btn btn-success btn-sm d-none">✂️ Crop &amp; Save to Profile</button>
                     <label class="btn btn-outline-dark btn-sm mb-0" style="cursor:pointer;">
                         📁 Upload / Mobile Cam
                         <input type="file" id="v2PhotoFileInput" accept="image/*" capture="user" class="d-none">
@@ -1060,6 +1103,6 @@ window.OPD_CONSULT_V2_CONFIG = {
     csrfHash: <?= json_encode(csrf_hash()) ?>
 };
 </script>
-<script src="<?= esc(base_url('assets/js/opd_consult_v2.js?v=12')) ?>"></script>
+<script src="<?= esc(base_url('assets/js/opd_consult_v2.js?v=13')) ?>"></script>
 </body>
 </html>

@@ -1,11 +1,11 @@
 {
-  "version": "27.01.02.05",
-  "released_at": "2027-01-02 22:38:00",
-  "summary": "Move History & Scans drawer to right side (30% width) and add zoomable X-Ray/ECG original image viewer",
+  "version": "27.01.02.06",
+  "released_at": "2027-01-02 22:45:00",
+  "summary": "OPD Consult v2: Interactive face cropper after webcam capture and hover-zoom preview on patient avatar",
   "highlights": [
-    "Moved Patient 360 History & Scanned Docs drawer from left to right side (~28-30% viewport width) so the doctor's Rx workspace stays unobstructed",
-    "Added View Image button, inline thumbnail preview, and dark zoomable/rotatable Lightbox viewer (with Prev/Next navigation and PDF support) for original X-Ray, ECG, Echo, and Rx scans",
-    "Added automatic HMS medicine normalization & master grounding for scanned prescriptions"
+    "Added interactive drag-and-zoom square face cropper (1x to 4x zoom, mouse/touch drag, wheel zoom) after capturing or uploading a patient photo in OPD Consult v2",
+    "Added hover-zoom preview card (220px) on the top-left patient profile avatar so doctors can clearly see the patient's face on hover",
+    "Moved History & Scans drawer to the right side (~30% width) and added zoomable X-Ray/ECG scan image viewer"
   ],
   "run_migrations": false,
   "clear_cache": true

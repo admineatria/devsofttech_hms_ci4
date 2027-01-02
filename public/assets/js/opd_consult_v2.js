@@ -1963,15 +1963,20 @@
             if (rotateBtn) rotateBtn.addEventListener('click', () => { rotateDeg = (rotateDeg + 90) % 360; applyTransform(); });
         })();
 
-        // ==================== PATIENT PROFILE PHOTO WEBCAM CAPTURE ====================
+        // ==================== PATIENT PROFILE PHOTO WEBCAM CAPTURE + FACE CROP ====================
         (function setupPatientPhotoCapture() {
             const avatarBtn = $('v2PatientAvatarBtn');
+            const avatarWrap = $('v2PatientAvatarWrap');
             const modalEl = $('v2PhotoModal');
             if (!avatarBtn || !modalEl || !window.bootstrap) return;
 
             const photoModal = new bootstrap.Modal(modalEl);
             const videoEl = $('v2PhotoVideo');
+            const cropWrap = $('v2PhotoCropWrap');
+            const cropStage = $('v2PhotoCropStage');
             const canvasEl = $('v2PhotoCanvas');
+            const zoomSlider = $('v2PhotoZoomSlider');
+            const zoomLabel = $('v2PhotoZoomLabel');
             const errEl = $('v2PhotoErr');
             const capBtn = $('v2PhotoCaptureBtn');
             const retakeBtn = $('v2PhotoRetakeBtn');
@@ -1979,7 +1984,17 @@
             const fileInp = $('v2PhotoFileInput');
 
             let photoStream = null;
-            let capturedDataUri = '';
+            let sourceImg = null;
+            let cropZoom = 1;
+            let panX = 0;
+            let panY = 0;
+            let dragging = false;
+            let dragStartX = 0;
+            let dragStartY = 0;
+            let dragOrigX = 0;
+            let dragOrigY = 0;
+
+            const STAGE_SIZE = 280;
 
             function stopPhotoCam() {
                 if (photoStream) {
@@ -1989,10 +2004,70 @@
                 if (videoEl) videoEl.srcObject = null;
             }
 
+            function clampPan() {
+                if (!sourceImg) return;
+                const baseScale = Math.max(STAGE_SIZE / sourceImg.width, STAGE_SIZE / sourceImg.height);
+                const drawW = sourceImg.width * baseScale * cropZoom;
+                const drawH = sourceImg.height * baseScale * cropZoom;
+                const maxX = Math.max(0, (drawW - STAGE_SIZE) / 2);
+                const maxY = Math.max(0, (drawH - STAGE_SIZE) / 2);
+                panX = Math.max(-maxX, Math.min(maxX, panX));
+                panY = Math.max(-maxY, Math.min(maxY, panY));
+            }
+
+            function renderCropCanvas() {
+                if (!sourceImg || !canvasEl) return;
+                clampPan();
+                const ctx = canvasEl.getContext('2d');
+                ctx.clearRect(0, 0, STAGE_SIZE, STAGE_SIZE);
+                ctx.fillStyle = '#0f172a';
+                ctx.fillRect(0, 0, STAGE_SIZE, STAGE_SIZE);
+
+                const baseScale = Math.max(STAGE_SIZE / sourceImg.width, STAGE_SIZE / sourceImg.height);
+                const drawW = sourceImg.width * baseScale * cropZoom;
+                const drawH = sourceImg.height * baseScale * cropZoom;
+                const dx = (STAGE_SIZE - drawW) / 2 + panX;
+                const dy = (STAGE_SIZE - drawH) / 2 + panY;
+                ctx.drawImage(sourceImg, dx, dy, drawW, drawH);
+                if (zoomLabel) zoomLabel.textContent = cropZoom.toFixed(1) + 'x';
+            }
+
+            function exportCroppedDataUri() {
+                if (!sourceImg) return '';
+                const OUT = 420;
+                const outCanvas = document.createElement('canvas');
+                outCanvas.width = OUT;
+                outCanvas.height = OUT;
+                const ctx = outCanvas.getContext('2d');
+                const ratio = OUT / STAGE_SIZE;
+                const baseScale = Math.max(STAGE_SIZE / sourceImg.width, STAGE_SIZE / sourceImg.height);
+                const drawW = sourceImg.width * baseScale * cropZoom * ratio;
+                const drawH = sourceImg.height * baseScale * cropZoom * ratio;
+                const dx = ((STAGE_SIZE - sourceImg.width * baseScale * cropZoom) / 2 + panX) * ratio;
+                const dy = ((STAGE_SIZE - sourceImg.height * baseScale * cropZoom) / 2 + panY) * ratio;
+                ctx.drawImage(sourceImg, dx, dy, drawW, drawH);
+                return outCanvas.toDataURL('image/jpeg', 0.9);
+            }
+
+            function enterCropMode(img) {
+                sourceImg = img;
+                cropZoom = 1;
+                panX = 0;
+                panY = 0;
+                if (zoomSlider) zoomSlider.value = '1';
+                stopPhotoCam();
+                videoEl.classList.add('d-none');
+                if (cropWrap) cropWrap.classList.remove('d-none');
+                capBtn.classList.add('d-none');
+                retakeBtn.classList.remove('d-none');
+                saveBtn.classList.remove('d-none');
+                renderCropCanvas();
+            }
+
             async function startPhotoCam() {
                 if (errEl) { errEl.classList.add('d-none'); errEl.textContent = ''; }
-                capturedDataUri = '';
-                canvasEl.classList.add('d-none');
+                sourceImg = null;
+                if (cropWrap) cropWrap.classList.add('d-none');
                 videoEl.classList.remove('d-none');
                 capBtn.classList.remove('d-none');
                 retakeBtn.classList.add('d-none');
@@ -2012,6 +2087,55 @@
                 }
             }
 
+            if (cropStage) {
+                const startDrag = (clientX, clientY) => {
+                    if (!sourceImg) return;
+                    dragging = true;
+                    dragStartX = clientX;
+                    dragStartY = clientY;
+                    dragOrigX = panX;
+                    dragOrigY = panY;
+                };
+                const moveDrag = (clientX, clientY) => {
+                    if (!dragging || !sourceImg) return;
+                    panX = dragOrigX + (clientX - dragStartX);
+                    panY = dragOrigY + (clientY - dragStartY);
+                    renderCropCanvas();
+                };
+                const endDrag = () => { dragging = false; };
+
+                cropStage.addEventListener('mousedown', (e) => { e.preventDefault(); startDrag(e.clientX, e.clientY); });
+                window.addEventListener('mousemove', (e) => moveDrag(e.clientX, e.clientY));
+                window.addEventListener('mouseup', endDrag);
+
+                cropStage.addEventListener('touchstart', (e) => {
+                    if (e.touches.length === 1) startDrag(e.touches[0].clientX, e.touches[0].clientY);
+                }, { passive: true });
+                cropStage.addEventListener('touchmove', (e) => {
+                    if (e.touches.length === 1 && dragging) {
+                        e.preventDefault();
+                        moveDrag(e.touches[0].clientX, e.touches[0].clientY);
+                    }
+                }, { passive: false });
+                cropStage.addEventListener('touchend', endDrag);
+
+                cropStage.addEventListener('wheel', (e) => {
+                    if (!sourceImg) return;
+                    e.preventDefault();
+                    const delta = e.deltaY < 0 ? 0.15 : -0.15;
+                    cropZoom = Math.max(1, Math.min(4, +(cropZoom + delta).toFixed(2)));
+                    if (zoomSlider) zoomSlider.value = String(cropZoom);
+                    renderCropCanvas();
+                }, { passive: false });
+            }
+
+            if (zoomSlider) {
+                zoomSlider.addEventListener('input', () => {
+                    cropZoom = parseFloat(zoomSlider.value || '1') || 1;
+                    renderCropCanvas();
+                });
+            }
+
             avatarBtn.addEventListener('click', () => {
                 photoModal.show();
                 startPhotoCam();
@@ -2021,16 +2145,13 @@
 
             capBtn.addEventListener('click', () => {
                 if (!videoEl.videoWidth) return;
-                canvasEl.width = videoEl.videoWidth;
-                canvasEl.height = videoEl.videoHeight;
-                canvasEl.getContext('2d').drawImage(videoEl, 0, 0, canvasEl.width, canvasEl.height);
-                capturedDataUri = canvasEl.toDataURL('image/jpeg', 0.88);
-                stopPhotoCam();
-                videoEl.classList.add('d-none');
-                canvasEl.classList.remove('d-none');
-                capBtn.classList.add('d-none');
-                retakeBtn.classList.remove('d-none');
-                saveBtn.classList.remove('d-none');
+                const tmp = document.createElement('canvas');
+                tmp.width = videoEl.videoWidth;
+                tmp.height = videoEl.videoHeight;
+                tmp.getContext('2d').drawImage(videoEl, 0, 0, tmp.width, tmp.height);
+                const img = new Image();
+                img.onload = () => enterCropMode(img);
+                img.src = tmp.toDataURL('image/jpeg', 0.95);
             });
 
             retakeBtn.addEventListener('click', startPhotoCam);
@@ -2042,20 +2163,7 @@
                     const reader = new FileReader();
                     reader.onload = (ev) => {
                         const img = new Image();
-                        img.onload = () => {
-                            const maxW = 640;
-                            const scale = img.width > maxW ? (maxW / img.width) : 1;
-                            canvasEl.width = Math.round(img.width * scale);
-                            canvasEl.height = Math.round(img.height * scale);
-                            canvasEl.getContext('2d').drawImage(img, 0, 0, canvasEl.width, canvasEl.height);
-                            capturedDataUri = canvasEl.toDataURL('image/jpeg', 0.88);
-                            stopPhotoCam();
-                            videoEl.classList.add('d-none');
-                            canvasEl.classList.remove('d-none');
-                            capBtn.classList.add('d-none');
-                            retakeBtn.classList.remove('d-none');
-                            saveBtn.classList.remove('d-none');
-                        };
+                        img.onload = () => enterCropMode(img);
                         img.src = ev.target.result;
                     };
                     reader.readAsDataURL(f);
@@ -2063,16 +2171,22 @@
             }
 
             saveBtn.addEventListener('click', async () => {
-                if (!capturedDataUri || !cfg.patientId) return;
+                if (!sourceImg || !cfg.patientId) return;
+                const croppedUri = exportCroppedDataUri();
+                if (!croppedUri) return;
                 saveBtn.disabled = true;
                 saveBtn.textContent = 'Saving...';
                 try {
-                    const res = await postForm('opd-v2/save-photo/' + cfg.patientId, { image_data: capturedDataUri });
+                    const res = await postForm('opd-v2/save-photo/' + cfg.patientId, { image_data: croppedUri });
                     if (res && res.ok && res.photo_url) {
+                        const bustUrl = res.photo_url + '?t=' + Date.now();
                         const imgEl = $('v2PatientAvatarImg');
+                        const hoverImgEl = $('v2PatientAvatarHoverImg');
                         const initEl = $('v2PatientAvatarInitials');
-                        if (imgEl) { imgEl.src = res.photo_url + '?t=' + Date.now(); imgEl.classList.remove('d-none'); }
+                        if (imgEl) { imgEl.src = bustUrl; imgEl.classList.remove('d-none'); }
+                        if (hoverImgEl) hoverImgEl.src = bustUrl;
                         if (initEl) initEl.classList.add('d-none');
+                        if (avatarWrap) avatarWrap.classList.add('has-photo');
                         photoModal.hide();
                     } else {
                         errEl.textContent = (res && res.error) || 'Could not save photo.';
@@ -2083,7 +2197,7 @@
                     errEl.classList.remove('d-none');
                 } finally {
                     saveBtn.disabled = false;
-                    saveBtn.textContent = '💾 Save to Profile';
+                    saveBtn.textContent = '✂️ Crop & Save to Profile';
                 }
             });
         })();
