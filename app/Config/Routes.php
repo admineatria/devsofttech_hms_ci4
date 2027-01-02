@@ -2145,3 +2145,4 @@ $routes->get('opd-v2/consult/(:num)', 'OpdConsultV2::consult/$1');
 $routes->post('opd-v2/save-photo/(:num)', 'OpdConsultV2::savePatientPhoto/$1');
 $routes->post('opd-v2/video-chunk/(:num)', 'OpdConsultV2::uploadVideoChunk/$1');
 $routes->post('opd-v2/normalize-history-meds', 'OpdConsultV2::normalizeHistoryMeds');
+$routes->get('opd-v2/scan-file/(:num)', 'OpdConsultV2::serveScanFile/$1');

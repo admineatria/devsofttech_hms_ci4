@@ -835,4 +835,80 @@ class OpdConsultV2 extends BaseController
             'remark'       => $remark,
         ];
     }
+
+    /**
+     * GET /opd-v2/scan-file/(:num)
+     * Streams original scanned image/PDF (X-Ray, ECG, Echo, Rx) from `file_upload_data`
+     * for both current CI4 uploads and legacy HMIS upload paths.
+     */
+    public function serveScanFile(int $fileId)
+    {
+        if (! $this->canAccess()) {
+            return $this->response->setStatusCode(403)->setBody('Access denied');
+        }
+        if ($fileId <= 0 || ! $this->db->tableExists('file_upload_data')) {
+            return $this->response->setStatusCode(404)->setBody('Scan not found');
+        }
+
+        $row = $this->db->table('file_upload_data')
+            ->select('id, file_name, full_path, file_ext, file_type')
+            ->where('id', $fileId)
+            ->get(1)
+            ->getRowArray();
+
+        if (! $row) {
+            return $this->response->setStatusCode(404)->setBody('Scan not found');
+        }
+
+        $rawPath = str_replace('\\', '/', trim((string) ($row['full_path'] ?? '')));
+        $candidates = [];
+        if ($rawPath !== '') {
+            $candidates[] = $rawPath;
+            $pos = strpos($rawPath, '/uploads/');
+            if ($pos !== false) {
+                $rel = ltrim(substr($rawPath, $pos), '/');
+                $candidates[] = rtrim(FCPATH, '\\/') . '/' . $rel;
+                $candidates[] = rtrim(ROOTPATH, '\\/') . '/public/' . $rel;
+            }
+        }
+
+        $resolved = '';
+        foreach ($candidates as $cand) {
+            $real = @realpath($cand);
+            if ($real !== false && is_file($real) && is_readable($real)) {
+                $resolved = $real;
+                break;
+            }
+        }
+
+        if ($resolved === '') {
+            return $this->response->setStatusCode(404)->setBody('File missing on disk');
+        }
+
+        $ext = strtolower(pathinfo($resolved, PATHINFO_EXTENSION));
+        $allowedMimes = [
+            'jpg'  => 'image/jpeg',
+            'jpeg' => 'image/jpeg',
+            'png'  => 'image/png',
+            'webp' => 'image/webp',
+            'gif'  => 'image/gif',
+            'bmp'  => 'image/bmp',
+            'pdf'  => 'application/pdf',
+        ];
+        if (! isset($allowedMimes[$ext])) {
+            return $this->response->setStatusCode(415)->setBody('Unsupported file type');
+        }
+
+        $mime = $allowedMimes[$ext];
+        $bytes = @file_get_contents($resolved);
+        if ($bytes === false) {
+            return $this->response->setStatusCode(500)->setBody('Unable to read file');
+        }
+
+        return $this->response
+            ->setHeader('Content-Type', $mime)
+            ->setHeader('Content-Disposition', 'inline; filename="' . basename($resolved) . '"')
+            ->setHeader('Cache-Control', 'private, max-age=3600')
+            ->setBody($bytes);
+    }
 }

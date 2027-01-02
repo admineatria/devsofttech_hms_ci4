@@ -839,8 +839,8 @@ $nextVisitChips = [
     </aside>
 </div>
 
-<!-- SLIDE-OVER PATIENT 360° HISTORY & SCANS DRAWER -->
-<div class="offcanvas offcanvas-start" tabindex="-1" id="v2HistoryDrawer" style="width: 390px;">
+<!-- SLIDE-OVER PATIENT 360° HISTORY & SCANS DRAWER (RIGHT SIDE, ~28-30% WIDTH) -->
+<div class="offcanvas offcanvas-end" tabindex="-1" id="v2HistoryDrawer" style="width: min(30vw, 480px); min-width: 360px; max-width: 92vw;">
     <div class="offcanvas-header bg-dark text-white py-2">
         <h6 class="offcanvas-title">📋 Patient 360° History &amp; Scanned Docs</h6>
         <button type="button" class="btn-close btn-close-white" data-bs-dismiss="offcanvas"></button>
@@ -862,14 +862,47 @@ $nextVisitChips = [
         <?php if (empty($scans)) : ?>
             <div class="text-muted mb-3">No scanned documents found.</div>
         <?php else : ?>
-            <?php foreach ($scans as $scIdx => $sc) : ?>
+            <?php foreach ($scans as $scIdx => $sc) :
+                $scId = (int) ($sc['id'] ?? 0);
+                $scTitle = trim(($sc['opd_date'] ?: 'Scan') . ' — ' . ($sc['document_type'] ?: $sc['scan_type'] ?: 'Document'));
+                $scUrl = $scId > 0 ? base_url('opd-v2/scan-file/' . $scId) : (! empty($sc['path']) ? base_url(ltrim((string) $sc['path'], '/')) : '');
+                $scIsPdf = str_ends_with(strtolower((string) ($sc['path'] ?? '')), '.pdf');
+            ?>
                 <div class="mb-2 pb-2 border-bottom">
-                    <div class="d-flex justify-content-between align-items-center">
-                        <span class="fw-semibold"><?= esc($sc['opd_date'] ?: 'Scan') ?> — <?= esc($sc['document_type'] ?: $sc['scan_type'] ?: 'Document') ?></span>
-                        <?php if (! empty($sc['extraction_engine'])) : ?>
-                            <span class="badge bg-info-subtle text-info-emphasis"><?= esc($sc['extraction_engine']) ?></span>
-                        <?php endif; ?>
+                    <div class="d-flex justify-content-between align-items-center gap-1 flex-wrap">
+                        <span class="fw-semibold"><?= esc($scTitle) ?></span>
+                        <div class="d-flex align-items-center gap-1">
+                            <?php if ($scUrl !== '') : ?>
+                                <button type="button"
+                                        class="btn btn-outline-dark btn-sm py-0 px-2 v2-btn-view-scan"
+                                        data-scan-idx="<?= (int) $scIdx ?>"
+                                        data-scan-url="<?= esc($scUrl) ?>"
+                                        data-scan-title="<?= esc($scTitle) ?>"
+                                        data-scan-pdf="<?= $scIsPdf ? '1' : '0' ?>"
+                                        style="font-size:0.72rem;"
+                                        title="View original scanned image (Zoom / Rotate)">
+                                    👁 View <?= $scIsPdf ? 'PDF' : 'Image' ?>
+                                </button>
+                            <?php endif; ?>
+                            <?php if (! empty($sc['extraction_engine'])) : ?>
+                                <span class="badge bg-info-subtle text-info-emphasis"><?= esc($sc['extraction_engine']) ?></span>
+                            <?php endif; ?>
+                        </div>
                     </div>
+                    <?php if ($scUrl !== '' && ! $scIsPdf) : ?>
+                        <div class="mt-1">
+                            <img src="<?= esc($scUrl) ?>"
+                                 alt="<?= esc($scTitle) ?>"
+                                 loading="lazy"
+                                 class="v2-btn-view-scan border rounded"
+                                 data-scan-idx="<?= (int) $scIdx ?>"
+                                 data-scan-url="<?= esc($scUrl) ?>"
+                                 data-scan-title="<?= esc($scTitle) ?>"
+                                 data-scan-pdf="0"
+                                 style="max-height:78px;max-width:100%;object-fit:cover;cursor:zoom-in;background:#0f172a;"
+                                 onerror="this.style.display='none'">
+                        </div>
+                    <?php endif; ?>
                     <?php if (! empty($sc['ai_alert_text'])) : ?><div class="text-danger fw-semibold">⚠ <?= esc($sc['ai_alert_text']) ?></div><?php endif; ?>
                     <?php if (! empty($sc['report_text'])) : ?><div class="scan-snippet mt-1"><?= esc(mb_strimwidth($sc['report_text'], 0, 260, '...')) ?></div><?php endif; ?>
                     <?php
@@ -959,6 +992,31 @@ $nextVisitChips = [
     <video id="v2VideoLivePreview" autoplay muted playsinline style="width:100%;height:125px;object-fit:cover;display:block;background:#000;"></video>
 </div>
 
+<!-- ORIGINAL SCANNED IMAGE / X-RAY / ECG ZOOM VIEWER MODAL -->
+<div class="modal fade" id="v2ScanViewerModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered">
+        <div class="modal-content bg-dark text-white border-secondary">
+            <div class="modal-header py-2 border-secondary d-flex flex-wrap align-items-center justify-content-between gap-2">
+                <h6 class="modal-title mb-0" id="v2ScanViewerTitle">📄 Scanned Document</h6>
+                <div class="d-flex align-items-center gap-1 flex-wrap">
+                    <button type="button" id="v2ScanPrevBtn" class="btn btn-outline-light btn-sm py-0 px-2" title="Previous scan">◀ Prev</button>
+                    <button type="button" id="v2ScanNextBtn" class="btn btn-outline-light btn-sm py-0 px-2" title="Next scan">Next ▶</button>
+                    <button type="button" id="v2ScanZoomOutBtn" class="btn btn-outline-info btn-sm py-0 px-2" title="Zoom Out">−</button>
+                    <button type="button" id="v2ScanZoomResetBtn" class="btn btn-outline-info btn-sm py-0 px-2" title="Reset Zoom">100%</button>
+                    <button type="button" id="v2ScanZoomInBtn" class="btn btn-outline-info btn-sm py-0 px-2" title="Zoom In">+</button>
+                    <button type="button" id="v2ScanRotateBtn" class="btn btn-outline-warning btn-sm py-0 px-2" title="Rotate 90°">↻ Rotate</button>
+                    <a id="v2ScanOpenNewTab" href="#" target="_blank" rel="noopener" class="btn btn-outline-light btn-sm py-0 px-2" title="Open in new tab">↗ Open</a>
+                    <button type="button" class="btn-close btn-close-white ms-1" data-bs-dismiss="modal"></button>
+                </div>
+            </div>
+            <div class="modal-body p-2 text-center" style="background:#0b1120;min-height:65vh;max-height:82vh;overflow:auto;">
+                <img id="v2ScanViewerImg" src="" alt="Scanned Document" style="max-width:100%;max-height:78vh;transition:transform 0.15s ease;transform-origin:center center;">
+                <iframe id="v2ScanViewerPdf" src="" class="d-none w-100 border-0" style="height:78vh;background:#fff;"></iframe>
+            </div>
+        </div>
+    </div>
+</div>
+
 <!-- PATIENT PROFILE PHOTO WEBCAM CAPTURE MODAL -->
 <div class="modal fade" id="v2PhotoModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
@@ -1002,6 +1060,6 @@ window.OPD_CONSULT_V2_CONFIG = {
     csrfHash: <?= json_encode(csrf_hash()) ?>
 };
 </script>
-<script src="<?= esc(base_url('assets/js/opd_consult_v2.js?v=11')) ?>"></script>
+<script src="<?= esc(base_url('assets/js/opd_consult_v2.js?v=12')) ?>"></script>
 </body>
 </html>

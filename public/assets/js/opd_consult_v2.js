@@ -1879,6 +1879,90 @@
             });
         });
 
+        // ==================== ORIGINAL SCAN / X-RAY / ECG LIGHTBOX VIEWER ====================
+        (function setupScanImageViewer() {
+            const modalEl = $('v2ScanViewerModal');
+            if (!modalEl || !window.bootstrap) return;
+
+            const viewerModal = new bootstrap.Modal(modalEl);
+            const titleEl = $('v2ScanViewerTitle');
+            const imgEl = $('v2ScanViewerImg');
+            const pdfEl = $('v2ScanViewerPdf');
+            const openLink = $('v2ScanOpenNewTab');
+            const prevBtn = $('v2ScanPrevBtn');
+            const nextBtn = $('v2ScanNextBtn');
+            const zoomInBtn = $('v2ScanZoomInBtn');
+            const zoomOutBtn = $('v2ScanZoomOutBtn');
+            const zoomResetBtn = $('v2ScanZoomResetBtn');
+            const rotateBtn = $('v2ScanRotateBtn');
+
+            // Collect unique scan items in drawer order
+            const scanList = [];
+            const seenIdx = new Set();
+            document.querySelectorAll('button.v2-btn-view-scan').forEach((btn) => {
+                const idx = btn.dataset.scanIdx;
+                if (seenIdx.has(idx)) return;
+                seenIdx.add(idx);
+                scanList.push({
+                    idx: idx,
+                    url: btn.dataset.scanUrl || '',
+                    title: btn.dataset.scanTitle || 'Scanned Document',
+                    isPdf: btn.dataset.scanPdf === '1',
+                });
+            });
+
+            let currentPos = 0;
+            let zoomLevel = 1;
+            let rotateDeg = 0;
+
+            function applyTransform() {
+                if (!imgEl) return;
+                imgEl.style.transform = 'scale(' + zoomLevel + ') rotate(' + rotateDeg + 'deg)';
+                if (zoomResetBtn) zoomResetBtn.textContent = Math.round(zoomLevel * 100) + '%';
+            }
+
+            function renderAt(pos) {
+                if (!scanList.length) return;
+                currentPos = ((pos % scanList.length) + scanList.length) % scanList.length;
+                const item = scanList[currentPos];
+                zoomLevel = 1;
+                rotateDeg = 0;
+                if (titleEl) titleEl.textContent = '📄 ' + item.title + ' (' + (currentPos + 1) + '/' + scanList.length + ')';
+                if (openLink) openLink.href = item.url;
+
+                if (item.isPdf) {
+                    imgEl.classList.add('d-none');
+                    pdfEl.classList.remove('d-none');
+                    pdfEl.src = item.url;
+                } else {
+                    pdfEl.classList.add('d-none');
+                    pdfEl.src = '';
+                    imgEl.classList.remove('d-none');
+                    imgEl.src = item.url;
+                    applyTransform();
+                }
+
+                if (prevBtn) prevBtn.disabled = scanList.length <= 1;
+                if (nextBtn) nextBtn.disabled = scanList.length <= 1;
+            }
+
+            document.querySelectorAll('.v2-btn-view-scan').forEach((el) => {
+                el.addEventListener('click', () => {
+                    const idx = el.dataset.scanIdx;
+                    const found = scanList.findIndex((s) => String(s.idx) === String(idx));
+                    renderAt(found >= 0 ? found : 0);
+                    viewerModal.show();
+                });
+            });
+
+            if (prevBtn) prevBtn.addEventListener('click', () => renderAt(currentPos - 1));
+            if (nextBtn) nextBtn.addEventListener('click', () => renderAt(currentPos + 1));
+            if (zoomInBtn) zoomInBtn.addEventListener('click', () => { zoomLevel = Math.min(4, +(zoomLevel + 0.25).toFixed(2)); applyTransform(); });
+            if (zoomOutBtn) zoomOutBtn.addEventListener('click', () => { zoomLevel = Math.max(0.5, +(zoomLevel - 0.25).toFixed(2)); applyTransform(); });
+            if (zoomResetBtn) zoomResetBtn.addEventListener('click', () => { zoomLevel = 1; rotateDeg = 0; applyTransform(); });
+            if (rotateBtn) rotateBtn.addEventListener('click', () => { rotateDeg = (rotateDeg + 90) % 360; applyTransform(); });
+        })();
+
         // ==================== PATIENT PROFILE PHOTO WEBCAM CAPTURE ====================
         (function setupPatientPhotoCapture() {
             const avatarBtn = $('v2PatientAvatarBtn');
