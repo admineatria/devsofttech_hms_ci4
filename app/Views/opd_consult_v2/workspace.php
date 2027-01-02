@@ -60,7 +60,7 @@ $nextVisitChips = [
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
     <title>OPD Consult v2 (AI) — <?= esc($patientName) ?></title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="<?= esc(base_url('assets/vendor/bootstrap/css/bootstrap.min.css')) ?>" rel="stylesheet">
     <style>
         :root {
             --bg-app: #f1f5f9;
@@ -1086,7 +1086,7 @@ $nextVisitChips = [
     </div>
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="<?= esc(base_url('assets/vendor/bootstrap/js/bootstrap.bundle.min.js')) ?>"></script>
 <script>
 window.OPD_CONSULT_V2_CONFIG = {
     opdId: <?= (int) $opd_id ?>,

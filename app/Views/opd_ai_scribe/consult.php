@@ -13,7 +13,7 @@ $remarks = $ctx['patient_remarks'] ?? [];
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>AI Consult (Beta) — <?= esc($demo['name'] ?? 'OPD #' . $opd_id) ?></title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="<?= esc(base_url('assets/vendor/bootstrap/css/bootstrap.min.css')) ?>" rel="stylesheet">
     <style>
         body { background: #f5f7fb; font-size: 0.92rem; }
         .beta-banner { background: linear-gradient(90deg, #1e293b, #0f172a); color: #fff; }

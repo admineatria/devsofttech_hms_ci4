@@ -1,11 +1,10 @@
 {
-  "version": "27.01.02.06",
-  "released_at": "2027-01-02 22:45:00",
-  "summary": "OPD Consult v2: Interactive face cropper after webcam capture and hover-zoom preview on patient avatar",
+  "version": "27.01.02.07",
+  "released_at": "2027-01-02 23:00:00",
+  "summary": "Make OPD Consult v2 and AI Scribe views 100% offline-ready by replacing CDN Bootstrap links with local vendor assets",
   "highlights": [
-    "Added interactive drag-and-zoom square face cropper (1x to 4x zoom, mouse/touch drag, wheel zoom) after capturing or uploading a patient photo in OPD Consult v2",
-    "Added hover-zoom preview card (220px) on the top-left patient profile avatar so doctors can clearly see the patient's face on hover",
-    "Moved History & Scans drawer to the right side (~30% width) and added zoomable X-Ray/ECG scan image viewer"
+    "Replaced all jsDelivr CDN Bootstrap CSS/JS links in OPD Consult v2 and AI Scribe views with local public/assets/vendor/bootstrap/ files so offline LAN hospital servers work without internet",
+    "Added interactive face cropper after webcam capture and hover-zoom preview on patient avatar in OPD Consult v2"
   ],
   "run_migrations": false,
   "clear_cache": true
