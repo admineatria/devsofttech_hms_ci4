@@ -809,6 +809,53 @@
         });
     }
 
+    function resetMedForm() {
+        if ($('v2MedEditId')) $('v2MedEditId').value = '0';
+        if ($('v2MedSearch')) $('v2MedSearch').value = '';
+        if ($('v2MedId')) $('v2MedId').value = '0';
+        if ($('v2MedType')) $('v2MedType').value = '';
+        if ($('v2MedDose')) $('v2MedDose').value = '';
+        if ($('v2MedFreq')) $('v2MedFreq').value = '';
+        if ($('v2MedWhen')) $('v2MedWhen').value = '';
+        if ($('v2MedRoute')) $('v2MedRoute').value = '';
+        if ($('v2MedDays')) $('v2MedDays').value = '';
+        if ($('v2MedRemark')) $('v2MedRemark').value = '';
+        if ($('v2BtnAddMed')) {
+            $('v2BtnAddMed').textContent = '+ ADD Rx';
+            $('v2BtnAddMed').classList.remove('btn-success');
+            $('v2BtnAddMed').classList.add('btn-primary');
+        }
+        if ($('v2BtnCancelEditMed')) $('v2BtnCancelEditMed').classList.add('d-none');
+        document.querySelectorAll('#v2LiveRxBody tr.table-warning').forEach((tr) => tr.classList.remove('table-warning'));
+    }
+
+    function startEditMedicineRow(m, trEl) {
+        if (!m || !m.id) return;
+        if ($('v2MedEditId')) $('v2MedEditId').value = String(m.id);
+        if ($('v2MedId')) $('v2MedId').value = String(m.med_id || 0);
+        if ($('v2MedSearch')) $('v2MedSearch').value = m.med_name || '';
+        if ($('v2MedType')) setSelectSmart($('v2MedType'), m.med_type || '');
+        if ($('v2MedDose')) $('v2MedDose').value = m.dosage || '';
+        if ($('v2MedFreq')) $('v2MedFreq').value = m.dosage_freq_str || m.dosage_freq || '';
+        if ($('v2MedWhen')) setSelectSmart($('v2MedWhen'), m.dosage_when_str || m.dosage_when || '');
+        if ($('v2MedRoute')) setSelectSmart($('v2MedRoute'), m.dosage_where_str || m.dosage_where || '');
+        if ($('v2MedDays')) $('v2MedDays').value = m.no_of_days || '';
+        if ($('v2MedRemark')) $('v2MedRemark').value = m.remark || '';
+
+        if ($('v2BtnAddMed')) {
+            $('v2BtnAddMed').textContent = '💾 Update Rx';
+            $('v2BtnAddMed').classList.remove('btn-primary');
+            $('v2BtnAddMed').classList.add('btn-success');
+        }
+        if ($('v2BtnCancelEditMed')) $('v2BtnCancelEditMed').classList.remove('d-none');
+        document.querySelectorAll('#v2LiveRxBody tr.table-warning').forEach((tr) => tr.classList.remove('table-warning'));
+        if (trEl) trEl.classList.add('table-warning');
+        if ($('v2MedSearch')) {
+            $('v2MedSearch').scrollIntoView({ behavior: 'smooth', block: 'center' });
+            $('v2MedSearch').focus();
+        }
+    }
+
     async function loadLiveRxList() {
         const tbody = $('v2LiveRxBody');
         if (!tbody) return;
@@ -823,21 +870,36 @@
                 tbody.innerHTML = '<tr><td colspan="7" class="text-muted text-center small py-3">No medicines added yet. Type above or apply from AI Co-Pilot on the right.</td></tr>';
                 return;
             }
+            tbody._rows = rows;
+            const editingId = parseInt(($('v2MedEditId') && $('v2MedEditId').value) || '0', 10) || 0;
             tbody.innerHTML = rows.map((m, idx) =>
-                '<tr>' +
+                '<tr class="' + (editingId === parseInt(m.id, 10) ? 'table-warning' : '') + '">' +
                 '<td class="text-muted">' + (idx + 1) + '</td>' +
                 '<td><strong>' + esc(m.med_name || '') + '</strong> ' + (m.med_type ? '<span class="badge bg-light text-dark border">' + esc(m.med_type) + '</span>' : '') + '</td>' +
                 '<td>' + esc(m.dosage || '—') + '</td>' +
                 '<td>' + esc([m.dosage_freq_str || m.dosage_freq, m.dosage_when_str || m.dosage_when].filter(Boolean).join(' • ') || '—') + '</td>' +
                 '<td>' + esc(m.no_of_days || '—') + '</td>' +
                 '<td class="small text-muted">' + esc(m.remark || '') + '</td>' +
-                '<td class="text-end"><button type="button" class="btn btn-outline-danger btn-sm py-0 v2-btn-del-med" data-id="' + esc(m.id) + '">×</button></td>' +
+                '<td class="text-end text-nowrap">' +
+                    '<button type="button" class="btn btn-outline-primary btn-sm py-0 px-1 me-1 v2-btn-edit-med" data-idx="' + idx + '" title="Edit medicine">✎</button>' +
+                    '<button type="button" class="btn btn-outline-danger btn-sm py-0 px-1 v2-btn-del-med" data-id="' + esc(m.id) + '" title="Remove medicine">×</button>' +
+                '</td>' +
                 '</tr>'
             ).join('');
+
+            tbody.querySelectorAll('.v2-btn-edit-med').forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    const rowObj = (tbody._rows || [])[parseInt(btn.dataset.idx, 10)];
+                    startEditMedicineRow(rowObj, btn.closest('tr'));
+                });
+            });
 
             tbody.querySelectorAll('.v2-btn-del-med').forEach((btn) => {
                 btn.addEventListener('click', async () => {
                     if (!btn.dataset.id) return;
+                    if (String($('v2MedEditId') && $('v2MedEditId').value) === String(btn.dataset.id)) {
+                        resetMedForm();
+                    }
                     await postForm('Opd_prescription/medicine_remove/' + btn.dataset.id, {});
                     loadLiveRxList();
                 });
@@ -1701,7 +1763,8 @@
         $('v2BtnAddMed').addEventListener('click', async () => {
             const name = $('v2MedSearch').value.trim();
             if (!name) { $('v2MedSearch').focus(); return; }
-            await addMedicineToLiveRx({
+            const editId = parseInt(($('v2MedEditId') && $('v2MedEditId').value) || '0', 10) || 0;
+            const payload = {
                 med_id: parseInt($('v2MedId').value || '0', 10),
                 med_name: name,
                 med_type: $('v2MedType').value.trim(),
@@ -1711,18 +1774,28 @@
                 dosage_where: $('v2MedRoute').value.trim(),
                 no_of_days: $('v2MedDays').value.trim(),
                 remark: $('v2MedRemark').value.trim(),
-            });
-            $('v2MedSearch').value = '';
-            $('v2MedId').value = '0';
-            if ($('v2MedType')) $('v2MedType').value = '';
-            if ($('v2MedDose')) $('v2MedDose').value = '';
-            if ($('v2MedFreq')) $('v2MedFreq').value = '';
-            if ($('v2MedWhen')) $('v2MedWhen').value = '';
-            if ($('v2MedRoute')) $('v2MedRoute').value = '';
-            if ($('v2MedDays')) $('v2MedDays').value = '';
-            if ($('v2MedRemark')) $('v2MedRemark').value = '';
+            };
+            if (editId > 0) {
+                const res = await postForm('Opd_prescription/medicine_update/' + editId, payload);
+                if (res && res.update === 0) {
+                    showBanner(res.error_text || 'Unable to update medicine.', true);
+                    return;
+                }
+                resetMedForm();
+                await loadLiveRxList();
+            } else {
+                await addMedicineToLiveRx(payload);
+                resetMedForm();
+            }
             $('v2MedSearch').focus();
         });
+
+        if ($('v2BtnCancelEditMed')) {
+            $('v2BtnCancelEditMed').addEventListener('click', () => {
+                resetMedForm();
+                $('v2MedSearch').focus();
+            });
+        }
 
         $('v2BtnAddAllAiRx').addEventListener('click', async () => {
             const btns = document.querySelectorAll('.v2-btn-accept-rx:not(:disabled)');

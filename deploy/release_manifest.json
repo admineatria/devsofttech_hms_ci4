@@ -1,12 +1,11 @@
 {
-  "version": "27.01.02.01",
-  "released_at": "2027-01-02 15:15:00",
-  "summary": "OPD Consult v2: Patient webcam photo capture, Listen + Video chunked recording, 1-click History Rx chips, and Visited OPD scan digitization",
+  "version": "27.01.02.02",
+  "released_at": "2027-01-02 15:20:00",
+  "summary": "OPD Consult v2: Add inline Edit button for prescribed medicines",
   "highlights": [
-    "Added patient profile photo display and clickable desk webcam capture directly on the top-left avatar in OPD Consult v2",
-    "Added two separate Ambient AI buttons: Listen (voice-only) and Listen + Video (continuous 15s chunked WebM recording stored in the OPD session)",
-    "Added 1-click + Medicine chips and + Add All buttons for extracted medicines in History & Scans (both scanned prescriptions and past visits)",
-    "Updated eatria-hms-agent daemon to also digitize today's Visited OPD scans (opd_status IN 0,1,2) so Echo/ECG/X-Ray reports uploaded before/during consult are never stuck in queue"
+    "Added Edit (✎) button next to Delete on every prescribed medicine row in OPD Consult v2 to quickly update dose, frequency, timing, duration, or remarks",
+    "Added patient webcam photo capture, Listen + Video chunked recording, and 1-click History Rx chips in OPD Consult v2",
+    "Updated eatria-hms-agent daemon to also digitize today's Visited OPD scans (opd_status IN 0,1,2)"
   ],
   "run_migrations": false,
   "clear_cache": true

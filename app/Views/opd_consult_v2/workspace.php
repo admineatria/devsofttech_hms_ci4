@@ -657,7 +657,9 @@ $nextVisitChips = [
                             <input type="text" id="v2MedRemark" class="form-control form-control-sm" placeholder="e.g. With warm water">
                         </div>
                         <div class="col-md-2">
+                            <input type="hidden" id="v2MedEditId" value="0">
                             <button type="button" id="v2BtnAddMed" class="btn btn-primary btn-sm w-100 btn-touch">+ ADD Rx</button>
+                            <button type="button" id="v2BtnCancelEditMed" class="btn btn-outline-secondary btn-sm w-100 mt-1 d-none">Cancel Edit</button>
                         </div>
                     </div>
 
@@ -693,7 +695,7 @@ $nextVisitChips = [
                                 <th>Frequency / When</th>
                                 <th>Duration</th>
                                 <th>Remark</th>
-                                <th style="width:60px;"></th>
+                                <th style="width:92px;">Action</th>
                             </tr>
                         </thead>
                         <tbody id="v2LiveRxBody">
@@ -997,6 +999,6 @@ window.OPD_CONSULT_V2_CONFIG = {
     csrfHash: <?= json_encode(csrf_hash()) ?>
 };
 </script>
-<script src="<?= esc(base_url('assets/js/opd_consult_v2.js?v=9')) ?>"></script>
+<script src="<?= esc(base_url('assets/js/opd_consult_v2.js?v=10')) ?>"></script>
 </body>
 </html>
