@@ -1356,7 +1356,91 @@
         fallbackScriptNode = processor;
     }
 
+    let videoRecorder = null;
+    let isVideoRecording = false;
+    let videoSessionKey = '';
+    let videoChunkIndex = 0;
+    let videoUploadChain = Promise.resolve();
+    let videoTimerHandle = null;
+    let videoStartTs = 0;
+    let lastRecordedVideoUrl = '';
+
+    function formatRecTime(sec) {
+        const m = String(Math.floor(sec / 60)).padStart(2, '0');
+        const s = String(sec % 60).padStart(2, '0');
+        return m + ':' + s;
+    }
+
+    function enqueueVideoChunkUpload(blob, isFinal) {
+        if (!blob || blob.size === 0) return;
+        const idx = videoChunkIndex++;
+        const mime = (videoRecorder && videoRecorder.mimeType) || blob.type || 'video/webm';
+        videoUploadChain = videoUploadChain.then(async () => {
+            try {
+                const fd = new FormData();
+                fd.append('chunk', blob, 'chunk_' + idx + '.webm');
+                fd.append('session_key', videoSessionKey);
+                fd.append('chunk_index', String(idx));
+                fd.append('is_final', isFinal ? '1' : '0');
+                fd.append('mime_type', mime);
+                fd.append('patient_id', String(cfg.patientId || 0));
+                if (csrfName && csrfHash) fd.append(csrfName, csrfHash);
+
+                const res = await fetch(baseUrl + '/opd-v2/video-chunk/' + opdId, {
+                    method: 'POST',
+                    body: fd,
+                    credentials: 'same-origin',
+                    headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                });
+                const json = await res.json().catch(() => ({}));
+                if (json && json.csrfHash) csrfHash = json.csrfHash;
+                if (json && json.ok) {
+                    lastRecordedVideoUrl = json.video_url || lastRecordedVideoUrl;
+                    if ($('v2VideoChunkBadge')) {
+                        const mb = ((json.bytes_total || 0) / (1024 * 1024)).toFixed(1);
+                        $('v2VideoChunkBadge').textContent = (idx + 1) + ' ch · ' + mb + ' MB';
+                    }
+                }
+            } catch (e) {
+                console.warn('Video chunk upload failed:', e);
+            }
+        });
+    }
+
+    function stopVideoRecording() {
+        if (videoTimerHandle) {
+            clearInterval(videoTimerHandle);
+            videoTimerHandle = null;
+        }
+        if (videoRecorder && videoRecorder.state !== 'inactive') {
+            try { videoRecorder.stop(); } catch (e) {}
+        }
+        const hadVideo = isVideoRecording;
+        videoRecorder = null;
+        isVideoRecording = false;
+        if ($('v2VideoRecBox')) $('v2VideoRecBox').classList.add('d-none');
+        if ($('v2VideoLivePreview')) $('v2VideoLivePreview').srcObject = null;
+
+        if (hadVideo) {
+            videoUploadChain.then(() => {
+                if (lastRecordedVideoUrl && $('v2SessionVideoList')) {
+                    const wrap = $('v2SessionVideosWrap');
+                    if (wrap) wrap.classList.remove('d-none');
+                    const div = document.createElement('div');
+                    div.className = 'mb-2';
+                    div.innerHTML = '<div class="text-success fw-semibold" style="font-size:0.72rem;">Just Recorded • ' + videoSessionKey + '</div>'
+                        + '<video controls preload="metadata" style="width:100%;max-height:170px;border-radius:6px;background:#000;" src="' + lastRecordedVideoUrl + '"></video>';
+                    $('v2SessionVideoList').prepend(div);
+                    if ($('v2SessionVideosCount')) {
+                        $('v2SessionVideosCount').textContent = String($('v2SessionVideoList').children.length);
+                    }
+                }
+            });
+        }
+    }
+
     function stopAudioHardware() {
+        stopVideoRecording();
         try { if (workletNode) workletNode.disconnect(); } catch (e) {}
         try { if (fallbackScriptNode) fallbackScriptNode.disconnect(); } catch (e) {}
         try { if (audioCtx) audioCtx.close(); } catch (e) {}
@@ -1367,11 +1451,12 @@
         if ($('v2VadBar')) $('v2VadBar').style.width = '0%';
     }
 
-    async function startListening() {
+    async function startListening(withVideo) {
         if (isListening) return;
+        const recordVideo = withVideo === true;
         let step = 'session';
         try {
-            setAiStatus('Connecting...');
+            setAiStatus(recordVideo ? 'Starting Video...' : 'Connecting...');
             const langHint = ($('v2Language') && $('v2Language').value) || 'hi-en';
             const sess = await postJson('opd-ai/api/session/' + opdId, {
                 language_hint: langHint,
@@ -1380,10 +1465,44 @@
             aiSessionId = sess.session_id || '';
             if (sess.pre_consult_brief) renderBrief(sess.pre_consult_brief);
 
-            step = 'microphone';
-            mediaStream = await navigator.mediaDevices.getUserMedia({
+            step = recordVideo ? 'camera+microphone' : 'microphone';
+            const constraints = {
                 audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
-            });
+            };
+            if (recordVideo) {
+                constraints.video = { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 15 } };
+            }
+            mediaStream = await navigator.mediaDevices.getUserMedia(constraints);
+
+            if (recordVideo && typeof MediaRecorder !== 'undefined') {
+                step = 'video-recorder';
+                videoSessionKey = 'opd' + opdId + '_s' + (sessionId || 0) + '_' + Math.floor(Date.now() / 1000);
+                videoChunkIndex = 0;
+                lastRecordedVideoUrl = '';
+                const preferredMimes = ['video/webm;codecs=vp8,opus', 'video/webm;codecs=vp9,opus', 'video/webm', 'video/mp4'];
+                let chosenMime = '';
+                for (const m of preferredMimes) {
+                    if (MediaRecorder.isTypeSupported(m)) { chosenMime = m; break; }
+                }
+                const recOpts = { videoBitsPerSecond: 450000, audioBitsPerSecond: 64000 };
+                if (chosenMime) recOpts.mimeType = chosenMime;
+                videoRecorder = new MediaRecorder(mediaStream, recOpts);
+                videoRecorder.ondataavailable = (evt) => {
+                    if (evt.data && evt.data.size > 0) {
+                        enqueueVideoChunkUpload(evt.data, !isVideoRecording);
+                    }
+                };
+                videoRecorder.start(15000); // Continuous 15-second chunks
+                isVideoRecording = true;
+                videoStartTs = Date.now();
+                if ($('v2VideoLivePreview')) $('v2VideoLivePreview').srcObject = mediaStream;
+                if ($('v2VideoRecBox')) $('v2VideoRecBox').classList.remove('d-none');
+                if ($('v2VideoTimer')) $('v2VideoTimer').textContent = '00:00';
+                if ($('v2VideoChunkBadge')) $('v2VideoChunkBadge').textContent = 'Recording...';
+                videoTimerHandle = setInterval(() => {
+                    if ($('v2VideoTimer')) $('v2VideoTimer').textContent = formatRecTime(Math.floor((Date.now() - videoStartTs) / 1000));
+                }, 1000);
+            }
 
             step = 'audio';
             audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -1407,9 +1526,10 @@
             ws.binaryType = 'arraybuffer';
             ws.onopen = () => {
                 isListening = true;
-                setAiStatus('Listening');
+                setAiStatus(recordVideo ? 'Listening + REC' : 'Listening');
                 if ($('v2VadDot')) $('v2VadDot').classList.add('live');
                 $('v2BtnListen').classList.add('d-none');
+                if ($('v2BtnListenVideo')) $('v2BtnListenVideo').classList.add('d-none');
                 $('v2BtnPause').classList.remove('d-none');
                 ws.send(JSON.stringify({ type: 'config', sample_rate: 16000, language_hint: langHint, patient_context: patientContext }));
             };
@@ -1436,6 +1556,7 @@
                     isListening = false;
                     setAiStatus('Idle');
                     $('v2BtnListen').classList.remove('d-none');
+                    if ($('v2BtnListenVideo')) $('v2BtnListenVideo').classList.remove('d-none');
                     $('v2BtnPause').classList.add('d-none');
                 }
             };
@@ -1452,8 +1573,16 @@
         if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'utterance_end' }));
         setAiStatus('Paused');
         $('v2BtnListen').classList.remove('d-none');
+        if ($('v2BtnListenVideo')) $('v2BtnListenVideo').classList.remove('d-none');
         $('v2BtnPause').classList.add('d-none');
     }
+
+    window.addEventListener('beforeunload', (e) => {
+        if (isListening || isVideoRecording) {
+            e.preventDefault();
+            e.returnValue = 'Voice/Video recording is active. Are you sure you want to leave?';
+        }
+    });
 
     async function synthesizeDraft() {
         if (isListening) pauseListening();
@@ -1539,7 +1668,8 @@
             });
         });
 
-        $('v2BtnListen').addEventListener('click', startListening);
+        $('v2BtnListen').addEventListener('click', () => startListening(false));
+        if ($('v2BtnListenVideo')) $('v2BtnListenVideo').addEventListener('click', () => startListening(true));
         $('v2BtnPause').addEventListener('click', pauseListening);
         $('v2BtnSynthesize').addEventListener('click', synthesizeDraft);
         $('v2BtnSaveVitals').addEventListener('click', saveVitals);
@@ -1600,6 +1730,185 @@
                 await acceptGroundedRxRow(parseInt(b.dataset.rxIdx, 10), b);
             }
         });
+
+        // 1-Click Add Individual Medicine from History & Scans Drawer (Scanned Docs & Past Visits)
+        document.querySelectorAll('.v2-btn-add-hist-med').forEach((btn) => {
+            btn.addEventListener('click', async () => {
+                const medName = (btn.dataset.medName || '').trim();
+                if (!medName) return;
+                btn.disabled = true;
+                const origText = btn.textContent;
+                btn.textContent = 'Adding...';
+                try {
+                    await addMedicineToLiveRx({
+                        med_id: parseInt(btn.dataset.medId || '0', 10) || 0,
+                        med_name: medName,
+                        med_type: btn.dataset.medType || 'TAB',
+                        dosage: btn.dataset.medDose || '1 Tab',
+                        dosage_freq: btn.dataset.medFreq || 'BD',
+                        no_of_days: btn.dataset.medDays || '5 Days',
+                        remark: btn.dataset.medRemark || '',
+                    });
+                    btn.classList.add('added');
+                    btn.textContent = '✓ ' + medName.slice(0, 28);
+                } catch (e) {
+                    btn.disabled = false;
+                    btn.textContent = origText;
+                    showBanner('Could not add medicine: ' + (e.message || e), true);
+                }
+            });
+        });
+
+        // 1-Click Add All Extracted Medicines from a Scanned Prescription
+        document.querySelectorAll('.v2-btn-add-scan-all-meds').forEach((btn) => {
+            btn.addEventListener('click', async () => {
+                const sIdx = parseInt(btn.dataset.scanIdx, 10);
+                const scan = (patientContext.scanned_documents || [])[sIdx];
+                const meds = (scan && scan.structured && Array.isArray(scan.structured.medications)) ? scan.structured.medications : [];
+                if (!meds.length) return;
+                btn.disabled = true;
+                btn.textContent = 'Adding...';
+                for (const m of meds) {
+                    const mName = String(m.brand || m.name || m.salt || '').trim();
+                    if (!mName) continue;
+                    await addMedicineToLiveRx({
+                        med_id: 0,
+                        med_name: mName,
+                        med_type: 'TAB',
+                        dosage: String(m.dose || m.dosage || '1 Tab'),
+                        dosage_freq: String(m.freq || m.frequency || 'BD'),
+                        no_of_days: String(m.duration || m.days || '5 Days'),
+                        remark: String(m.instructions || m.remark || ''),
+                    });
+                }
+                btn.textContent = '✓ Added All';
+            });
+        });
+
+        // ==================== PATIENT PROFILE PHOTO WEBCAM CAPTURE ====================
+        (function setupPatientPhotoCapture() {
+            const avatarBtn = $('v2PatientAvatarBtn');
+            const modalEl = $('v2PhotoModal');
+            if (!avatarBtn || !modalEl || !window.bootstrap) return;
+
+            const photoModal = new bootstrap.Modal(modalEl);
+            const videoEl = $('v2PhotoVideo');
+            const canvasEl = $('v2PhotoCanvas');
+            const errEl = $('v2PhotoErr');
+            const capBtn = $('v2PhotoCaptureBtn');
+            const retakeBtn = $('v2PhotoRetakeBtn');
+            const saveBtn = $('v2PhotoSaveBtn');
+            const fileInp = $('v2PhotoFileInput');
+
+            let photoStream = null;
+            let capturedDataUri = '';
+
+            function stopPhotoCam() {
+                if (photoStream) {
+                    try { photoStream.getTracks().forEach((t) => t.stop()); } catch (e) {}
+                    photoStream = null;
+                }
+                if (videoEl) videoEl.srcObject = null;
+            }
+
+            async function startPhotoCam() {
+                if (errEl) { errEl.classList.add('d-none'); errEl.textContent = ''; }
+                capturedDataUri = '';
+                canvasEl.classList.add('d-none');
+                videoEl.classList.remove('d-none');
+                capBtn.classList.remove('d-none');
+                retakeBtn.classList.add('d-none');
+                saveBtn.classList.add('d-none');
+
+                if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                    errEl.textContent = 'Webcam unavailable (HTTPS required). Use "Upload / Mobile Cam" button below.';
+                    errEl.classList.remove('d-none');
+                    return;
+                }
+                try {
+                    photoStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
+                    videoEl.srcObject = photoStream;
+                } catch (e) {
+                    errEl.textContent = 'Camera error: ' + (e.message || e.name) + '. You can use "Upload / Mobile Cam" below.';
+                    errEl.classList.remove('d-none');
+                }
+            }
+
+            avatarBtn.addEventListener('click', () => {
+                photoModal.show();
+                startPhotoCam();
+            });
+
+            modalEl.addEventListener('hidden.bs.modal', stopPhotoCam);
+
+            capBtn.addEventListener('click', () => {
+                if (!videoEl.videoWidth) return;
+                canvasEl.width = videoEl.videoWidth;
+                canvasEl.height = videoEl.videoHeight;
+                canvasEl.getContext('2d').drawImage(videoEl, 0, 0, canvasEl.width, canvasEl.height);
+                capturedDataUri = canvasEl.toDataURL('image/jpeg', 0.88);
+                stopPhotoCam();
+                videoEl.classList.add('d-none');
+                canvasEl.classList.remove('d-none');
+                capBtn.classList.add('d-none');
+                retakeBtn.classList.remove('d-none');
+                saveBtn.classList.remove('d-none');
+            });
+
+            retakeBtn.addEventListener('click', startPhotoCam);
+
+            if (fileInp) {
+                fileInp.addEventListener('change', () => {
+                    const f = fileInp.files && fileInp.files[0];
+                    if (!f) return;
+                    const reader = new FileReader();
+                    reader.onload = (ev) => {
+                        const img = new Image();
+                        img.onload = () => {
+                            const maxW = 640;
+                            const scale = img.width > maxW ? (maxW / img.width) : 1;
+                            canvasEl.width = Math.round(img.width * scale);
+                            canvasEl.height = Math.round(img.height * scale);
+                            canvasEl.getContext('2d').drawImage(img, 0, 0, canvasEl.width, canvasEl.height);
+                            capturedDataUri = canvasEl.toDataURL('image/jpeg', 0.88);
+                            stopPhotoCam();
+                            videoEl.classList.add('d-none');
+                            canvasEl.classList.remove('d-none');
+                            capBtn.classList.add('d-none');
+                            retakeBtn.classList.remove('d-none');
+                            saveBtn.classList.remove('d-none');
+                        };
+                        img.src = ev.target.result;
+                    };
+                    reader.readAsDataURL(f);
+                });
+            }
+
+            saveBtn.addEventListener('click', async () => {
+                if (!capturedDataUri || !cfg.patientId) return;
+                saveBtn.disabled = true;
+                saveBtn.textContent = 'Saving...';
+                try {
+                    const res = await postForm('opd-v2/save-photo/' + cfg.patientId, { image_data: capturedDataUri });
+                    if (res && res.ok && res.photo_url) {
+                        const imgEl = $('v2PatientAvatarImg');
+                        const initEl = $('v2PatientAvatarInitials');
+                        if (imgEl) { imgEl.src = res.photo_url + '?t=' + Date.now(); imgEl.classList.remove('d-none'); }
+                        if (initEl) initEl.classList.add('d-none');
+                        photoModal.hide();
+                    } else {
+                        errEl.textContent = (res && res.error) || 'Could not save photo.';
+                        errEl.classList.remove('d-none');
+                    }
+                } catch (e) {
+                    errEl.textContent = 'Save failed: ' + (e.message || e);
+                    errEl.classList.remove('d-none');
+                } finally {
+                    saveBtn.disabled = false;
+                    saveBtn.textContent = '💾 Save to Profile';
+                }
+            });
+        })();
 
         document.querySelectorAll('.v2-btn-repeat-visit').forEach((btn) => {
             btn.addEventListener('click', async () => {

@@ -505,13 +505,13 @@ function runInstanceCycle(string $projectDir): int
 
         $touched = [];
 
-        // Priority 1: Today's Waiting OPD Patients
+        // Priority 1: Today's & Yesterday's Active OPD Patients (Waiting/Booked first, then Visited so late-uploaded Echo/ECG/X-Ray scans are always digitized)
         $sql = "SELECT f.id, f.opd_id, o.p_id, f.full_path, o.apointment_date AS opd_date, {$docTypeSel}, {$scanTypeSel} " .
                "FROM file_upload_data f INNER JOIN opd_master o ON o.opd_id = f.opd_id " .
                "LEFT JOIN patient_document_structured s ON s.file_id = f.id " .
                "WHERE s.id IS NULL {$showFilter} " .
-               "AND o.p_id IN (SELECT DISTINCT p_id FROM opd_master WHERE apointment_date >= CURDATE() - INTERVAL 1 DAY AND opd_status IN (0, 1)) " .
-               "ORDER BY f.id DESC LIMIT " . MAX_FILES_PER_CYCLE;
+               "AND o.p_id IN (SELECT DISTINCT p_id FROM opd_master WHERE apointment_date >= CURDATE() - INTERVAL 1 DAY AND opd_status IN (0, 1, 2)) " .
+               "ORDER BY CASE WHEN o.opd_status IN (0, 1) THEN 0 ELSE 1 END, f.id DESC LIMIT " . MAX_FILES_PER_CYCLE;
         $res = $db->query($sql);
         while ($res && $row = $res->fetch_assoc()) {
             if (processSingleScan($db, $cfg, $gw, $row)) {
@@ -557,7 +557,7 @@ function runInstanceCycle(string $projectDir): int
             $mRes = $db->query(
                 "SELECT o.p_id, MAX(o.opd_id) AS opd_id FROM opd_master o " .
                 "LEFT JOIN patient_ai_clinical_memory m ON m.p_id = o.p_id " .
-                "WHERE o.apointment_date >= CURDATE() - INTERVAL 1 DAY AND o.opd_status IN (0, 1) AND m.p_id IS NULL " .
+                "WHERE o.apointment_date >= CURDATE() - INTERVAL 1 DAY AND o.opd_status IN (0, 1, 2) AND m.p_id IS NULL " .
                 "GROUP BY o.p_id LIMIT 2"
             );
             while ($mRes && $mr = $mRes->fetch_assoc()) {

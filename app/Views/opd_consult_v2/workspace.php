@@ -10,6 +10,9 @@ $rxGroups  = $rx_groups ?? [];
 $morbOpts  = $morbidity_options ?? [];
 $selMorbs  = $selected_morbidities ?? [];
 $recentComplaints = $recent_complaints ?? [];
+$patientId = (int) ($ctx['patient_id'] ?? 0);
+$patientPhotoUrl = trim((string) ($patient_photo_url ?? ''));
+$sessionVideos = is_array($session_videos ?? null) ? $session_videos : [];
 
 $patientName = trim((string) ($demo['name'] ?? 'Patient'));
 $initials = '';
@@ -171,6 +174,34 @@ $nextVisitChips = [
         .vad-pulse.live { background: #22c55e; box-shadow: 0 0 0 4px rgba(34, 197, 94, 0.25); }
         .ai-panel-card { border: 1.5px solid #c4b5fd; background: linear-gradient(180deg, #faf5ff 0%, #ffffff 35%); }
         .scan-snippet { font-size: 0.8rem; background: #f8fafc; border-left: 3px solid #0ea5e9; padding: 6px 8px; border-radius: 4px; }
+        .v2-avatar-btn {
+            position: relative; cursor: pointer; padding: 0; border: 2px solid rgba(255,255,255,0.28);
+            overflow: visible; transition: transform 0.15s, border-color 0.15s;
+        }
+        .v2-avatar-btn:hover { transform: scale(1.04); border-color: #38bdf8; }
+        .v2-avatar-cam-badge {
+            position: absolute; right: -4px; bottom: -4px; width: 18px; height: 18px; border-radius: 50%;
+            background: #0ea5e9; color: #fff; font-size: 10px; display: flex; align-items: center; justify-content: center;
+            border: 1.5px solid #0f172a; line-height: 1;
+        }
+        .v2-hist-med-chip {
+            display: inline-flex; align-items: center; gap: 4px; margin: 2px 3px 2px 0;
+            padding: 2px 7px; border-radius: 999px; font-size: 0.72rem; font-weight: 600;
+            background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; cursor: pointer;
+            transition: all 0.15s; text-align: left;
+        }
+        .v2-hist-med-chip:hover { background: #2563eb; color: #fff; border-color: #2563eb; }
+        .v2-hist-med-chip.added { background: #dcfce7; color: #15803d; border-color: #86efac; }
+        #v2VideoRecBox {
+            position: fixed; right: 16px; bottom: 16px; width: 220px; z-index: 1080;
+            background: #0f172a; color: #fff; border-radius: 12px; border: 2px solid #ef4444;
+            box-shadow: 0 10px 28px rgba(0,0,0,0.45); overflow: hidden;
+        }
+        .rec-dot-blink {
+            width: 9px; height: 9px; border-radius: 50%; background: #ef4444; display: inline-block;
+            animation: v2RecBlink 1s infinite;
+        }
+        @keyframes v2RecBlink { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
     </style>
 </head>
 <body>
@@ -179,7 +210,16 @@ $nextVisitChips = [
 <header class="v2-topbar">
     <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
         <div class="d-flex align-items-center gap-2">
-            <div class="v2-avatar"><?= esc($initials) ?></div>
+            <button type="button" id="v2PatientAvatarBtn" class="v2-avatar v2-avatar-btn" title="Click to capture or update patient photo">
+                <?php if ($patientPhotoUrl !== '') : ?>
+                    <img id="v2PatientAvatarImg" src="<?= esc($patientPhotoUrl) ?>" alt="<?= esc($patientName) ?>" style="width:100%;height:100%;object-fit:cover;border-radius:10px;">
+                    <span id="v2PatientAvatarInitials" class="d-none"><?= esc($initials) ?></span>
+                <?php else : ?>
+                    <img id="v2PatientAvatarImg" src="" alt="<?= esc($patientName) ?>" class="d-none" style="width:100%;height:100%;object-fit:cover;border-radius:10px;">
+                    <span id="v2PatientAvatarInitials"><?= esc($initials) ?></span>
+                <?php endif; ?>
+                <span class="v2-avatar-cam-badge" title="Capture Photo">📷</span>
+            </button>
             <div>
                 <div class="d-flex align-items-center flex-wrap gap-2">
                     <span class="fw-bold fs-6"><?= esc($patientName) ?></span>
@@ -207,8 +247,9 @@ $nextVisitChips = [
                     <option value="hi">Hindi</option>
                     <option value="en-IN">English</option>
                 </select>
-                <button type="button" id="v2BtnListen" class="btn btn-success btn-sm rounded-pill px-3">🎙 Listen</button>
-                <button type="button" id="v2BtnPause" class="btn btn-outline-danger btn-sm rounded-pill px-2 d-none">⏹ Pause</button>
+                <button type="button" id="v2BtnListen" class="btn btn-success btn-sm rounded-pill px-3" title="Voice-only Ambient Scribe (Low disk usage)">🎙 Listen</button>
+                <button type="button" id="v2BtnListenVideo" class="btn btn-outline-warning btn-sm rounded-pill px-3" title="Ambient Scribe + Continuous Video Recording saved to OPD Session">🎥 Listen + Video</button>
+                <button type="button" id="v2BtnPause" class="btn btn-outline-danger btn-sm rounded-pill px-2 d-none">⏹ Stop</button>
                 <button type="button" id="v2BtnSynthesize" class="btn btn-primary btn-sm rounded-pill px-3">✨ Draft Rx</button>
                 <span id="v2AiStatus" class="small text-info fw-semibold">Idle</span>
             </div>
@@ -803,11 +844,23 @@ $nextVisitChips = [
         <button type="button" class="btn-close btn-close-white" data-bs-dismiss="offcanvas"></button>
     </div>
     <div class="offcanvas-body p-3 small">
+        <div id="v2SessionVideosWrap" class="<?= empty($sessionVideos) ? 'd-none' : '' ?> mb-3 pb-2 border-bottom">
+            <h6 class="fw-bold mb-2">🎥 Session Video Recordings (<span id="v2SessionVideosCount"><?= count($sessionVideos) ?></span>)</h6>
+            <div id="v2SessionVideoList">
+                <?php foreach ($sessionVideos as $sv) : ?>
+                    <div class="mb-2">
+                        <div class="text-muted" style="font-size:0.72rem;"><?= esc($sv['insert_date']) ?> • <?= esc($sv['file_name']) ?></div>
+                        <video controls preload="metadata" style="width:100%;max-height:170px;border-radius:6px;background:#000;" src="<?= esc($sv['url']) ?>"></video>
+                    </div>
+                <?php endforeach; ?>
+            </div>
+        </div>
+
         <h6 class="fw-bold mb-2">📄 Scanned Documents (<?= count($scans) ?>)</h6>
         <?php if (empty($scans)) : ?>
             <div class="text-muted mb-3">No scanned documents found.</div>
         <?php else : ?>
-            <?php foreach ($scans as $sc) : ?>
+            <?php foreach ($scans as $scIdx => $sc) : ?>
                 <div class="mb-2 pb-2 border-bottom">
                     <div class="d-flex justify-content-between align-items-center">
                         <span class="fw-semibold"><?= esc($sc['opd_date'] ?: 'Scan') ?> — <?= esc($sc['document_type'] ?: $sc['scan_type'] ?: 'Document') ?></span>
@@ -820,9 +873,32 @@ $nextVisitChips = [
                     <?php
                     $sMeds = $sc['structured']['medications'] ?? [];
                     if (! empty($sMeds) && is_array($sMeds)) :
-                        $medSummary = implode(', ', array_slice(array_map(static fn($m) => trim(($m['brand'] ?? $m['salt'] ?? '') . ' ' . ($m['freq'] ?? '')), $sMeds), 0, 5));
                     ?>
-                        <div class="text-primary mt-1" style="font-size:0.76rem;"><strong>Rx:</strong> <?= esc($medSummary) ?></div>
+                        <div class="mt-1">
+                            <div class="d-flex justify-content-between align-items-center mb-1">
+                                <span class="text-primary fw-semibold" style="font-size:0.74rem;">💊 Extracted Rx (Click to Add):</span>
+                                <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2 v2-btn-add-scan-all-meds" data-scan-idx="<?= (int) $scIdx ?>" style="font-size:0.7rem;">+ Add All</button>
+                            </div>
+                            <div class="d-flex flex-wrap">
+                                <?php foreach ($sMeds as $m) :
+                                    $mBrand = trim((string) ($m['brand'] ?? $m['name'] ?? $m['salt'] ?? ''));
+                                    if ($mBrand === '') continue;
+                                    $mFreq = trim((string) ($m['freq'] ?? $m['frequency'] ?? ''));
+                                    $mDose = trim((string) ($m['dose'] ?? $m['dosage'] ?? ''));
+                                    $mDays = trim((string) ($m['duration'] ?? $m['days'] ?? ''));
+                                    $mLabel = trim($mBrand . ($mFreq !== '' ? ' · ' . $mFreq : ''));
+                                ?>
+                                    <button type="button" class="v2-hist-med-chip v2-btn-add-hist-med"
+                                            data-med-name="<?= esc($mBrand) ?>"
+                                            data-med-dose="<?= esc($mDose) ?>"
+                                            data-med-freq="<?= esc($mFreq) ?>"
+                                            data-med-days="<?= esc($mDays) ?>"
+                                            title="Click to add <?= esc($mBrand) ?> to current Rx">
+                                        + <?= esc(mb_strimwidth($mLabel, 0, 42, '…')) ?>
+                                    </button>
+                                <?php endforeach; ?>
+                            </div>
+                        </div>
                     <?php endif; ?>
                 </div>
             <?php endforeach; ?>
@@ -843,11 +919,64 @@ $nextVisitChips = [
                     <?php if ($pv['diagnosis'] !== '') : ?><div><strong>Dx:</strong> <?= esc($pv['diagnosis']) ?></div><?php endif; ?>
                     <?php if ($pv['complaints'] !== '') : ?><div><strong>C/O:</strong> <?= esc($pv['complaints']) ?></div><?php endif; ?>
                     <?php if (! empty($pv['medicines'])) : ?>
-                        <div class="text-muted mt-1"><?= esc(implode(', ', array_map(static fn($m) => trim($m['med_name'] . ' ' . $m['frequency']), $pv['medicines']))) ?></div>
+                        <div class="d-flex flex-wrap mt-1">
+                            <?php foreach ($pv['medicines'] as $pm) :
+                                $pmName = trim((string) ($pm['med_name'] ?? ''));
+                                if ($pmName === '') continue;
+                                $pmFreq = trim((string) ($pm['frequency'] ?? ''));
+                            ?>
+                                <button type="button" class="v2-hist-med-chip v2-btn-add-hist-med"
+                                        data-med-id="<?= (int) ($pm['med_id'] ?? 0) ?>"
+                                        data-med-name="<?= esc($pmName) ?>"
+                                        data-med-type="<?= esc((string) ($pm['med_type'] ?? 'TAB')) ?>"
+                                        data-med-dose="<?= esc((string) ($pm['dosage'] ?? '')) ?>"
+                                        data-med-freq="<?= esc($pmFreq) ?>"
+                                        data-med-days="<?= esc((string) ($pm['duration'] ?? '')) ?>"
+                                        data-med-remark="<?= esc((string) ($pm['remark'] ?? '')) ?>"
+                                        title="Click to add <?= esc($pmName) ?> to current Rx">
+                                    + <?= esc(mb_strimwidth(trim($pmName . ($pmFreq !== '' ? ' · ' . $pmFreq : '')), 0, 42, '…')) ?>
+                                </button>
+                            <?php endforeach; ?>
+                        </div>
                     <?php endif; ?>
                 </div>
             <?php endforeach; ?>
         <?php endif; ?>
+    </div>
+</div>
+
+<!-- FLOATING LIVE VIDEO RECORDING PREVIEW WIDGET -->
+<div id="v2VideoRecBox" class="d-none">
+    <div class="d-flex align-items-center justify-content-between px-2 py-1" style="background:#1e293b;font-size:0.75rem;">
+        <span><span class="rec-dot-blink me-1"></span><strong>REC</strong> <span id="v2VideoTimer">00:00</span></span>
+        <span id="v2VideoChunkBadge" class="badge bg-secondary" style="font-size:0.65rem;">0 chunks</span>
+    </div>
+    <video id="v2VideoLivePreview" autoplay muted playsinline style="width:100%;height:125px;object-fit:cover;display:block;background:#000;"></video>
+</div>
+
+<!-- PATIENT PROFILE PHOTO WEBCAM CAPTURE MODAL -->
+<div class="modal fade" id="v2PhotoModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header py-2 bg-dark text-white">
+                <h6 class="modal-title">📷 Patient Profile Photo — <?= esc($patientName) ?></h6>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body text-center">
+                <div id="v2PhotoErr" class="alert alert-warning py-1 px-2 small d-none"></div>
+                <video id="v2PhotoVideo" autoplay playsinline style="width:100%;max-height:300px;border-radius:10px;background:#0f172a;"></video>
+                <canvas id="v2PhotoCanvas" class="d-none" style="width:100%;max-height:300px;border-radius:10px;"></canvas>
+                <div class="mt-2 d-flex justify-content-center gap-2 flex-wrap">
+                    <button type="button" id="v2PhotoCaptureBtn" class="btn btn-primary btn-sm">📸 Capture Photo</button>
+                    <button type="button" id="v2PhotoRetakeBtn" class="btn btn-outline-secondary btn-sm d-none">🔄 Retake</button>
+                    <button type="button" id="v2PhotoSaveBtn" class="btn btn-success btn-sm d-none">💾 Save to Profile</button>
+                    <label class="btn btn-outline-dark btn-sm mb-0" style="cursor:pointer;">
+                        📁 Upload / Mobile Cam
+                        <input type="file" id="v2PhotoFileInput" accept="image/*" capture="user" class="d-none">
+                    </label>
+                </div>
+            </div>
+        </div>
     </div>
 </div>
 
@@ -856,6 +985,7 @@ $nextVisitChips = [
 window.OPD_CONSULT_V2_CONFIG = {
     opdId: <?= (int) $opd_id ?>,
     sessionId: <?= (int) $opd_session_id ?>,
+    patientId: <?= (int) $patientId ?>,
     baseUrl: <?= json_encode(rtrim(base_url(), '/')) ?>,
     workletUrl: <?= json_encode(base_url('assets/js/opd_ai_scribe_audio_worklet.js')) ?>,
     patientContext: <?= json_encode($ctx, JSON_UNESCAPED_UNICODE) ?>,
@@ -867,6 +997,6 @@ window.OPD_CONSULT_V2_CONFIG = {
     csrfHash: <?= json_encode(csrf_hash()) ?>
 };
 </script>
-<script src="<?= esc(base_url('assets/js/opd_consult_v2.js?v=8')) ?>"></script>
+<script src="<?= esc(base_url('assets/js/opd_consult_v2.js?v=9')) ?>"></script>
 </body>
 </html>

@@ -1,11 +1,12 @@
 {
-  "version": "27.01.01.06",
-  "released_at": "2027-01-01 19:13:00",
-  "summary": "Fix .RxPlace overlapping <htmlpageheader> on multi-medicine prescriptions when pagination guard runs",
+  "version": "27.01.02.01",
+  "released_at": "2027-01-02 15:15:00",
+  "summary": "OPD Consult v2: Patient webcam photo capture, Listen + Video chunked recording, 1-click History Rx chips, and Visited OPD scan digitization",
   "highlights": [
-    "Fixed applyOpdLongContentPaginationGuard() so .RxPlace { top: Xmm } is respected by raising @page margin-top when <htmlpageheader> is present, preventing body text from overlapping the header on Page 1 and Page 2+",
-    "Updated {{complaint_list_compact}} placeholder to include the inline COMPLAINT : heading and added it to the OPD Template Builder",
-    "Preserved doctor single-line/multi-line formatting in Provisional Diagnosis on save and PDF print"
+    "Added patient profile photo display and clickable desk webcam capture directly on the top-left avatar in OPD Consult v2",
+    "Added two separate Ambient AI buttons: Listen (voice-only) and Listen + Video (continuous 15s chunked WebM recording stored in the OPD session)",
+    "Added 1-click + Medicine chips and + Add All buttons for extracted medicines in History & Scans (both scanned prescriptions and past visits)",
+    "Updated eatria-hms-agent daemon to also digitize today's Visited OPD scans (opd_status IN 0,1,2) so Echo/ECG/X-Ray reports uploaded before/during consult are never stuck in queue"
   ],
   "run_migrations": false,
   "clear_cache": true

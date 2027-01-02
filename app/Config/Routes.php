@@ -2142,3 +2142,5 @@ $routes->group('opd-ai', static function ($routes) {
 
 // ==================== Parallel Next-Gen OPD Consult v2 (AI-Powered Full-Screen Panel) ====================
 $routes->get('opd-v2/consult/(:num)', 'OpdConsultV2::consult/$1');
+$routes->post('opd-v2/save-photo/(:num)', 'OpdConsultV2::savePatientPhoto/$1');
+$routes->post('opd-v2/video-chunk/(:num)', 'OpdConsultV2::uploadVideoChunk/$1');
