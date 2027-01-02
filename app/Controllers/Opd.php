@@ -6945,24 +6945,10 @@ class Opd extends BaseController
             }
         }
 
-        $opdStatusUpdated = 0;
-        if ($insertId > 0 && $this->db->tableExists('opd_master')) {
-            $opdFields = $this->db->getFieldNames('opd_master') ?? [];
-            $currentStatus = (int) ($opdRow['opd_status'] ?? 0);
-            if ($currentStatus !== 2 && $currentStatus !== 3) {
-                $statusUpdate = [];
-                if (in_array('opd_status', $opdFields, true)) {
-                    $statusUpdate['opd_status'] = 2;
-                }
-                if (in_array('opd_status_remark', $opdFields, true)) {
-                    $statusUpdate['opd_status_remark'] = 'Auto Visit Done after scan upload';
-                }
-                if (! empty($statusUpdate)) {
-                    $this->db->table('opd_master')->where('opd_id', $opdid)->update($statusUpdate);
-                    $opdStatusUpdated = 1;
-                }
-            }
-        }
+        // Do NOT auto-mark Visit Done (opd_status = 2) on scan upload.
+        // Patients often have their reports scanned before entering the doctor's cabin;
+        // Visit Done should only happen via the explicit "Visit Done" button or on Rx print.
+        $currentStatus = (int) ($opdRow['opd_status'] ?? 0);
 
         return $this->response->setJSON([
             'update' => 1,
@@ -6975,8 +6961,8 @@ class Opd extends BaseController
             'opd_session_id' => 0,
             'target_field' => '',
             'ai_status' => 'pending',
-            'opd_status' => 2,
-            'opd_status_updated' => $opdStatusUpdated,
+            'opd_status' => $currentStatus,
+            'opd_status_updated' => 0,
             'error_text' => 'File uploaded successfully',
             'csrfName' => csrf_token(),
             'csrfHash' => csrf_hash(),

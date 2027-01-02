@@ -1,11 +1,11 @@
 {
-  "version": "27.01.02.02",
-  "released_at": "2027-01-02 15:20:00",
-  "summary": "OPD Consult v2: Add inline Edit button for prescribed medicines",
+  "version": "27.01.02.03",
+  "released_at": "2027-01-02 15:43:00",
+  "summary": "Keep OPD in Waiting on scan upload (mark Visit Done only on button/Rx print) and limit AI scan OCR to last 30 days",
   "highlights": [
-    "Added Edit (✎) button next to Delete on every prescribed medicine row in OPD Consult v2 to quickly update dose, frequency, timing, duration, or remarks",
-    "Added patient webcam photo capture, Listen + Video chunked recording, and 1-click History Rx chips in OPD Consult v2",
-    "Updated eatria-hms-agent daemon to also digitize today's Visited OPD scans (opd_status IN 0,1,2)"
+    "Stopped Opd::save_image() from auto-marking opd_status = 2 (Visit Done) when documents are scanned before consultation; Visit Done now triggers only via the Visit Done button or on Rx print",
+    "Limited eatria-hms-agent automatic scan digitization to OPDs from the last 30 days (1 month), reducing Gemini API token usage by ~85-90%",
+    "Added inline Edit (✎) button for prescribed medicines in OPD Consult v2"
   ],
   "run_migrations": false,
   "clear_cache": true

@@ -505,11 +505,13 @@ function runInstanceCycle(string $projectDir): int
 
         $touched = [];
 
-        // Priority 1: Today's & Yesterday's Active OPD Patients (Waiting/Booked first, then Visited so late-uploaded Echo/ECG/X-Ray scans are always digitized)
+        // Priority 1: Today's & Yesterday's Active OPD Patients (Waiting/Booked first, then Visited).
+        // Only auto-digitize scans belonging to OPDs within the last 30 days (1 month) to keep AI API costs lean.
         $sql = "SELECT f.id, f.opd_id, o.p_id, f.full_path, o.apointment_date AS opd_date, {$docTypeSel}, {$scanTypeSel} " .
                "FROM file_upload_data f INNER JOIN opd_master o ON o.opd_id = f.opd_id " .
                "LEFT JOIN patient_document_structured s ON s.file_id = f.id " .
                "WHERE s.id IS NULL {$showFilter} " .
+               "AND o.apointment_date >= CURDATE() - INTERVAL 30 DAY " .
                "AND o.p_id IN (SELECT DISTINCT p_id FROM opd_master WHERE apointment_date >= CURDATE() - INTERVAL 1 DAY AND opd_status IN (0, 1, 2)) " .
                "ORDER BY CASE WHEN o.opd_status IN (0, 1) THEN 0 ELSE 1 END, f.id DESC LIMIT " . MAX_FILES_PER_CYCLE;
         $res = $db->query($sql);
@@ -534,7 +536,8 @@ function runInstanceCycle(string $projectDir): int
                             "SELECT f.id, f.opd_id, o.p_id, f.full_path, o.apointment_date AS opd_date, {$docTypeSel}, {$scanTypeSel} " .
                             "FROM file_upload_data f INNER JOIN opd_master o ON o.opd_id = f.opd_id " .
                             "LEFT JOIN patient_document_structured s ON s.file_id = f.id " .
-                            "WHERE o.p_id={$pid} AND s.id IS NULL {$showFilter} ORDER BY f.id DESC LIMIT 5"
+                            "WHERE o.p_id={$pid} AND s.id IS NULL {$showFilter} " .
+                            "AND o.apointment_date >= CURDATE() - INTERVAL 30 DAY ORDER BY f.id DESC LIMIT 5"
                         );
                         while ($pRes && $pf = $pRes->fetch_assoc()) {
                             if (processSingleScan($db, $cfg, $gw, $pf)) $work++;
@@ -624,7 +627,8 @@ if ($cmd === 'prewarm') {
         "SELECT f.id, f.opd_id, o.p_id, f.full_path, o.apointment_date AS opd_date " .
         "FROM file_upload_data f INNER JOIN opd_master o ON o.opd_id = f.opd_id " .
         "LEFT JOIN patient_document_structured s ON s.file_id = f.id " .
-        "WHERE o.p_id={$pid} AND (s.id IS NULL OR s.status != 'done') ORDER BY f.id DESC LIMIT {$lim}"
+        "WHERE o.p_id={$pid} AND (s.id IS NULL OR s.status != 'done') " .
+        "AND o.apointment_date >= CURDATE() - INTERVAL 30 DAY ORDER BY f.id DESC LIMIT {$lim}"
     );
     $cnt = 0;
     $lastOpd = 0;
